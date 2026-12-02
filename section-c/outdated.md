@@ -1,5 +1,5 @@
 # Outdated comment fixture
 
-This old unique GitHub line will be replaced before the cloud test.
+A completely different replacement text now occupies this line.
 
 End of outdated fixture.
