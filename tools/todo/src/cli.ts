@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
-import { formatTable } from "./format.ts";
+import { formatTable } from "./table.ts";
 import { load, resolveStorePath, save } from "./store.ts";
 
 const USAGE = `Usage: todo [--file <path>] <command> [args]
 
 Commands:
-  add <text...>   Add a new todo
+  add <text...>   Add a new todo (text must not be blank)
   list [--all|--pending|--done]
-                  List todos (default: all)
+                  List todos (default: all; alias: ls)
   done <id>       Mark a todo as done
-  remove <id>     Remove a todo
+  remove <id>     Remove a todo (alias: rm)
+  clear          Remove completed todos only
+  help           Show this help (also: -h, --help)
 
 Options:
-  --file <path>   Use this data file (overrides $TODO_FILE; default ~/.todo.json)`;
+  --file <path>   Use this data file (also: --file=<path>)
+                  Overrides $TODO_FILE; default: ~/.todo.json
+  --             Stop parsing --file; pass remaining arguments through
+
+--file may appear before or after the command, before --.
+Example: todo add -- remember the --file flag`;
 
 export interface RunResult {
   code: number;
@@ -66,7 +73,7 @@ export function run(argv: string[], file: string): RunResult {
   switch (cmd) {
     case "add": {
       const text = args.join(" ").trim();
-      if (!text) return fail("Error: add requires some text.\n" + USAGE, 2);
+      if (!text) return fail("Error: add requires some text; task text cannot be blank or whitespace-only.\n" + USAGE, 2);
       const data = load(file);
       const todo = { id: data.nextId++, text, done: false, createdAt: new Date().toISOString() };
       data.todos.push(todo);
@@ -82,6 +89,15 @@ export function run(argv: string[], file: string): RunResult {
       else if (filter === "--done") todos = todos.filter((t) => t.done);
       else if (filter !== "--all") return fail(`Error: unknown list option "${filter}".`, 2);
       return ok(formatTable(todos));
+    }
+    case "clear": {
+      if (args.length) return fail("Error: clear takes no arguments.", 2);
+      const data = load(file);
+      const previousCount = data.todos.length;
+      data.todos = data.todos.filter((t) => !t.done);
+      const removed = previousCount - data.todos.length;
+      save(file, data);
+      return ok(`Cleared ${removed} completed todos.`);
     }
     case "done":
     case "remove":

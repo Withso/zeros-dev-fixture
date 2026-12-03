@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatTable } from "../src/format.ts";
+import { formatTable } from "../src/table.ts";
 
 test("formatTable reports an empty list", () => {
   assert.equal(formatTable([]), "No todos.");
