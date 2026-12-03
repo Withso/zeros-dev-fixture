@@ -1,0 +1,6 @@
+[
+  { "column": "name", "count": 6, "min": null, "max": null, "mean": null, "distinct": 6 },
+  { "column": "team", "count": 6, "min": null, "max": null, "mean": null, "distinct": 3 },
+  { "column": "age", "count": 5, "min": 25, "max": 40, "mean": 30, "distinct": 3 },
+  { "column": "score", "count": 5, "min": 79, "max": 92, "mean": 88, "distinct": 3 }
+]
