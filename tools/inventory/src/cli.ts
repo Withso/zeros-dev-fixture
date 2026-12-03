@@ -2,10 +2,13 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { add } from "./commands/add.ts";
+import { adjust } from "./commands/adjust.ts";
 import { remove } from "./commands/remove.ts";
 import { list } from "./commands/list.ts";
 import { search } from "./commands/search.ts";
 import { lowStock } from "./commands/low-stock.ts";
+import { summary } from "./commands/summary.ts";
+import { validate } from "./commands/validate.ts";
 import { help } from "./commands/help.ts";
 import { importCsv } from "./commands/import.ts";
 import { exportCsv } from "./commands/export.ts";
@@ -19,6 +22,9 @@ const commands = new Map<string, Command>([
   ["add", add], ["remove", remove], ["list", list], ["search", search],
   ["low-stock", lowStock], ["help", help], ["-h", help], ["--help", help],
   ["import", importCsv], ["export", exportCsv],
+  ["summary", summary],
+  ["validate", validate],
+  ["adjust", adjust],
 ]);
 
 export function run(argv: string[], { env = process.env, home = homedir() }: Options = {}): Result {
