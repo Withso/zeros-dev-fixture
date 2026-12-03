@@ -14,6 +14,11 @@
 [Setext reference][setext]
 [HTML and image text](Heading%20guide%20%231%3F.MD#html-and-alt)
 [Non-Markdown fragment](../../valid/assets/icon.svg#unvalidated)
+[Custom ID](Heading%20guide%20%231%3F.MD#manual-anchor)
+[Legacy name](Heading%20guide%20%231%3F.MD#legacy-anchor)
+[Entity in ID](Heading%20guide%20%231%3F.MD#entity%26anchor)
+[Quoted attribute](Heading%20guide%20%231%3F.MD#quoted%3Eanchor)
+[Inline HTML ID](Heading%20guide%20%231%3F.MD#inline-anchor)
 
 [setext]: Heading%20guide%20%231%3F.MD?raw=1#setext-heading
 

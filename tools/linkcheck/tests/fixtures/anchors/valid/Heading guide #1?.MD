@@ -38,3 +38,18 @@ Setext Heading
 -->
 
 ## Hello, World!
+
+<a id="manual-anchor"></a>
+<a name="legacy-anchor"></a>
+<a id="entity&amp;anchor"></a>
+<a id="quoted>anchor"></a>
+
+An <span id="inline-anchor"></span> anchor.
+
+![Alt <a id="alt-only"></a>](../../valid/assets/icon.svg)
+
+```html
+<a id="code-only"></a>
+```
+
+<!-- <a id="comment-only"></a> -->
