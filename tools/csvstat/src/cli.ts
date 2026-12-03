@@ -73,7 +73,12 @@ async function main(args: string[]): Promise<void> {
   }
 
   const csv = await readFile(file, "utf8");
-  const stats = analyzeCsv(csv);
+  let stats: ColumnStats[];
+  try {
+    stats = analyzeCsv(csv);
+  } catch (error: unknown) {
+    throw new Error(`${JSON.stringify(file)}: ${errorMessage(error)}`, { cause: error });
+  }
   const byColumn = new Map(stats.map((stat) => [stat.column, stat]));
   const selected = columns === undefined ? stats : [...new Set(columns)].map((name) => {
     const stat = byColumn.get(name);

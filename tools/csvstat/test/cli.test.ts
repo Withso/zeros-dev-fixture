@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { invalidCsvCases } from "./parser-cases.js";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const sample = fileURLToPath(new URL("../../samples/people.csv", import.meta.url));
@@ -140,15 +141,30 @@ test("CLI reports a missing file without emitting statistics", (context) => {
   assert.match(result.stderr, /^csvstat: .*ENOENT/);
 });
 
-test("CLI reports malformed CSV without emitting statistics", (context) => {
+for (const { name, csv, diagnostic } of invalidCsvCases) {
+  test(`CLI diagnoses ${name} in table and filtered JSON modes`, (context) => {
+    const directory = mkdtempSync(join(tmpdir(), "csvstat-"));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const path = join(directory, "invalid.csv");
+    writeFileSync(path, csv);
+    for (const flags of [[], ["--json", "--columns", "a"]]) {
+      const result = run(...flags, path);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.equal(result.stderr, `csvstat: ${JSON.stringify(path)}: ${diagnostic}\n`);
+    }
+  });
+}
+
+test("CLI escapes filenames in CSV diagnostics", (context) => {
   const directory = mkdtempSync(join(tmpdir(), "csvstat-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
-  const path = join(directory, "invalid.csv");
+  const path = join(directory, "bad\nname.csv");
   writeFileSync(path, "a,b\n1\n");
   const result = run(path);
   assert.equal(result.status, 1);
   assert.equal(result.stdout, "");
-  assert.match(result.stderr, /^csvstat: Invalid Record Length/);
+  assert.equal(result.stderr, `csvstat: ${JSON.stringify(path)}: Invalid CSV at line 2, record 2: Expected 2 columns from the header, found 1.\n`);
 });
 
 test("CLI keeps multiline headers on one line in table output", (context) => {

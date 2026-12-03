@@ -56,6 +56,20 @@ double quotes, embedded newlines, CRLF, and a UTF-8 BOM are supported. Blank lin
 are skipped. A header with no data records produces zero counts and `null` numeric
 aggregates. Malformed CSV and inconsistent record widths are rejected.
 
+Quotes must enclose the entire field, and embedded quotes must be doubled.
+After a closing quote, only a comma, newline, or end of file is accepted;
+surrounding spaces are not ignored. NUL bytes are rejected.
+
+CSV syntax diagnostics include the filename, physical line, and logical record
+number. Records count the header as record 1 and exclude skipped blank lines;
+fields are numbered from 1. Unclosed quotes report the end-of-file location.
+Width mismatches report the last physical line of the record and the expected
+and actual number of columns. For example:
+
+```text
+csvstat: "bad.csv": Invalid CSV at line 2, record 2: Expected 2 columns from the header, found 1.
+```
+
 Output goes to stdout; file and CSV errors go to stderr with exit code 1.
 Invalid arguments, including unknown selected columns, produce exit code 2.
 The tool reads the file into memory and computes all columns before filtering

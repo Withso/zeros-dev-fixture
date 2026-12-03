@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeCsv } from "../src/index.js";
+import { invalidCsvCases } from "./parser-cases.js";
 
 test("computes numeric statistics and counts repeated text values", () => {
   assert.deepEqual(analyzeCsv("value,label\n2,red\n4,blue\n,red\n6,\n"), [
@@ -70,12 +71,29 @@ test("rejects empty or duplicate column names after trimming", () => {
   assert.throws(() => analyzeCsv("name, name \nAlice,Bob\n"), /Duplicate column name/);
 });
 
-test("rejects records with missing or extra fields", () => {
-  for (const csv of ["a,b\n1\n", "a,b\n1,2,3\n"]) {
-    assert.throws(() => analyzeCsv(csv), /Invalid Record Length/);
-  }
+for (const { name, csv, diagnostic } of invalidCsvCases) {
+  test(`rejects ${name} with a useful diagnostic`, () => {
+    assert.throws(() => analyzeCsv(csv), { message: diagnostic });
+  });
+}
+
+test("accepts escaped quotes, quoted CRLF, and an empty final field", () => {
+  const csv = 'a,b\r\n1,"has ""quotes"" and, commas\r\nand lines"\r\n2,';
+  assert.deepEqual(analyzeCsv(csv), [
+    { column: "a", count: 2, min: 1, max: 2, mean: 1.5, distinct: 2 },
+    { column: "b", count: 1, min: null, max: null, mean: null, distinct: 1 },
+  ]);
 });
 
-test("rejects unclosed quotes", () => {
-  assert.throws(() => analyzeCsv('a\n"unterminated\n'), /Quote Not Closed/);
+test("preserves entirely empty records with the correct number of fields", () => {
+  assert.deepEqual(analyzeCsv('a,b\n"",\n,\n'), [
+    { column: "a", count: 0, min: null, max: null, mean: null, distinct: 0 },
+    { column: "b", count: 0, min: null, max: null, mean: null, distinct: 0 },
+  ]);
+});
+
+test("accepts a doubled quote followed by a closing quote at EOF", () => {
+  assert.deepEqual(analyzeCsv('a\n""""'), [
+    { column: "a", count: 1, min: null, max: null, mean: null, distinct: 1 },
+  ]);
 });
