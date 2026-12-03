@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 export interface Item {
   id: number;
+  sku?: string;
   name: string;
   quantity: number;
 }
@@ -19,6 +20,7 @@ function validate(value: unknown): asserts value is Inventory {
     throw new Error("expected a positive nextId and an items array");
   }
   const ids = new Set<number>();
+  const skus = new Set<string>();
   for (const item of data.items) {
     if (!item || !Number.isSafeInteger(item.id) || item.id < 1 || item.id >= data.nextId ||
         ids.has(item.id) || typeof item.name !== "string" || !item.name.trim() ||
@@ -26,6 +28,13 @@ function validate(value: unknown): asserts value is Inventory {
       throw new Error("invalid item fields, duplicate ID, or nextId would reuse an ID");
     }
     ids.add(item.id);
+    if (item.sku !== undefined) {
+      if (typeof item.sku !== "string" || !item.sku.trim() || item.sku !== item.sku.trim() ||
+          /[\u0000-\u001f\u007f]/.test(item.sku) || skus.has(item.sku)) {
+        throw new Error("item SKU must be a unique, nonblank, trimmed string without control characters");
+      }
+      skus.add(item.sku);
+    }
   }
 }
 
