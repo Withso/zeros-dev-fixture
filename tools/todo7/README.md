@@ -1,0 +1,102 @@
+# todo7
+
+A dependency-free TypeScript CLI for todos stored in a JSON file. It can add, complete, and remove todos, list them, filter by tag, and track due dates. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
+
+From the repository root:
+
+```sh
+cd tools/todo7
+node src/cli.ts help
+```
+
+The examples below assume you are in `tools/todo7` and `todos.json` is a new file, so ids start at 1:
+
+```sh
+node src/cli.ts --file ./todos.json add Ship report --tag work --due 2026-12-15
+# Added #1: Ship report [work] due 2026-12-15
+node src/cli.ts --file ./todos.json add Buy milk --tag home,errand
+# Added #2: Buy milk [home, errand]
+node src/cli.ts --file ./todos.json list
+node src/cli.ts --file ./todos.json list --tag work
+node src/cli.ts --file ./todos.json list --pending --due-before 2026-12-20
+node src/cli.ts --file ./todos.json list --overdue
+node src/cli.ts --file ./todos.json done 1
+node src/cli.ts --file ./todos.json remove 2
+```
+
+`list` prints a table:
+
+```text
+ID  Status  Due         Tags          Task
+--  ------  ----------  ------------  -----------
+1   [ ]     2026-12-15  work          Ship report
+2   [ ]     -           home, errand  Buy milk
+```
+
+## Commands
+
+- `add <text...> [--tag <tag>]... [--due <YYYY-MM-DD>]` creates a pending todo. Words are joined with spaces and trimmed. `--tag` may be repeated or given as a comma-separated list (`--tag home,errand`). Tags are stored once; a later tag that matches an earlier one except for case is ignored. Omit `--due` when the todo has no due date. Text, tags, and dates are checked before the file is read (see Validation).
+- `list` shows every todo in insertion order. `--pending` and `--done` limit by status (`--all` is the default). `--tag` keeps todos that have every requested tag, compared without case sensitivity. `--due-before`, `--due-on`, and `--due-after` compare `YYYY-MM-DD` due dates; before and after are exclusive, and todos with no due date are left out. `--overdue` keeps todos that are not done and whose due date is before today in the local timezone. Filters combine with AND. A list that matches nothing prints `No todos.`
+- `done <id>` marks that todo done. The id must be a positive integer with no leading zero. Tags, text, due date, and id stay as they are. Marking an already completed todo succeeds and leaves those fields unchanged.
+- `remove <id>` deletes that todo. The id follows the same rules as `done`. Other todos keep their ids, and the removed id is not reused.
+- `help`, `-h`, `--help`, or no command prints usage. `help` does not take arguments.
+
+Put `--file` before or after the command. The last `--file` wins. A `--` stops option parsing so later words are task text, including words that start with `--`.
+
+A missing id exits 1 and does not change the file. Invalid arguments exit 2 and print `Error:` plus the usage text. A store that is not valid JSON, that does not match the schema below, or whose path is a directory exits 1 and is left untouched.
+
+## Validation
+
+Checks run before the store is read, so a bad argument does not hide a corrupt file and does not create or change one.
+
+- Task text is required, cannot contain control characters, and must be at most 500 characters after trimming.
+- Tags are trimmed. An empty piece (`--tag work,`), a control character, or anything other than ASCII letters, digits, underscores, and hyphens is rejected. A tag must start with a letter or digit and be at most 40 characters. `add` accepts at most 8 unique tags; repeated tags that differ only by case are stored once.
+- `--due`, `--due-before`, `--due-on`, and `--due-after` must be real calendar dates in `YYYY-MM-DD` form. `2026-02-31` is an impossible date. `15-12-2026`, a time suffix, or surrounding spaces are the wrong shape. Each flag names itself in the error and quotes the value.
+- Ids must be positive integers with no leading zero (`0`, `01`, `-1`, and `1.5` are rejected) and no larger than the maximum safe integer. `done` and `remove` take exactly one id.
+- Unknown options, repeated single-value options, and values on boolean flags are rejected. `list` accepts only one of `--all`, `--pending`, and `--done`.
+- A directory path fails with `the path is a directory, not a todo file.`
+
+## Storage
+
+Resolution order:
+
+1. `--file <path>` (or `--file=<path>`)
+2. `$TODO7_FILE`
+3. `~/.todo7.json`
+
+`list` and `help` do not create a missing file. The first successful `add`, `done`, or `remove` creates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
+
+```json
+{
+  "nextId": 3,
+  "todos": [
+    {
+      "id": 1,
+      "text": "Ship report",
+      "done": false,
+      "tags": ["work"],
+      "due": "2026-12-15",
+      "createdAt": "2026-12-06T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "text": "Buy milk",
+      "done": false,
+      "tags": ["home", "errand"],
+      "due": null,
+      "createdAt": "2026-12-06T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+`due` is `YYYY-MM-DD` or `null`. `createdAt` is an ISO timestamp set when the todo is added.
+
+## Tests
+
+```sh
+cd tools/todo7
+npm test
+```
+
+That runs `node --test tests/*.test.ts`.

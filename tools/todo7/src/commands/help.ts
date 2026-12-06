@@ -1,0 +1,39 @@
+import { UsageError } from "../errors.ts";
+import { MAX_TAG_COUNT, MAX_TAG_LENGTH, MAX_TEXT_LENGTH } from "../limits.ts";
+import { ok, type RunResult } from "../result.ts";
+
+export const USAGE = `Usage: todo7 [--file <path>] <command> [args]
+
+Commands:
+  add <text...> [--tag <tag>]... [--due <YYYY-MM-DD>]
+                  Add a todo. Text must not be blank or contain control
+                  characters, and must be at most ${MAX_TEXT_LENGTH} characters.
+                  Repeat --tag or pass a comma-separated list. At most ${MAX_TAG_COUNT}
+                  unique tags are stored; matching tags that differ only by case
+                  count once. A tag starts with an ASCII letter or digit and then
+                  may use ASCII letters, digits, underscores, and hyphens
+                  (${MAX_TAG_LENGTH} characters max).
+  list [--all|--pending|--done] [--tag <tag>]... [--overdue]
+       [--due-before <YYYY-MM-DD>] [--due-on <YYYY-MM-DD>] [--due-after <YYYY-MM-DD>]
+                  List todos (default: all). Filters combine with AND.
+                  Every --tag must match (case-insensitive). Due filters skip
+                  todos that have no due date. --overdue means not done and a
+                  due date before today (local calendar date).
+  done <id>       Mark a todo done. Id: positive integer, no leading zero.
+  remove <id>     Remove a todo. Id: positive integer, no leading zero.
+  help            Show this help (also: -h, --help). Help takes no arguments.
+
+Options:
+  --file <path>   Use this data file (also: --file=<path>)
+                  Overrides $TODO7_FILE; default: ~/.todo7.json
+  --              Stop parsing options; remaining words are text
+
+--file may appear before or after the command, before --.
+The last --file wins. Ids are positive integers and are never reused.
+Exit codes: 0 success, 1 missing id or unreadable store, 2 usage error.
+Example: todo7 add Ship report --tag work --due 2026-12-15`;
+
+export function helpCommand(args: string[]): RunResult {
+  if (args.length > 0) throw new UsageError("help does not take arguments.");
+  return ok(USAGE);
+}
