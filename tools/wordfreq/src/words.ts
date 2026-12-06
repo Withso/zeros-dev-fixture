@@ -138,3 +138,15 @@ export function formatFrequencies(rows: readonly WordFrequency[]): string {
 export function formatFrequenciesJson(rows: readonly WordFrequency[]): string {
   return `${JSON.stringify(rows, null, 2)}\n`;
 }
+
+function csvField(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
+}
+
+export function formatFrequenciesCsv(rows: readonly WordFrequency[]): string {
+  const lines = ["word,count", ...rows.map((row) => `${csvField(row.word)},${row.count}`)];
+  return `${lines.join("\n")}\n`;
+}

@@ -98,6 +98,7 @@ const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const samplePath = fileURLToPath(new URL("../samples/sample.txt", import.meta.url));
 const extraPath = fileURLToPath(new URL("../samples/extra.txt", import.meta.url));
 const stopwordsPath = fileURLToPath(new URL("../samples/stopwords.txt", import.meta.url));
+const excludePath = fileURLToPath(new URL("../samples/exclude.txt", import.meta.url));
 const samplesDir = fileURLToPath(new URL("../samples/", import.meta.url));
 
 interface CommandResult {
@@ -135,7 +136,10 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--min-length <N>/);
       assert.match(result.stdout, /--ignore-case/);
       assert.match(result.stdout, /--stopwords <file>/);
+      assert.match(result.stdout, /--exclude-file <file>/);
+      assert.match(result.stdout, /--format <name>/);
       assert.match(result.stdout, /--json/);
+      assert.match(result.stdout, /word,count/);
       assert.match(result.stdout, /<word><TAB><count>/);
       assert.match(result.stdout, /counted together/);
       assert.match(result.stdout, /#/);
@@ -176,6 +180,13 @@ describe("argument parsing", () => {
         ["--min-length=9007199254740993", "story.txt"],
         /--min-length expects a non-negative integer, got 9007199254740993/,
       ],
+      [["--format"], /missing value for --format/],
+      [["--format="], /missing value for --format/],
+      [["--format", "--json", "story.txt"], /missing value for --format/],
+      [["--format", "tsv", "story.txt"], /--format expects text, json, or csv, got tsv/],
+      [["--exclude-file"], /missing value for --exclude-file/],
+      [["--exclude-file="], /missing value for --exclude-file/],
+      [["--exclude-file", "--format", "story.txt"], /missing value for --exclude-file/],
     ];
     for (const [argv, pattern] of cases) {
       let reads = 0;
@@ -204,18 +215,26 @@ describe("argument parsing", () => {
       "--top=3",
       "--ignore-case",
       "--json",
+      "--format",
+      "text",
+      "--format=csv",
       "--min-length",
       "2",
       "--min-length=4",
       "--stopwords=stops.txt",
+      "--exclude-file",
+      "one.txt",
+      "--exclude-file=two.txt",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
-    assert.equal(parsed.json, true);
+    assert.equal(parsed.format, "csv");
     assert.equal(parsed.top, 3);
     assert.equal(parsed.minLength, 4);
     assert.equal(parsed.stopwordsPath, "stops.txt");
+    assert.deepEqual(parsed.excludeFiles, ["one.txt", "two.txt"]);
     assert.deepEqual(parsed.files, ["chapter.txt"]);
+    assert.equal(parseArgs(["--format", "csv", "--json"]).format, "json");
   });
 
   test("counts words from files without joining across boundaries", () => {
@@ -332,6 +351,49 @@ describe("argument parsing", () => {
       { word: "cat", count: 1 },
       { word: "don't", count: 1 },
     ]);
+  });
+
+  test("prints CSV and combines stopwords with exclude files", () => {
+    const files = {
+      "story.txt": "Don’t cat cat dog bird\n",
+      "stops.txt": "bird\n",
+      "drop.txt": "dog # not a bird\n",
+      "also.txt": "Don’t\n",
+    };
+    const csv = capture(
+      ["--format", "csv", "--stopwords", "stops.txt", "--exclude-file", "drop.txt", "story.txt"],
+      files,
+    );
+    assert.equal(csv.code, 0);
+    assert.equal(csv.stderr, "");
+    assert.equal(csv.stdout, "word,count\ncat,2\nDon't,1\n");
+
+    const combined = capture(
+      [
+        "--format=csv",
+        "--exclude-file",
+        "drop.txt",
+        "--exclude-file",
+        "also.txt",
+        "--top",
+        "0",
+        "story.txt",
+      ],
+      files,
+    );
+    assert.equal(combined.stdout, "word,count\n");
+
+    const excluded = capture(
+      ["--exclude-file", "drop.txt", "--exclude-file=also.txt", "--ignore-case", "story.txt"],
+      files,
+    );
+    assert.equal(excluded.stdout, "cat\t2\nbird\t1\n");
+
+    const missing = capture(["--exclude-file", "missing.txt", "story.txt"], files);
+    assert.equal(missing.code, 1);
+    assert.equal(missing.stdout, "");
+    assert.equal(missing.stderr, "wordfreq: exclude file not found: missing.txt\n");
+    assert.deepEqual(missing.reads, ["missing.txt"]);
   });
 
   test("prints JSON and skips words shorter than --min-length", () => {
@@ -461,6 +523,29 @@ describe("executable", () => {
       { word: "chase", count: 1 },
     ]);
     assert.equal(json.stdout, `${JSON.stringify(JSON.parse(json.stdout), null, 2)}\n`);
+  });
+
+  test("prints sample CSV and drops words from an exclude file", () => {
+    const result = runCli([
+      "--ignore-case",
+      "--stopwords",
+      stopwordsPath,
+      "--exclude-file",
+      excludePath,
+      "--format",
+      "csv",
+      "--top",
+      "2",
+      samplePath,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "word,count\nmat,3\nsat,3\n");
+
+    const directory = runCli(["--exclude-file", samplesDir, samplePath]);
+    assert.equal(directory.status, 1);
+    assert.equal(directory.stdout, "");
+    assert.match(directory.stderr, /exclude file is a directory:/);
   });
 
   test("resolves paths from the working directory", () => {

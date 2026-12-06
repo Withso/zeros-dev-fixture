@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import {
   countFrequencies,
   formatFrequencies,
+  formatFrequenciesCsv,
   formatFrequenciesJson,
   parseStopwordList,
   tokenize,
@@ -194,5 +195,23 @@ describe("formatFrequencies", () => {
     ];
     assert.equal(formatFrequenciesJson(rows), `${JSON.stringify(rows, null, 2)}\n`);
     assert.equal(formatFrequenciesJson([]), "[]\n");
+  });
+
+  test("prints CSV with a header and quotes special fields", () => {
+    assert.equal(
+      formatFrequenciesCsv([
+        { word: "don't", count: 2 },
+        { word: "a,b", count: 1 },
+      ]),
+      'word,count\ndon\'t,2\n"a,b",1\n',
+    );
+    assert.equal(
+      formatFrequenciesCsv([
+        { word: 'say "hi"', count: 1 },
+        { word: "a\nb", count: 3 },
+      ]),
+      'word,count\n"say ""hi""",1\n"a\nb",3\n',
+    );
+    assert.equal(formatFrequenciesCsv([]), "word,count\n");
   });
 });

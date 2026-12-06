@@ -6,21 +6,29 @@ import { fileURLToPath } from "node:url";
 import {
   countFrequencies,
   formatFrequencies,
+  formatFrequenciesCsv,
   formatFrequenciesJson,
   parseStopwordList,
+  type WordFrequency,
 } from "./words.ts";
+
+export const OUTPUT_FORMATS = ["text", "json", "csv"] as const;
+
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 export const HELP_TEXT = `Usage: wordfreq [options] <file>...
 
 Count words in UTF-8 text files and print their frequencies.
 
 Options:
-  --top <N>           Print at most N words, most frequent first
-  --min-length <N>    Skip words with fewer than N characters
-  --ignore-case       Fold uppercase and lowercase together
-  --stopwords <file>  Exclude words listed in <file>
-  --json              Print a JSON array instead of text lines
-  -h, --help          Show this help
+  --top <N>              Print at most N words, most frequent first
+  --min-length <N>       Skip words with fewer than N characters
+  --ignore-case          Fold uppercase and lowercase together
+  --stopwords <file>     Exclude words listed in <file>
+  --exclude-file <file>  Exclude more words from <file> (repeatable)
+  --format <name>        Output format: text, json, or csv (default: text)
+  --json                 Same as --format json
+  -h, --help             Show this help
 
 A word is a sequence of letters. Apostrophes inside a word are kept,
 so "don't" stays one word, while other punctuation separates words.
@@ -29,20 +37,25 @@ Spellings that differ only by composition, such as "é" and "e" plus a
 combining accent, are counted together. With --ignore-case, Greek
 final sigma matches sigma.
 
-A stopword file is matched the same way. Blank lines are ignored, and
-"#" starts a comment that runs to the end of the line.
+--stopwords and --exclude-file use the same kind of list. Blank lines
+are ignored, and "#" starts a comment that runs to the end of the line.
+Repeated --exclude-file options are combined. The last --stopwords
+value is the one that is used. Every listed word is dropped.
 
 --min-length counts characters, including apostrophes. A combining
-mark stays with its letter. By default each result line is
-"<word><TAB><count>". --json prints the same rows as a JSON array of
-{"word","count"} objects. Higher counts come first. Equal counts are
-ordered by UTF-16 code units, so uppercase letters come before
-lowercase.
+mark stays with its letter. The default format is text: each result
+line is "<word><TAB><count>". --format json (or --json) prints the
+same rows as a JSON array of {"word","count"} objects. --format csv
+prints a "word,count" header and one row per word; fields that contain
+a comma, quote, or line break are quoted. When --json and --format
+are both set, the last one wins. Higher counts come first. Equal
+counts are ordered by UTF-16 code units, so uppercase letters come
+before lowercase.
 
 Examples:
   wordfreq chapter.txt
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
-  wordfreq --json --min-length 4 chapter.txt
+  wordfreq --format csv --exclude-file exclude.txt --min-length 4 chapter.txt
 `;
 
 export class CliError extends Error {
@@ -55,10 +68,11 @@ export class CliError extends Error {
 export interface CliArgs {
   help: boolean;
   ignoreCase: boolean;
-  json: boolean;
+  format: OutputFormat;
   top?: number;
   minLength?: number;
   stopwordsPath?: string;
+  excludeFiles: string[];
   files: string[];
 }
 
@@ -128,12 +142,35 @@ function isFlagToken(value: string): boolean {
   return value.startsWith("--") || /^-[A-Za-z]/.test(value);
 }
 
+function parseFormat(value: string): OutputFormat {
+  if (value === "text" || value === "json" || value === "csv") {
+    return value;
+  }
+  throw new CliError(`--format expects text, json, or csv, got ${value}`);
+}
+
+function renderFrequencies(rows: readonly WordFrequency[], format: OutputFormat): string {
+  if (format === "json") {
+    return formatFrequenciesJson(rows);
+  }
+  if (format === "csv") {
+    return formatFrequenciesCsv(rows);
+  }
+  return formatFrequencies(rows);
+}
+
 export function parseArgs(argv: readonly string[]): CliArgs {
   if (hasHelpFlag(argv)) {
-    return { help: true, ignoreCase: false, json: false, files: [] };
+    return { help: true, ignoreCase: false, format: "text", excludeFiles: [], files: [] };
   }
 
-  const args: CliArgs = { help: false, ignoreCase: false, json: false, files: [] };
+  const args: CliArgs = {
+    help: false,
+    ignoreCase: false,
+    format: "text",
+    excludeFiles: [],
+    files: [],
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === undefined) {
@@ -151,11 +188,19 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       throw new CliError("--ignore-case does not take a value");
     }
     if (arg === "--json") {
-      args.json = true;
+      args.format = "json";
       continue;
     }
     if (arg.startsWith("--json=")) {
       throw new CliError("--json does not take a value");
+    }
+    if (arg === "--format" || arg.startsWith("--format=")) {
+      const value = readOptionValue("--format", arg, argv, index);
+      if (arg === "--format") {
+        index += 1;
+      }
+      args.format = parseFormat(value);
+      continue;
     }
     if (arg === "--top" || arg.startsWith("--top=")) {
       const value = readOptionValue("--top", arg, argv, index);
@@ -181,6 +226,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.stopwordsPath = value;
       continue;
     }
+    if (arg === "--exclude-file" || arg.startsWith("--exclude-file=")) {
+      const value = readOptionValue("--exclude-file", arg, argv, index);
+      if (arg === "--exclude-file") {
+        index += 1;
+      }
+      args.excludeFiles.push(value);
+      continue;
+    }
     if (arg.startsWith("-")) {
       throw new CliError(`unknown option: ${arg}`);
     }
@@ -197,7 +250,7 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-type FileRole = "input file" | "stopword file";
+type FileRole = "input file" | "stopword file" | "exclude file";
 
 function readInput(io: CliIo, filePath: string, role: FileRole): string {
   try {
@@ -238,14 +291,18 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       args.stopwordsPath === undefined
         ? []
         : parseStopwordList(readInput(io, args.stopwordsPath, "stopword file"));
+    const excluded = [...stopwords];
+    for (const filePath of args.excludeFiles) {
+      excluded.push(...parseStopwordList(readInput(io, filePath, "exclude file")));
+    }
     const texts = args.files.map((filePath) => readInput(io, filePath, "input file"));
     const rows = countFrequencies(texts, {
       ignoreCase: args.ignoreCase,
-      stopwords,
+      stopwords: excluded,
       top: args.top,
       minLength: args.minLength,
     });
-    io.writeStdout(args.json ? formatFrequenciesJson(rows) : formatFrequencies(rows));
+    io.writeStdout(renderFrequencies(rows, args.format));
     return 0;
   } catch (error) {
     if (error instanceof CliError) {
