@@ -40,7 +40,8 @@ Count words in UTF-8 text and print their frequencies.
 Pass files, --stdin, or both.
 
 Options:
-  --top <N>              Print at most N words after sorting
+  --top <N>              Print at most N rows after sorting
+  --phrases <N>          Count consecutive N-word phrases (default: 1)
   --sort <name>          Order: count (default) or alpha
   --min-length <N>       Skip words with fewer than N characters
   --ignore-case          Fold uppercase and lowercase together
@@ -64,6 +65,13 @@ are ignored, and "#" starts a comment that runs to the end of the line.
 Repeated --exclude-file options are combined. The last --stopwords
 value is the one that is used. Every listed word is dropped.
 
+--phrases N counts each run of N consecutive words as one row. N is a
+positive integer. The default, 1, counts single words. A phrase is
+kept only when every word passes the other filters. A stopword or a
+word that is too short breaks the run, and phrases do not cross files
+or the boundary between a file and standard input. Words in a phrase
+are joined with a space.
+
 --min-length counts characters, including apostrophes. A combining
 mark stays with its letter. The default format is text: each result
 line is "<word><TAB><count>". --format json (or --json) prints the
@@ -80,6 +88,7 @@ Examples:
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
   wordfreq --format csv --exclude-file exclude.txt --min-length 4 chapter.txt
   printf 'dog dog cat\n' | wordfreq --stdin --sort alpha
+  printf 'the cat sat on the mat\n' | wordfreq --stdin --phrases 2 --stopwords stopwords.txt
 `;
 
 export class CliError extends Error {
@@ -96,6 +105,7 @@ export interface CliArgs {
   stdin: boolean;
   format: OutputFormat;
   sort: FrequencySort;
+  phrases: number;
   top?: number;
   minLength?: number;
   stopwordsPath?: string;
@@ -133,6 +143,7 @@ function baseArgs(): CliArgs {
     stdin: false,
     format: "text",
     sort: "count",
+    phrases: 1,
     excludeFiles: [],
     files: [],
   };
@@ -212,6 +223,13 @@ function parseSort(value: string): FrequencySort {
   throw new CliError(`--sort expects alpha or count, got ${value}`);
 }
 
+function parsePhraseSize(value: string): number {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+    throw new CliError(`--phrases expects a positive integer, got ${value}`);
+  }
+  return Number(value);
+}
+
 function renderFrequencies(rows: readonly WordFrequency[], format: OutputFormat): string {
   if (format === "json") {
     return formatFrequenciesJson(rows);
@@ -278,6 +296,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
         index += 1;
       }
       args.format = parseFormat(value);
+      continue;
+    }
+    if (arg === "--phrases" || arg.startsWith("--phrases=")) {
+      const value = readOptionValue("--phrases", arg, argv, index);
+      if (arg === "--phrases") {
+        index += 1;
+      }
+      args.phrases = parsePhraseSize(value);
       continue;
     }
     if (arg === "--top" || arg.startsWith("--top=")) {
@@ -387,6 +413,7 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       top: args.top,
       minLength: args.minLength,
       sort: args.sort,
+      phrases: args.phrases,
     });
     io.writeStdout(renderFrequencies(rows, args.format));
     return 0;

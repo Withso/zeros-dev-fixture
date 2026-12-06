@@ -16,7 +16,8 @@ npm test
 
 | Option | Meaning |
 | --- | --- |
-| `--top <N>` | Print at most N words after sorting. `N` is a non-negative integer. |
+| `--top <N>` | Print at most N rows after sorting. `N` is a non-negative integer. |
+| `--phrases <N>` | Count consecutive N-word phrases. `N` is a positive integer and defaults to 1. |
 | `--sort <name>` | `count` (default) or `alpha`. The last value wins. |
 | `--min-length <N>` | Skip words with fewer than N characters. |
 | `--ignore-case` | Fold uppercase and lowercase together. Greek final sigma matches sigma. |
@@ -35,6 +36,20 @@ Paths are relative to the current working directory. At least one file or `--std
 A word is a sequence of letters. Other punctuation separates words. An apostrophe inside a word stays with it, so `don't` is one word. Straight (`'`), curly (`’`), and modifier (`ʼ`) apostrophes count as the same character. Spellings that differ only by composition, such as `é` and `e` plus a combining accent, are counted together.
 
 `--min-length` counts characters, including apostrophes. A combining mark stays with its letter, so both forms of `café` have length 4.
+
+## Phrases
+
+`--phrases 2` counts bigrams and `--phrases 3` counts trigrams. The default, `--phrases 1`, counts single words. Each row is N consecutive words joined with a space.
+
+A phrase is kept only when every word passes `--min-length` and is not listed in `--stopwords` or `--exclude-file`. A word that fails a filter breaks the run, so the words on either side are not joined into a phrase. Phrases also stop at the end of each file and at the boundary between a file and standard input.
+
+```bash
+printf 'the cat sat on the mat\n' | node src/cli.ts --stdin --phrases 2 --ignore-case --stopwords samples/stopwords.txt
+```
+
+```text
+cat sat	1
+```
 
 ## Stopwords and exclude files
 

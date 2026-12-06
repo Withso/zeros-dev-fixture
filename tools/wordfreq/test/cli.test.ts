@@ -140,6 +140,7 @@ describe("argument parsing", () => {
       assert.equal(result.reads.length, 0);
       assert.equal(result.stderr, "");
       assert.match(result.stdout, /--top <N>/);
+      assert.match(result.stdout, /--phrases <N>/);
       assert.match(result.stdout, /--sort <name>/);
       assert.match(result.stdout, /--stdin/);
       assert.match(result.stdout, /--min-length <N>/);
@@ -211,6 +212,43 @@ describe("argument parsing", () => {
     assert.equal(piped.stdout, "cat\t1\ndog\t2\n");
   });
 
+  test("counts phrases with the same filters", () => {
+    const files = {
+      "story.txt": "The cat sat on the mat.\n",
+      "ex.txt": "on\n",
+    };
+    const bigrams = capture(
+      ["--phrases", "2", "--ignore-case", "--exclude-file", "ex.txt", "--stopwords", "stops.txt", "story.txt"],
+      { ...files, "stops.txt": "the\n" },
+    );
+    assert.equal(bigrams.code, 0);
+    assert.equal(bigrams.stderr, "");
+    assert.equal(bigrams.stdout, "cat sat\t1\n");
+
+    const sorted = capture(
+      ["--phrases=3", "--sort", "alpha", "--json", "story.txt"],
+      { "story.txt": "one two three four\n" },
+    );
+    assert.deepEqual(JSON.parse(sorted.stdout), [
+      { word: "one two three", count: 1 },
+      { word: "two three four", count: 1 },
+    ]);
+
+    const split = capture(["--phrases", "2", "--stdin", "left.txt"], { "left.txt": "black\n" }, "bird\n");
+    assert.equal(split.code, 0);
+    assert.equal(split.stdout, "");
+    assert.equal(split.stdinReads, 1);
+
+    const piped = runCli(
+      ["--stdin", "--phrases", "2", "--ignore-case", "--stopwords", stopwordsPath],
+      undefined,
+      "the cat sat on the mat\n",
+    );
+    assert.equal(piped.status, 0, piped.stderr);
+    assert.equal(piped.stderr, "");
+    assert.equal(piped.stdout, "cat sat\t1\n");
+  });
+
   test("requires an input file", () => {
     const result = capture([], {});
     assert.equal(result.code, 1);
@@ -257,6 +295,16 @@ describe("argument parsing", () => {
       [["--sort="], /missing value for --sort/],
       [["--sort", "--stdin"], /missing value for --sort/],
       [["--sort", "freq", "story.txt"], /--sort expects alpha or count, got freq/],
+      [["--phrases"], /missing value for --phrases/],
+      [["--phrases="], /missing value for --phrases/],
+      [["--phrases", "--stdin"], /missing value for --phrases/],
+      [["--phrases", "0", "story.txt"], /--phrases expects a positive integer, got 0/],
+      [["--phrases", "-1", "story.txt"], /--phrases expects a positive integer, got -1/],
+      [["--phrases", "1.5", "story.txt"], /--phrases expects a positive integer, got 1.5/],
+      [
+        ["--phrases", "9007199254740993", "story.txt"],
+        /--phrases expects a positive integer, got 9007199254740993/,
+      ],
     ];
     for (const [argv, pattern] of cases) {
       let reads = 0;
@@ -303,12 +351,16 @@ describe("argument parsing", () => {
       "alpha",
       "--sort=count",
       "--stdin",
+      "--phrases",
+      "3",
+      "--phrases=2",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
     assert.equal(parsed.stdin, true);
     assert.equal(parsed.format, "csv");
     assert.equal(parsed.sort, "count");
+    assert.equal(parsed.phrases, 2);
     assert.equal(parsed.top, 3);
     assert.equal(parsed.minLength, 4);
     assert.equal(parsed.stopwordsPath, "stops.txt");

@@ -31,6 +31,7 @@ export interface CountOptions {
   top?: number;
   minLength?: number;
   sort?: FrequencySort;
+  phrases?: number;
 }
 
 export function tokenize(text: string): string[] {
@@ -85,6 +86,32 @@ function resolveSort(sort: FrequencySort | undefined): FrequencySort {
   return selected;
 }
 
+function resolvePhraseSize(phrases: number | undefined): number {
+  if (phrases === undefined) {
+    return 1;
+  }
+  if (!Number.isSafeInteger(phrases) || phrases < 1) {
+    throw new RangeError(`phrases must be a positive integer, got ${String(phrases)}`);
+  }
+  return phrases;
+}
+
+function wordPassesFilters(
+  word: string,
+  ignored: ReadonlySet<string>,
+  minLength: number | undefined,
+  segmenter: Intl.Segmenter | undefined,
+): boolean {
+  if (ignored.has(word)) {
+    return false;
+  }
+  return (
+    segmenter === undefined ||
+    minLength === undefined ||
+    characterLength(word, segmenter) >= minLength
+  );
+}
+
 function characterLength(word: string, segmenter: Intl.Segmenter): number {
   return [...segmenter.segment(word)].length;
 }
@@ -97,6 +124,7 @@ export function countFrequencies(
   const top = options.top;
   const minLength = options.minLength;
   const sort = resolveSort(options.sort);
+  const phraseSize = resolvePhraseSize(options.phrases);
   assertNonNegativeInteger("top", top);
   assertNonNegativeInteger("minLength", minLength);
   const segmenter =
@@ -119,19 +147,14 @@ export function countFrequencies(
 
   const counts = new Map<string, number>();
   for (const text of texts) {
-    for (const token of tokenize(text)) {
-      const word = normalizeForCount(token, ignoreCase);
-      if (ignored.has(word)) {
+    const words = tokenize(text).map((token) => normalizeForCount(token, ignoreCase));
+    for (let start = 0; start <= words.length - phraseSize; start += 1) {
+      const window = words.slice(start, start + phraseSize);
+      if (!window.every((word) => wordPassesFilters(word, ignored, minLength, segmenter))) {
         continue;
       }
-      if (
-        segmenter !== undefined &&
-        minLength !== undefined &&
-        characterLength(word, segmenter) < minLength
-      ) {
-        continue;
-      }
-      counts.set(word, (counts.get(word) ?? 0) + 1);
+      const phrase = window.join(" ");
+      counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
     }
   }
 

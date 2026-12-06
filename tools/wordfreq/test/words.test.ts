@@ -145,6 +145,47 @@ describe("countFrequencies", () => {
     );
   });
 
+  test("counts consecutive phrases and keeps filters on each word", () => {
+    assert.deepEqual(countFrequencies(["the cat sat on the mat"], { phrases: 2 }), [
+      { word: "cat sat", count: 1 },
+      { word: "on the", count: 1 },
+      { word: "sat on", count: 1 },
+      { word: "the cat", count: 1 },
+      { word: "the mat", count: 1 },
+    ]);
+    assert.deepEqual(
+      countFrequencies(["the cat sat on the mat"], {
+        phrases: 2,
+        ignoreCase: true,
+        stopwords: ["The", "on"],
+      }),
+      [{ word: "cat sat", count: 1 }],
+    );
+    assert.deepEqual(countFrequencies(["cat on mat"], { phrases: 2, stopwords: ["on"] }), []);
+    assert.deepEqual(countFrequencies(["one two three four"], { phrases: 3, sort: "alpha" }), [
+      { word: "one two three", count: 1 },
+      { word: "two three four", count: 1 },
+    ]);
+    assert.deepEqual(
+      countFrequencies(["cats chase mice"], { phrases: 2, minLength: 4, top: 1, sort: "alpha" }),
+      [{ word: "cats chase", count: 1 }],
+    );
+    assert.deepEqual(countFrequencies(["cat sat down"], { phrases: 2, minLength: 4 }), []);
+    assert.deepEqual(countFrequencies(["Don't stop Don't stop"], { phrases: 2, ignoreCase: true }), [
+      { word: "don't stop", count: 2 },
+      { word: "stop don't", count: 1 },
+    ]);
+    assert.deepEqual(countFrequencies(["alpha beta"], { phrases: 1 }), countFrequencies(["alpha beta"]));
+    assert.deepEqual(countFrequencies(["black", "bird"], { phrases: 2 }), []);
+    assert.deepEqual(countFrequencies(["one two"], { phrases: 3 }), []);
+  });
+
+  test("rejects a phrase size that is not a positive integer", () => {
+    assert.throws(() => countFrequencies(["a"], { phrases: 0 }), RangeError);
+    assert.throws(() => countFrequencies(["a"], { phrases: -2 }), RangeError);
+    assert.throws(() => countFrequencies(["a"], { phrases: 1.5 }), RangeError);
+  });
+
   test("drops words shorter than minLength before applying top", () => {
     assert.deepEqual(countFrequencies(["a a a cat dog"], { minLength: 3, top: 1 }), [
       { word: "cat", count: 1 },
