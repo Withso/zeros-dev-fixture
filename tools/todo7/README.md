@@ -1,6 +1,6 @@
 # todo7
 
-A dependency-free TypeScript CLI for todos stored in a JSON file. It can add, edit, complete, and remove todos, clear completed ones, list them, filter by tag, track due dates, import and export CSV, and report counts. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
+A dependency-free TypeScript CLI for todos stored in a JSON file. It can add, edit, complete, and remove todos, clear completed ones, list and search them, filter by tag, track due dates, import and export CSV, and report counts. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
 
 From the repository root:
 
@@ -36,6 +36,7 @@ ID  Status  Due         Tags          Task
 ## Commands
 
 - `add <text...> [--tag <tag>]... [--due <YYYY-MM-DD>]` creates a pending todo. Words are joined with spaces and trimmed. `--tag` may be repeated or given as a comma-separated list (`--tag home,errand`). Tags are stored once; a later tag that matches an earlier one except for case is ignored. Omit `--due` when the todo has no due date. Text, tags, and dates are checked before the file is read (see Validation).
+- `search <text...> [--tag <tag>]... [--due-before <YYYY-MM-DD>]` keeps todos whose text contains the search words, compared without case sensitivity. The match is a literal substring, not a pattern. `--tag` and `--due-before` narrow those matches with the same AND rules as `list`: every tag is required, and `--due-before` is exclusive and skips todos with no due date. Words after `--` are literal search text. A search that matches nothing prints `No todos.` `search` does not create or modify the store.
 - `list` shows every todo in insertion order. `--pending` and `--done` limit by status (`--all` is the default). `--tag` keeps todos that have every requested tag, compared without case sensitivity. `--due-before`, `--due-on`, and `--due-after` compare `YYYY-MM-DD` due dates; before and after are exclusive, and todos with no due date are left out. `--overdue` keeps todos that are not done and whose due date is before today in the local timezone. Filters combine with AND. A list that matches nothing prints `No todos.`
 - `done <id>` marks that todo done. The id must be a positive integer with no leading zero. Tags, text, due date, and id stay as they are. Marking an already completed todo succeeds and leaves those fields unchanged.
 - `remove <id>` deletes that todo. The id follows the same rules as `done`. Other todos keep their ids, and the removed id is not reused.
@@ -60,7 +61,7 @@ Checks run before the store is read, so a bad argument does not hide a corrupt f
 - Tags are trimmed. An empty piece (`--tag work,`), a control character, or anything other than ASCII letters, digits, underscores, and hyphens is rejected. A tag must start with a letter or digit and be at most 40 characters. `add` accepts at most 8 unique tags; repeated tags that differ only by case are stored once.
 - `--due`, `--due-before`, `--due-on`, and `--due-after` must be real calendar dates in `YYYY-MM-DD` form. `2026-02-31` is an impossible date. `15-12-2026`, a time suffix, or surrounding spaces are the wrong shape. Each flag names itself in the error and quotes the value.
 - Ids must be positive integers with no leading zero (`0`, `01`, `-1`, and `1.5` are rejected) and no larger than the maximum safe integer. `done`, `remove`, and `edit` take one id. `clear-done` takes none.
-- Unknown options, repeated single-value options, and values on boolean flags are rejected. `list` accepts only one of `--all`, `--pending`, and `--done`.
+- Unknown options, repeated single-value options, and values on boolean flags are rejected. `list` accepts only one of `--all`, `--pending`, and `--done`. Search text cannot be blank or contain control characters.
 - A directory path fails with `the path is a directory, not a todo file.`
 - CSV `done` must be `true` or `false`. Tags in that column use the same comma-separated rules as `--tag`. An empty `due` cell means no due date. `text` follows the same rules as `add`. Invalid CSV exits 1 and names the file and row; the store is left unchanged.
 
@@ -72,7 +73,7 @@ Resolution order:
 2. `$TODO7_FILE`
 3. `~/.todo7.json`
 
-`list`, `help`, `export`, `stats`, a header-only `import`, `edit` of a missing id, and `clear-done` when nothing is completed do not create a missing file. The first successful `add`, `done`, `remove`, non-empty `import`, or `clear-done` that removes a todo creates or updates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
+`list`, `search`, `help`, `export`, `stats`, a header-only `import`, `edit` of a missing id, and `clear-done` when nothing is completed do not create a missing file. The first successful `add`, `done`, `remove`, non-empty `import`, or `clear-done` that removes a todo creates or updates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
 
 `export` of the sample todos above prints:
 

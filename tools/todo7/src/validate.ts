@@ -48,6 +48,31 @@ export function parseAddArgs(args: string[]): AddInput {
   };
 }
 
+export interface SearchQuery {
+  text: string;
+  tags: string[];
+  dueBefore?: string;
+}
+
+const SEARCH_FLAGS: Record<string, FlagDef> = {
+  "--tag": { kind: "string", repeat: true },
+  "--due-before": { kind: "string" },
+};
+
+export function parseSearchArgs(args: string[]): SearchQuery {
+  const { positionals, values } = parseCommandArgs(args, SEARCH_FLAGS);
+  const text = positionals.join(" ").trim();
+  if (!text) {
+    throw new UsageError("search requires some text; search text cannot be blank or whitespace-only.");
+  }
+  if (CONTROL.test(text)) throw new UsageError("search text cannot contain control characters.");
+  return {
+    text,
+    tags: parseTags(values["--tag"] ?? []),
+    dueBefore: optionalDate("--due-before", values),
+  };
+}
+
 export function parseListArgs(args: string[]): ListQuery {
   const { positionals, values } = parseCommandArgs(args, LIST_FLAGS);
   if (positionals.length) throw new UsageError("list does not take positional arguments.");

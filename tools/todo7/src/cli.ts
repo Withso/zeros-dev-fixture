@@ -10,6 +10,7 @@ import { USAGE, helpCommand } from "./commands/help.ts";
 import { importCommand } from "./commands/import.ts";
 import { listCommand } from "./commands/list.ts";
 import { removeCommand } from "./commands/remove.ts";
+import { searchCommand } from "./commands/search.ts";
 import { statsCommand } from "./commands/stats.ts";
 import { UsageError } from "./errors.ts";
 import { fail, type RunOptions, type RunResult } from "./result.ts";
@@ -26,6 +27,8 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
       return addCommand(args, file, options);
     case "list":
       return listCommand(args, file, options);
+    case "search":
+      return searchCommand(args, file, options);
     case "done":
       return doneCommand(args, file, options);
     case "remove":

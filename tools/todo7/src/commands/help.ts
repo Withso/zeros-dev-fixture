@@ -19,6 +19,10 @@ Commands:
                   Every --tag must match (case-insensitive). Due filters skip
                   todos that have no due date. --overdue means not done and a
                   due date before today (local calendar date).
+  search <text...> [--tag <tag>]... [--due-before <YYYY-MM-DD>]
+                  Case-insensitive substring match on task text. --tag and
+                  --due-before combine with AND and use the same rules as list.
+                  Does not change the store.
   done <id>       Mark a todo done. Id: positive integer, no leading zero.
   remove <id>     Remove a todo. Id: positive integer, no leading zero.
   edit <id> [<text...>] [--tag <tag>]... [--due <YYYY-MM-DD>]
