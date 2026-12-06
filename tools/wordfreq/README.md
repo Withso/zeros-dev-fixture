@@ -25,6 +25,8 @@ npm test
 | `--exclude-file <file>` | Drop more words from `<file>`. Repeat the option to combine lists. |
 | `--format <name>` | `text` (default), `json`, or `csv`. |
 | `--json` | Same as `--format json`. |
+| `--output <file>` | Write the result to `<file>` instead of standard output. The last path is used. |
+| `--force` | Replace an existing `--output` file. |
 | `--stdin` | Read UTF-8 text from standard input and count it with any named files. |
 | `--version` | Print `wordfreq <version>` from `package.json` and exit. |
 | `-h`, `--help` | Show help. |
@@ -71,6 +73,12 @@ cat sat	1
 `json` prints a JSON array of `{"word","count"}` objects, indented by two spaces. No rows prints `[]`.
 
 `csv` prints a header row `word,count`, then one row per word. A field that contains a comma, double quote, or line break is wrapped in double quotes, and a quote inside a field is doubled. No matching words still prints the header.
+
+`--output counts.txt` writes those same bytes to a file and prints nothing on standard output. If the file already exists, wordfreq exits with an error and leaves it unchanged. `--force` replaces it. `--version` and `--help` still print to standard output and do not create the output file.
+
+```bash
+node src/cli.ts --format csv --output counts.csv samples/sample.txt
+```
 
 ```bash
 node src/cli.ts --ignore-case --stopwords samples/stopwords.txt --exclude-file samples/exclude.txt --format csv --top 2 samples/sample.txt

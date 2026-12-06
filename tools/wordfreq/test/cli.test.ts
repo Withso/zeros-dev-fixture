@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -68,6 +71,7 @@ interface Captured {
   stderr: string;
   reads: string[];
   stdinReads: number;
+  written: string[];
 }
 
 function capture(argv: readonly string[], files: Record<string, string>, stdin = ""): Captured {
@@ -75,6 +79,7 @@ function capture(argv: readonly string[], files: Record<string, string>, stdin =
   let stderr = "";
   const reads: string[] = [];
   let stdinReads = 0;
+  const written: string[] = [];
   const code = main(argv, {
     readFile(filePath: string): string {
       reads.push(filePath);
@@ -95,8 +100,11 @@ function capture(argv: readonly string[], files: Record<string, string>, stdin =
     writeStderr(text: string): void {
       stderr += text;
     },
+    writeFile(filePath: string): void {
+      written.push(filePath);
+    },
   });
-  return { code, stdout, stderr, reads, stdinReads };
+  return { code, stdout, stderr, reads, stdinReads, written };
 }
 
 const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -148,6 +156,8 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--stopwords <file>/);
       assert.match(result.stdout, /--exclude-file <file>/);
       assert.match(result.stdout, /--format <name>/);
+      assert.match(result.stdout, /--output <file>/);
+      assert.match(result.stdout, /--force/);
       assert.match(result.stdout, /--json/);
       assert.match(result.stdout, /--version/);
       assert.match(result.stdout, /word,count/);
@@ -298,6 +308,10 @@ describe("argument parsing", () => {
       [["--phrases"], /missing value for --phrases/],
       [["--phrases="], /missing value for --phrases/],
       [["--phrases", "--stdin"], /missing value for --phrases/],
+      [["--output"], /missing value for --output/],
+      [["--output="], /missing value for --output/],
+      [["--output", "--force", "story.txt"], /missing value for --output/],
+      [["--force=yes", "story.txt"], /--force does not take a value/],
       [["--phrases", "0", "story.txt"], /--phrases expects a positive integer, got 0/],
       [["--phrases", "-1", "story.txt"], /--phrases expects a positive integer, got -1/],
       [["--phrases", "1.5", "story.txt"], /--phrases expects a positive integer, got 1.5/],
@@ -321,6 +335,9 @@ describe("argument parsing", () => {
         writeStdout(): void {},
         writeStderr(text: string): void {
           stderr += text;
+        },
+        writeFile(): void {
+          reads += 1;
         },
       });
       assert.equal(code, 1, argv.join(" "));
@@ -354,6 +371,10 @@ describe("argument parsing", () => {
       "--phrases",
       "3",
       "--phrases=2",
+      "--output",
+      "first.txt",
+      "--output=counts.txt",
+      "--force",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
@@ -361,6 +382,8 @@ describe("argument parsing", () => {
     assert.equal(parsed.format, "csv");
     assert.equal(parsed.sort, "count");
     assert.equal(parsed.phrases, 2);
+    assert.equal(parsed.force, true);
+    assert.equal(parsed.outputPath, "counts.txt");
     assert.equal(parsed.top, 3);
     assert.equal(parsed.minLength, 4);
     assert.equal(parsed.stopwordsPath, "stops.txt");
@@ -445,6 +468,9 @@ describe("argument parsing", () => {
         writeStderr(text: string): void {
           stderr += text;
         },
+        writeFile(): void {
+          throw new Error("unexpected write");
+        },
       });
       assert.equal(status, 1, `${code} ${role}`);
       if (code === "EISDIR") {
@@ -466,9 +492,102 @@ describe("argument parsing", () => {
       writeStderr(text: string): void {
         stderr += text;
       },
+      writeFile(): void {
+        throw new Error("unexpected write");
+      },
     });
     assert.equal(status, 1);
     assert.equal(stderr, "wordfreq: cannot read input file story.txt: boom\n");
+  });
+
+  test("writes text, json, and csv to a file and refuses to replace it", () => {
+    const directory = mkdtempSync(join(tmpdir(), "wordfreq-"));
+    try {
+      const output = join(directory, "counts.txt");
+      const printed = runCli(["--top", "1", samplePath]);
+      const created = runCli(["--top", "1", "--output", output, samplePath]);
+      assert.equal(created.status, 0, created.stderr);
+      assert.equal(created.stdout, "");
+      assert.equal(created.stderr, "");
+      assert.equal(readFileSync(output, "utf8"), printed.stdout);
+
+      const refused = runCli(["--output", output, "--format", "csv", samplePath]);
+      assert.equal(refused.status, 1);
+      assert.equal(refused.stdout, "");
+      assert.equal(
+        refused.stderr,
+        `wordfreq: output file exists: ${output} (pass --force to replace it)\n`,
+      );
+      assert.equal(readFileSync(output, "utf8"), printed.stdout);
+
+      const csv = runCli(["--format", "csv", "--top", "1", samplePath]);
+      const replaced = runCli(["--force", "--format", "csv", "--top", "1", `--output=${output}`, samplePath]);
+      assert.equal(replaced.status, 0, replaced.stderr);
+      assert.equal(replaced.stdout, "");
+      assert.equal(readFileSync(output, "utf8"), csv.stdout);
+
+      const jsonOutput = join(directory, "counts.json");
+      const json = runCli(["--json", "--top", "1", "--output", jsonOutput, samplePath]);
+      assert.equal(json.status, 0, json.stderr);
+      assert.equal(json.stdout, "");
+      assert.equal(readFileSync(jsonOutput, "utf8"), runCli(["--json", "--top", "1", samplePath]).stdout);
+
+      const source = join(directory, "in.txt");
+      writeFileSync(source, "cat cat dog\n");
+      const clobber = runCli(["--output", source, source]);
+      assert.equal(clobber.status, 1);
+      assert.equal(readFileSync(source, "utf8"), "cat cat dog\n");
+      const forced = runCli(["--force", "--output", source, source]);
+      assert.equal(forced.status, 0, forced.stderr);
+      assert.equal(readFileSync(source, "utf8"), "cat\t2\ndog\t1\n");
+
+      const missingParent = join(directory, "missing", "counts.txt");
+      const uncreated = runCli(["--output", missingParent, samplePath]);
+      assert.equal(uncreated.status, 1);
+      assert.equal(uncreated.stdout, "");
+      assert.equal(uncreated.stderr, `wordfreq: cannot create output file: ${missingParent}\n`);
+      assert.equal(existsSync(missingParent), false);
+
+      const blocked = runCli(["--output", output, "does-not-exist.txt"]);
+      assert.equal(blocked.status, 1);
+      assert.match(blocked.stderr, /input file not found/);
+      assert.equal(readFileSync(output, "utf8"), csv.stdout);
+
+      const asDirectory = runCli(["--force", "--output", samplesDir, samplePath]);
+      assert.equal(asDirectory.status, 1);
+      assert.equal(asDirectory.stdout, "");
+      assert.match(asDirectory.stderr, /output file is a directory:/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+
+    const version = capture(["--version", "--output", "counts.txt"], {});
+    assert.equal(version.code, 0);
+    assert.equal(version.stdout, `wordfreq ${VERSION}\n`);
+    assert.deepEqual(version.written, []);
+
+    let stderr = "";
+    let stdout = "";
+    const denied = main(["--output", "counts.txt", "story.txt"], {
+      readFile(): string {
+        return "cat cat\n";
+      },
+      readStdin(): string {
+        return "";
+      },
+      writeStdout(text: string): void {
+        stdout += text;
+      },
+      writeStderr(text: string): void {
+        stderr += text;
+      },
+      writeFile(): void {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      },
+    });
+    assert.equal(denied, 1);
+    assert.equal(stdout, "");
+    assert.equal(stderr, "wordfreq: permission denied writing output file: counts.txt\n");
   });
 
   test("merges curly apostrophes from the input and the stopword file", () => {

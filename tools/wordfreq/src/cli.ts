@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -49,6 +49,8 @@ Options:
   --exclude-file <file>  Exclude more words from <file> (repeatable)
   --format <name>        Output format: text, json, or csv (default: text)
   --json                 Same as --format json
+  --output <file>        Write the result to <file> instead of standard output
+  --force                Replace an existing --output file
   --stdin                Read UTF-8 text from standard input
   --version              Print the version and exit
   -h, --help             Show this help
@@ -83,6 +85,10 @@ counts first. --sort alpha orders by the word. Equal counts are
 ordered by UTF-16 code units, so uppercase letters come before
 lowercase. --top keeps the first N rows after sorting.
 
+--output writes that result to a file and leaves standard output empty.
+If the file already exists, wordfreq stops unless --force is given.
+--version and --help still print to standard output.
+
 Examples:
   wordfreq chapter.txt
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
@@ -106,6 +112,8 @@ export interface CliArgs {
   format: OutputFormat;
   sort: FrequencySort;
   phrases: number;
+  force: boolean;
+  outputPath?: string;
   top?: number;
   minLength?: number;
   stopwordsPath?: string;
@@ -118,6 +126,7 @@ export interface CliIo {
   readStdin(): string;
   writeStdout(text: string): void;
   writeStderr(text: string): void;
+  writeFile(filePath: string, text: string, force: boolean): void;
 }
 
 const defaultIo: CliIo = {
@@ -133,6 +142,9 @@ const defaultIo: CliIo = {
   writeStderr(text: string): void {
     process.stderr.write(text);
   },
+  writeFile(filePath: string, text: string, force: boolean): void {
+    writeFileSync(filePath, text, { encoding: "utf8", flag: force ? "w" : "wx" });
+  },
 };
 
 function baseArgs(): CliArgs {
@@ -144,6 +156,7 @@ function baseArgs(): CliArgs {
     format: "text",
     sort: "count",
     phrases: 1,
+    force: false,
     excludeFiles: [],
     files: [],
   };
@@ -298,6 +311,21 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.format = parseFormat(value);
       continue;
     }
+    if (arg === "--output" || arg.startsWith("--output=")) {
+      const value = readOptionValue("--output", arg, argv, index);
+      if (arg === "--output") {
+        index += 1;
+      }
+      args.outputPath = value;
+      continue;
+    }
+    if (arg === "--force") {
+      args.force = true;
+      continue;
+    }
+    if (arg.startsWith("--force=")) {
+      throw new CliError("--force does not take a value");
+    }
     if (arg === "--phrases" || arg.startsWith("--phrases=")) {
       const value = readOptionValue("--phrases", arg, argv, index);
       if (arg === "--phrases") {
@@ -355,6 +383,31 @@ function errorCode(error: unknown): string | undefined {
 }
 
 type FileRole = "input file" | "stopword file" | "exclude file";
+
+function writeOutput(io: CliIo, filePath: string, text: string, force: boolean): void {
+  try {
+    io.writeFile(filePath, text, force);
+  } catch (error) {
+    if (error instanceof CliError) {
+      throw error;
+    }
+    const code = errorCode(error);
+    if (code === "EEXIST") {
+      throw new CliError(`output file exists: ${filePath} (pass --force to replace it)`);
+    }
+    if (code === "EISDIR") {
+      throw new CliError(`output file is a directory: ${filePath}`);
+    }
+    if (code === "ENOENT") {
+      throw new CliError(`cannot create output file: ${filePath}`);
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      throw new CliError(`permission denied writing output file: ${filePath}`);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot write output file ${filePath}: ${detail}`);
+  }
+}
 
 function readInput(io: CliIo, filePath: string, role: FileRole): string {
   try {
@@ -415,7 +468,12 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       sort: args.sort,
       phrases: args.phrases,
     });
-    io.writeStdout(renderFrequencies(rows, args.format));
+    const rendered = renderFrequencies(rows, args.format);
+    if (args.outputPath === undefined) {
+      io.writeStdout(rendered);
+    } else {
+      writeOutput(io, args.outputPath, rendered, args.force);
+    }
     return 0;
   } catch (error) {
     if (error instanceof CliError) {
