@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { main, parseArgs } from "../src/cli.ts";
+import { VERSION, main, parseArgs } from "../src/cli.ts";
 
 function report(rows: ReadonlyArray<readonly [string, number]>): string {
   return rows.map(([word, count]) => `${word}\t${count}\n`).join("");
@@ -139,12 +139,35 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--exclude-file <file>/);
       assert.match(result.stdout, /--format <name>/);
       assert.match(result.stdout, /--json/);
+      assert.match(result.stdout, /--version/);
       assert.match(result.stdout, /word,count/);
       assert.match(result.stdout, /<word><TAB><count>/);
       assert.match(result.stdout, /counted together/);
       assert.match(result.stdout, /#/);
       assert.match(result.stdout, /UTF-16 code units/);
     }
+  });
+
+  test("prints the package version and does not read files", () => {
+    const result = capture(["--version", "missing.txt"], {});
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.reads.length, 0);
+    assert.equal(result.stdout, `wordfreq ${VERSION}\n`);
+
+    const helped = capture(["--help", "--version"], {});
+    assert.equal(helped.code, 0);
+    assert.equal(helped.reads.length, 0);
+    assert.match(helped.stdout, /Usage: wordfreq/);
+
+    const asFile = parseArgs(["--", "--version"]);
+    assert.equal(asFile.version, false);
+    assert.deepEqual(asFile.files, ["--version"]);
+
+    const direct = runCli(["--version"]);
+    assert.equal(direct.status, 0, direct.stderr);
+    assert.equal(direct.stderr, "");
+    assert.equal(direct.stdout, `wordfreq ${VERSION}\n`);
   });
 
   test("requires an input file", () => {
@@ -165,6 +188,7 @@ describe("argument parsing", () => {
       [["--top", "1.5", "story.txt"], /non-negative integer/],
       [["--top", "01x", "story.txt"], /non-negative integer/],
       [["--json=1"], /--json does not take a value/],
+      [["--version=1"], /--version does not take a value/],
       [["--min-length"], /missing value for --min-length/],
       [["--min-length="], /missing value for --min-length/],
       [["--min-length", "-2", "story.txt"], /non-negative integer/],

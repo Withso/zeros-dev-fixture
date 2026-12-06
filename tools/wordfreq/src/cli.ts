@@ -12,6 +12,23 @@ import {
   type WordFrequency,
 } from "./words.ts";
 
+function readPackageVersion(): string {
+  const packagePath = fileURLToPath(new URL("../package.json", import.meta.url));
+  const parsed: unknown = JSON.parse(readFileSync(packagePath, "utf8"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("version" in parsed) ||
+    typeof parsed.version !== "string" ||
+    parsed.version.length === 0
+  ) {
+    throw new Error("package.json is missing a version");
+  }
+  return parsed.version;
+}
+
+export const VERSION = readPackageVersion();
+
 export const OUTPUT_FORMATS = ["text", "json", "csv"] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
@@ -28,6 +45,7 @@ Options:
   --exclude-file <file>  Exclude more words from <file> (repeatable)
   --format <name>        Output format: text, json, or csv (default: text)
   --json                 Same as --format json
+  --version              Print the version and exit
   -h, --help             Show this help
 
 A word is a sequence of letters. Apostrophes inside a word are kept,
@@ -67,6 +85,7 @@ export class CliError extends Error {
 
 export interface CliArgs {
   help: boolean;
+  version: boolean;
   ignoreCase: boolean;
   format: OutputFormat;
   top?: number;
@@ -93,6 +112,18 @@ const defaultIo: CliIo = {
     process.stderr.write(text);
   },
 };
+
+function hasFlagBeforeEnd(argv: readonly string[], flag: string): boolean {
+  for (const arg of argv) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === flag) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function hasHelpFlag(argv: readonly string[]): boolean {
   for (const arg of argv) {
@@ -161,11 +192,29 @@ function renderFrequencies(rows: readonly WordFrequency[], format: OutputFormat)
 
 export function parseArgs(argv: readonly string[]): CliArgs {
   if (hasHelpFlag(argv)) {
-    return { help: true, ignoreCase: false, format: "text", excludeFiles: [], files: [] };
+    return {
+      help: true,
+      version: false,
+      ignoreCase: false,
+      format: "text",
+      excludeFiles: [],
+      files: [],
+    };
+  }
+  if (hasFlagBeforeEnd(argv, "--version")) {
+    return {
+      help: false,
+      version: true,
+      ignoreCase: false,
+      format: "text",
+      excludeFiles: [],
+      files: [],
+    };
   }
 
   const args: CliArgs = {
     help: false,
+    version: false,
     ignoreCase: false,
     format: "text",
     excludeFiles: [],
@@ -193,6 +242,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     }
     if (arg.startsWith("--json=")) {
       throw new CliError("--json does not take a value");
+    }
+    if (arg.startsWith("--version=")) {
+      throw new CliError("--version does not take a value");
     }
     if (arg === "--format" || arg.startsWith("--format=")) {
       const value = readOptionValue("--format", arg, argv, index);
@@ -279,6 +331,10 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     const args = parseArgs(argv);
     if (args.help) {
       io.writeStdout(HELP_TEXT);
+      return 0;
+    }
+    if (args.version) {
+      io.writeStdout(`wordfreq ${VERSION}\n`);
       return 0;
     }
     if (args.files.length === 0) {

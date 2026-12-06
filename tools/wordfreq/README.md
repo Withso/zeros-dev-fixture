@@ -23,6 +23,7 @@ npm test
 | `--exclude-file <file>` | Drop more words from `<file>`. Repeat the option to combine lists. |
 | `--format <name>` | `text` (default), `json`, or `csv`. |
 | `--json` | Same as `--format json`. |
+| `--version` | Print `wordfreq <version>` from `package.json` and exit. |
 | `-h`, `--help` | Show help. |
 
 Paths are relative to the current working directory. When `--json` and `--format` are both set, the last one wins.
