@@ -21,6 +21,13 @@ Commands:
                   due date before today (local calendar date).
   done <id>       Mark a todo done. Id: positive integer, no leading zero.
   remove <id>     Remove a todo. Id: positive integer, no leading zero.
+  edit <id> [<text...>] [--tag <tag>]... [--due <YYYY-MM-DD>]
+       [--clear-tags] [--clear-due]
+                  Replace the text, tags, or due date of one todo.
+                  Omitted fields stay as they are. --tag replaces the whole
+                  tag list. At least one change is required.
+  clear-done      Remove completed todos only. Pending todos and the next id
+                  stay. Ids are not reused. Takes no arguments.
   import <csv>    Append todos from CSV (header: text,done,tags,due).
                   Assigns new ids. One bad row imports nothing.
   export          Print todos as CSV. Does not change the store.

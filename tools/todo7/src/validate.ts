@@ -61,7 +61,44 @@ export function parseListArgs(args: string[]): ListQuery {
   };
 }
 
-export function parseIdArgs(cmd: "done" | "remove", args: string[]): number {
+export interface EditInput {
+  id: number;
+  text?: string;
+  tags?: string[];
+  due?: string | null;
+}
+
+const EDIT_FLAGS: Record<string, FlagDef> = {
+  "--tag": { kind: "string", repeat: true },
+  "--due": { kind: "string" },
+  "--clear-tags": { kind: "boolean" },
+  "--clear-due": { kind: "boolean" },
+};
+
+export function parseEditArgs(args: string[]): EditInput {
+  const { positionals, values } = parseCommandArgs(args, EDIT_FLAGS);
+  if (positionals.length === 0) throw new UsageError("edit requires a positive integer id.");
+  const id = parseId(positionals[0], "edit");
+  const text = positionals.length > 1 ? parseTaskText(positionals.slice(1), "edit") : undefined;
+  if (values["--tag"] && values["--clear-tags"]) {
+    throw new UsageError("edit cannot use --tag and --clear-tags together.");
+  }
+  if (values["--due"] && values["--clear-due"]) {
+    throw new UsageError("edit cannot use --due and --clear-due together.");
+  }
+  let tags: string[] | undefined;
+  if (values["--clear-tags"]) tags = [];
+  else if (values["--tag"]) tags = parseTags(values["--tag"], { max: MAX_TAG_COUNT });
+  let due: string | null | undefined;
+  if (values["--clear-due"]) due = null;
+  else if (values["--due"]) due = parseDueDate("--due", values["--due"][0]);
+  if (text === undefined && tags === undefined && due === undefined) {
+    throw new UsageError("edit requires a new text, --tag, --clear-tags, --due, or --clear-due.");
+  }
+  return { id, text, tags, due };
+}
+
+export function parseIdArgs(cmd: "done" | "remove" | "edit", args: string[]): number {
   const { positionals } = parseCommandArgs(args, {});
   if (positionals.length !== 1) {
     if (positionals.length === 0) throw new UsageError(`${cmd} requires a positive integer id.`);
@@ -70,10 +107,10 @@ export function parseIdArgs(cmd: "done" | "remove", args: string[]): number {
   return parseId(positionals[0], cmd);
 }
 
-export function parseTaskText(positionals: string[]): string {
+export function parseTaskText(positionals: string[], label = "add"): string {
   const text = positionals.join(" ").trim();
   if (!text) {
-    throw new UsageError("add requires some text; task text cannot be blank or whitespace-only.");
+    throw new UsageError(`${label} requires some text; task text cannot be blank or whitespace-only.`);
   }
   if (CONTROL.test(text)) throw new UsageError("task text cannot contain control characters.");
   if (text.length > MAX_TEXT_LENGTH) {
@@ -156,7 +193,7 @@ export function parseImportPath(args: string[]): string {
   return positionals[0];
 }
 
-export function parseNoArgs(cmd: "export" | "stats", args: string[]): void {
+export function parseNoArgs(cmd: "export" | "stats" | "clear-done", args: string[]): void {
   const { positionals } = parseCommandArgs(args, {});
   if (positionals.length) throw new UsageError(`${cmd} does not take positional arguments.`);
 }

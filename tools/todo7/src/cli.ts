@@ -2,7 +2,9 @@
 import { pathToFileURL } from "node:url";
 import { parseFileOption, parseVerboseOption } from "./args.ts";
 import { addCommand } from "./commands/add.ts";
+import { clearDoneCommand } from "./commands/clear-done.ts";
 import { doneCommand } from "./commands/done.ts";
+import { editCommand } from "./commands/edit.ts";
 import { exportCommand } from "./commands/export.ts";
 import { USAGE, helpCommand } from "./commands/help.ts";
 import { importCommand } from "./commands/import.ts";
@@ -28,6 +30,10 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
       return doneCommand(args, file, options);
     case "remove":
       return removeCommand(args, file, options);
+    case "edit":
+      return editCommand(args, file, options);
+    case "clear-done":
+      return clearDoneCommand(args, file, options);
     case "import":
       return importCommand(args, file, options);
     case "export":
