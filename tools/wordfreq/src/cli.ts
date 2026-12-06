@@ -30,6 +30,8 @@ function readPackageVersion(): string {
 
 export const VERSION = readPackageVersion();
 
+export const DEFAULT_MAX_FILES = 100;
+
 export const OUTPUT_FORMATS = ["text", "json", "csv"] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
@@ -52,6 +54,7 @@ Options:
   --output <file>        Write the result to <file> instead of standard output
   --force                Replace an existing --output file
   --stdin                Read UTF-8 text from standard input
+  --max-files <N>        Refuse more than N input files (default: 100)
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -89,6 +92,12 @@ lowercase. --top keeps the first N rows after sorting.
 If the file already exists, wordfreq stops unless --force is given.
 --version and --help still print to standard output.
 
+--max-files limits how many named input files are accepted. Standard
+input is not included in that count. The default limit is 100. A file
+that cannot be read is reported as unreadable. A file or standard
+input that contains a null byte is reported as binary and is not
+counted.
+
 Examples:
   wordfreq chapter.txt
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
@@ -113,6 +122,7 @@ export interface CliArgs {
   sort: FrequencySort;
   phrases: number;
   force: boolean;
+  maxFiles: number;
   outputPath?: string;
   top?: number;
   minLength?: number;
@@ -157,6 +167,7 @@ function baseArgs(): CliArgs {
     sort: "count",
     phrases: 1,
     force: false,
+    maxFiles: DEFAULT_MAX_FILES,
     excludeFiles: [],
     files: [],
   };
@@ -323,6 +334,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.force = true;
       continue;
     }
+    if (arg === "--max-files" || arg.startsWith("--max-files=")) {
+      const value = readOptionValue("--max-files", arg, argv, index);
+      if (arg === "--max-files") {
+        index += 1;
+      }
+      args.maxFiles = parseNonNegativeInteger("--max-files", value);
+      continue;
+    }
     if (arg.startsWith("--force=")) {
       throw new CliError("--force does not take a value");
     }
@@ -423,11 +442,45 @@ function readInput(io: CliIo, filePath: string, role: FileRole): string {
     if (code === "EISDIR") {
       throw new CliError(`${role} is a directory: ${filePath}`);
     }
-    if (code === "EACCES" || code === "EPERM") {
-      throw new CliError(`permission denied reading ${role}: ${filePath}`);
+    if (code === "EACCES" || code === "EPERM" || code === "EIO") {
+      throw new CliError(`unreadable ${role}: ${filePath} (${unreadableReason(code)})`);
     }
     const detail = error instanceof Error ? error.message : String(error);
     throw new CliError(`cannot read ${role} ${filePath}: ${detail}`);
+  }
+}
+
+function unreadableReason(code: "EACCES" | "EPERM" | "EIO"): string {
+  return code === "EIO" ? "input/output error" : "permission denied";
+}
+
+function assertText(text: string, label: string): void {
+  if (text.includes("\0")) {
+    throw new CliError(`binary ${label}`);
+  }
+}
+
+function readText(io: CliIo, filePath: string, role: FileRole): string {
+  const text = readInput(io, filePath, role);
+  assertText(text, `${role}: ${filePath}`);
+  return text;
+}
+
+function readStandardInput(io: CliIo): string {
+  try {
+    const text = io.readStdin();
+    assertText(text, "standard input");
+    return text;
+  } catch (error) {
+    if (error instanceof CliError) {
+      throw error;
+    }
+    const code = errorCode(error);
+    if (code === "EACCES" || code === "EPERM" || code === "EIO") {
+      throw new CliError(`unreadable standard input (${unreadableReason(code)})`);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot read standard input: ${detail}`);
   }
 }
 
@@ -447,18 +500,23 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       io.writeStderr('Pass a file or --stdin. Try "wordfreq --help" for usage.\n');
       return 1;
     }
+    if (args.files.length > args.maxFiles) {
+      throw new CliError(
+        `too many input files: got ${args.files.length}, limit is ${args.maxFiles} (raise it with --max-files)`,
+      );
+    }
 
     const stopwords =
       args.stopwordsPath === undefined
         ? []
-        : parseStopwordList(readInput(io, args.stopwordsPath, "stopword file"));
+        : parseStopwordList(readText(io, args.stopwordsPath, "stopword file"));
     const excluded = [...stopwords];
     for (const filePath of args.excludeFiles) {
-      excluded.push(...parseStopwordList(readInput(io, filePath, "exclude file")));
+      excluded.push(...parseStopwordList(readText(io, filePath, "exclude file")));
     }
-    const texts = args.files.map((filePath) => readInput(io, filePath, "input file"));
+    const texts = args.files.map((filePath) => readText(io, filePath, "input file"));
     if (args.stdin) {
-      texts.push(io.readStdin());
+      texts.push(readStandardInput(io));
     }
     const rows = countFrequencies(texts, {
       ignoreCase: args.ignoreCase,

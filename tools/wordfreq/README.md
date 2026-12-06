@@ -28,10 +28,15 @@ npm test
 | `--output <file>` | Write the result to `<file>` instead of standard output. The last path is used. |
 | `--force` | Replace an existing `--output` file. |
 | `--stdin` | Read UTF-8 text from standard input and count it with any named files. |
+| `--max-files <N>` | Refuse more than N named input files. The default is 100. Standard input is not counted. |
 | `--version` | Print `wordfreq <version>` from `package.json` and exit. |
 | `-h`, `--help` | Show help. |
 
 Paths are relative to the current working directory. At least one file or `--stdin` is required. Without `--stdin`, standard input is not read. When `--json` and `--format` are both set, the last one wins.
+
+`--max-files` is checked before any input is read. A run with more named files than the limit stops immediately. Raise the limit explicitly, for example `--max-files 1000`.
+
+A file that cannot be read because of permissions or an input/output error is reported as unreadable, with the reason. A named file or standard input that contains a null byte is treated as binary and is not counted. Stopword and exclude files are checked the same way.
 
 ## Words
 

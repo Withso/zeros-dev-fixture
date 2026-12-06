@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { VERSION, main, parseArgs } from "../src/cli.ts";
+import { DEFAULT_MAX_FILES, VERSION, main, parseArgs } from "../src/cli.ts";
 
 function report(rows: ReadonlyArray<readonly [string, number]>): string {
   return rows.map(([word, count]) => `${word}\t${count}\n`).join("");
@@ -151,6 +151,7 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--phrases <N>/);
       assert.match(result.stdout, /--sort <name>/);
       assert.match(result.stdout, /--stdin/);
+      assert.match(result.stdout, /--max-files <N>/);
       assert.match(result.stdout, /--min-length <N>/);
       assert.match(result.stdout, /--ignore-case/);
       assert.match(result.stdout, /--stopwords <file>/);
@@ -312,6 +313,11 @@ describe("argument parsing", () => {
       [["--output="], /missing value for --output/],
       [["--output", "--force", "story.txt"], /missing value for --output/],
       [["--force=yes", "story.txt"], /--force does not take a value/],
+      [["--max-files"], /missing value for --max-files/],
+      [["--max-files="], /missing value for --max-files/],
+      [["--max-files", "--stdin"], /missing value for --max-files/],
+      [["--max-files", "-1", "story.txt"], /--max-files expects a non-negative integer, got -1/],
+      [["--max-files", "1.5", "story.txt"], /--max-files expects a non-negative integer, got 1.5/],
       [["--phrases", "0", "story.txt"], /--phrases expects a positive integer, got 0/],
       [["--phrases", "-1", "story.txt"], /--phrases expects a positive integer, got -1/],
       [["--phrases", "1.5", "story.txt"], /--phrases expects a positive integer, got 1.5/],
@@ -375,6 +381,9 @@ describe("argument parsing", () => {
       "first.txt",
       "--output=counts.txt",
       "--force",
+      "--max-files",
+      "4",
+      "--max-files=6",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
@@ -383,6 +392,8 @@ describe("argument parsing", () => {
     assert.equal(parsed.sort, "count");
     assert.equal(parsed.phrases, 2);
     assert.equal(parsed.force, true);
+    assert.equal(parsed.maxFiles, 6);
+    assert.equal(parseArgs(["story.txt"]).maxFiles, DEFAULT_MAX_FILES);
     assert.equal(parsed.outputPath, "counts.txt");
     assert.equal(parsed.top, 3);
     assert.equal(parsed.minLength, 4);
@@ -476,7 +487,7 @@ describe("argument parsing", () => {
       if (code === "EISDIR") {
         assert.equal(stderr, `wordfreq: ${role} is a directory: ${path}\n`);
       } else {
-        assert.equal(stderr, `wordfreq: permission denied reading ${role}: ${path}\n`);
+        assert.equal(stderr, `wordfreq: unreadable ${role}: ${path} (permission denied)\n`);
       }
     }
 
@@ -498,6 +509,90 @@ describe("argument parsing", () => {
     });
     assert.equal(status, 1);
     assert.equal(stderr, "wordfreq: cannot read input file story.txt: boom\n");
+  });
+
+  test("limits how many files are read and rejects binary input", () => {
+    const tooMany = capture(["--max-files", "1", "a.txt", "b.txt"], {
+      "a.txt": "cat",
+      "b.txt": "dog",
+    });
+    assert.equal(tooMany.code, 1);
+    assert.equal(tooMany.stdout, "");
+    assert.equal(tooMany.reads.length, 0);
+    assert.equal(
+      tooMany.stderr,
+      "wordfreq: too many input files: got 2, limit is 1 (raise it with --max-files)\n",
+    );
+
+    const names: string[] = [];
+    for (let index = 0; index < DEFAULT_MAX_FILES + 1; index += 1) {
+      names.push(`f${index}.txt`);
+    }
+    const overDefault = capture(names, {});
+    assert.equal(overDefault.reads.length, 0);
+    assert.match(
+      overDefault.stderr,
+      new RegExp(`too many input files: got ${DEFAULT_MAX_FILES + 1}, limit is ${DEFAULT_MAX_FILES}`),
+    );
+
+    const allowed = capture(["--max-files", "1", "a.txt"], { "a.txt": "cat cat" });
+    assert.equal(allowed.code, 0);
+    assert.equal(allowed.stdout, "cat\t2\n");
+
+    const stdinOnly = capture(["--max-files", "0", "--stdin"], {}, "dog");
+    assert.equal(stdinOnly.code, 0);
+    assert.equal(stdinOnly.stdout, "dog\t1\n");
+
+    const binary = capture(["story.txt"], { "story.txt": "cat\0dog" });
+    assert.equal(binary.code, 1);
+    assert.equal(binary.stdout, "");
+    assert.equal(binary.stderr, "wordfreq: binary input file: story.txt\n");
+
+    const binaryList = capture(["--stopwords", "stops.txt", "story.txt"], {
+      "stops.txt": "the\0",
+      "story.txt": "cat",
+    });
+    assert.equal(binaryList.code, 1);
+    assert.equal(binaryList.stdout, "");
+    assert.deepEqual(binaryList.reads, ["stops.txt"]);
+    assert.equal(binaryList.stderr, "wordfreq: binary stopword file: stops.txt\n");
+
+    const binaryStdin = capture(["--stdin"], {}, "cat\0");
+    assert.equal(binaryStdin.code, 1);
+    assert.equal(binaryStdin.stdout, "");
+    assert.equal(binaryStdin.stdinReads, 1);
+    assert.equal(binaryStdin.stderr, "wordfreq: binary standard input\n");
+
+    let stderr = "";
+    const ioError = main(["--stdin"], {
+      readFile(): string {
+        return "";
+      },
+      readStdin(): string {
+        throw Object.assign(new Error("EIO"), { code: "EIO" });
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        stderr += text;
+      },
+      writeFile(): void {
+        throw new Error("unexpected write");
+      },
+    });
+    assert.equal(ioError, 1);
+    assert.equal(stderr, "wordfreq: unreadable standard input (input/output error)\n");
+
+    const directory = mkdtempSync(join(tmpdir(), "wordfreq-binary-"));
+    try {
+      const binaryPath = join(directory, "data.bin");
+      writeFileSync(binaryPath, Buffer.from("cat\0dog"));
+      const fromDisk = runCli([binaryPath]);
+      assert.equal(fromDisk.status, 1);
+      assert.equal(fromDisk.stdout, "");
+      assert.equal(fromDisk.stderr, `wordfreq: binary input file: ${binaryPath}\n`);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("writes text, json, and csv to a file and refuses to replace it", () => {
