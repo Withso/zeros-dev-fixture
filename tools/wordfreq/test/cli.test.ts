@@ -1,0 +1,407 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { main, parseArgs } from "../src/cli.ts";
+
+function report(rows: ReadonlyArray<readonly [string, number]>): string {
+  return rows.map(([word, count]) => `${word}\t${count}\n`).join("");
+}
+
+const sampleFiltered = report([
+  ["cat", 3],
+  ["mat", 3],
+  ["sat", 3],
+  ["cat's", 1],
+  ["chase", 1],
+  ["dog", 1],
+  ["don't", 1],
+  ["it's", 1],
+]);
+
+const sampleSensitive = report([
+  ["the", 4],
+  ["cat", 3],
+  ["mat", 3],
+  ["sat", 3],
+  ["The", 2],
+  ["on", 2],
+  ["Don't", 1],
+  ["It's", 1],
+  ["a", 1],
+  ["cat's", 1],
+  ["chase", 1],
+  ["dog", 1],
+  ["too", 1],
+]);
+
+const sampleSensitiveStopped = report([
+  ["cat", 3],
+  ["mat", 3],
+  ["sat", 3],
+  ["The", 2],
+  ["Don't", 1],
+  ["It's", 1],
+  ["cat's", 1],
+  ["chase", 1],
+  ["dog", 1],
+]);
+
+const combined = report([
+  ["cat", 4],
+  ["mat", 3],
+  ["sat", 3],
+  ["bird", 2],
+  ["and", 1],
+  ["cat's", 1],
+  ["chase", 1],
+  ["dog", 1],
+  ["don't", 1],
+  ["it's", 1],
+  ["sings", 1],
+]);
+
+interface Captured {
+  code: number;
+  stdout: string;
+  stderr: string;
+  reads: string[];
+}
+
+function capture(argv: readonly string[], files: Record<string, string>): Captured {
+  let stdout = "";
+  let stderr = "";
+  const reads: string[] = [];
+  const code = main(argv, {
+    readFile(filePath: string): string {
+      reads.push(filePath);
+      if (!Object.hasOwn(files, filePath)) {
+        const error = new Error(`ENOENT: no such file or directory, open '${filePath}'`);
+        Object.assign(error, { code: "ENOENT" });
+        throw error;
+      }
+      return files[filePath] ?? "";
+    },
+    writeStdout(text: string): void {
+      stdout += text;
+    },
+    writeStderr(text: string): void {
+      stderr += text;
+    },
+  });
+  return { code, stdout, stderr, reads };
+}
+
+const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const samplePath = fileURLToPath(new URL("../samples/sample.txt", import.meta.url));
+const extraPath = fileURLToPath(new URL("../samples/extra.txt", import.meta.url));
+const stopwordsPath = fileURLToPath(new URL("../samples/stopwords.txt", import.meta.url));
+const samplesDir = fileURLToPath(new URL("../samples/", import.meta.url));
+
+interface CommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function runCli(args: readonly string[], cwd?: string): CommandResult {
+  const result = spawnSync(process.execPath, [cliPath, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: `${result.stderr ?? ""}${result.error?.message ?? ""}`,
+  };
+}
+
+describe("argument parsing", () => {
+  test("shows help without reading files", () => {
+    for (const argv of [
+      ["--help"],
+      ["-h"],
+      ["missing.txt", "--help"],
+      ["--top", "--help"],
+    ]) {
+      const result = capture(argv, {});
+      assert.equal(result.code, 0, argv.join(" "));
+      assert.equal(result.reads.length, 0);
+      assert.equal(result.stderr, "");
+      assert.match(result.stdout, /--top <N>/);
+      assert.match(result.stdout, /--min-length <N>/);
+      assert.match(result.stdout, /--ignore-case/);
+      assert.match(result.stdout, /--stopwords <file>/);
+      assert.match(result.stdout, /--json/);
+      assert.match(result.stdout, /<word><TAB><count>/);
+    }
+  });
+
+  test("requires an input file", () => {
+    const result = capture([], {});
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /no input files/);
+  });
+
+  test("rejects unknown options and bad values before reading files", () => {
+    const cases: Array<readonly [readonly string[], RegExp]> = [
+      [["--verbose"], /unknown option: --verbose/],
+      [["--ignore-case=yes"], /does not take a value/],
+      [["--top"], /missing value for --top/],
+      [["--top="], /missing value for --top/],
+      [["--stopwords"], /missing value for --stopwords/],
+      [["--top", "-1", "story.txt"], /non-negative integer/],
+      [["--top", "1.5", "story.txt"], /non-negative integer/],
+      [["--top", "01x", "story.txt"], /non-negative integer/],
+      [["--json=1"], /--json does not take a value/],
+      [["--min-length"], /missing value for --min-length/],
+      [["--min-length="], /missing value for --min-length/],
+      [["--min-length", "-2", "story.txt"], /non-negative integer/],
+      [["--min-length", "3.5", "story.txt"], /non-negative integer/],
+    ];
+    for (const [argv, pattern] of cases) {
+      let reads = 0;
+      let stderr = "";
+      const code = main(argv, {
+        readFile(): string {
+          reads += 1;
+          return "";
+        },
+        writeStdout(): void {},
+        writeStderr(text: string): void {
+          stderr += text;
+        },
+      });
+      assert.equal(code, 1, argv.join(" "));
+      assert.equal(reads, 0, argv.join(" "));
+      assert.match(stderr, pattern, argv.join(" "));
+    }
+  });
+
+  test("accepts flags in either form and keeps the last value", () => {
+    const parsed = parseArgs([
+      "chapter.txt",
+      "--top",
+      "1",
+      "--top=3",
+      "--ignore-case",
+      "--json",
+      "--min-length",
+      "2",
+      "--min-length=4",
+      "--stopwords=stops.txt",
+    ]);
+    assert.equal(parsed.help, false);
+    assert.equal(parsed.ignoreCase, true);
+    assert.equal(parsed.json, true);
+    assert.equal(parsed.top, 3);
+    assert.equal(parsed.minLength, 4);
+    assert.equal(parsed.stopwordsPath, "stops.txt");
+    assert.deepEqual(parsed.files, ["chapter.txt"]);
+  });
+
+  test("counts words from files without joining across boundaries", () => {
+    const result = capture(["a.txt", "--ignore-case", "b.txt"], {
+      "a.txt": "Black",
+      "b.txt": "bird",
+    });
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "bird\t1\nblack\t1\n");
+  });
+
+  test("applies stopwords, case folding, and --top", () => {
+    const files = {
+      "story.txt": "The cat sat. The cat ran.\n",
+      "stops.txt": "# comments\n\nThe,\n",
+    };
+    const filtered = capture(
+      ["--stopwords", "stops.txt", "--ignore-case", "--top", "1", "story.txt"],
+      files,
+    );
+    assert.equal(filtered.code, 0);
+    assert.equal(filtered.stdout, "cat\t2\n");
+
+    const lastListWins = capture(
+      ["--stopwords", "unused.txt", "--stopwords", "stops.txt", "story.txt"],
+      { ...files, "unused.txt": "cat\n" },
+    );
+    assert.equal(lastListWins.code, 0);
+    assert.equal(lastListWins.stdout, "cat\t2\nran\t1\nsat\t1\n");
+  });
+
+  test("reads a filename that starts with a dash after --", () => {
+    const result = capture(["--", "--top"], { "--top": "hello hello" });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, "hello\t2\n");
+  });
+
+  test("reports a missing file and prints nothing", () => {
+    const missing = capture(["missing.txt"], {});
+    assert.equal(missing.code, 1);
+    assert.equal(missing.stdout, "");
+    assert.match(missing.stderr, /file not found: missing\.txt/);
+
+    const missingList = capture(["--stopwords", "stops.txt", "also-missing.txt"], {});
+    assert.equal(missingList.code, 1);
+    assert.match(missingList.stderr, /file not found: stops\.txt/);
+  });
+
+  test("prints JSON and skips words shorter than --min-length", () => {
+    const result = capture(["--json", "--min-length", "4", "--top", "1", "story.txt"], {
+      "story.txt": "a cat cats cats don't\n",
+    });
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout), [{ word: "cats", count: 2 }]);
+    assert.equal(result.stdout, `${JSON.stringify(JSON.parse(result.stdout), null, 2)}\n`);
+
+    const empty = capture(["--json", "--min-length", "8", "story.txt"], { "story.txt": "cat" });
+    assert.equal(empty.code, 0);
+    assert.equal(empty.stdout, "[]\n");
+    assert.equal(empty.stderr, "");
+  });
+
+  test("--top 0 prints no rows", () => {
+    const result = capture(["--top", "0", "story.txt"], { "story.txt": "one two" });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "");
+  });
+});
+
+describe("executable", () => {
+  test("the cli file runs and prints help", () => {
+    const direct = spawnSync(cliPath, ["--help"], { encoding: "utf8", timeout: 15_000 });
+    assert.equal(direct.status, 0, `${direct.stderr ?? ""}${direct.error?.message ?? ""}`);
+    assert.match(direct.stdout ?? "", /Usage: wordfreq/);
+
+    const viaNode = runCli(["--help"]);
+    assert.equal(viaNode.status, 0, viaNode.stderr);
+    assert.match(viaNode.stdout, /--ignore-case/);
+    assert.equal(viaNode.stderr, "");
+  });
+
+  test("counts the sample file", () => {
+    const result = runCli([samplePath]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, sampleSensitive);
+  });
+
+  test("folds case, drops stopwords, and limits with --top", () => {
+    const full = runCli(["--ignore-case", "--stopwords", stopwordsPath, samplePath]);
+    assert.equal(full.status, 0, full.stderr);
+    assert.equal(full.stdout, sampleFiltered);
+
+    const stopped = runCli(["--stopwords", stopwordsPath, samplePath]);
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.equal(stopped.stdout, sampleSensitiveStopped);
+
+    const top = runCli([
+      "--top",
+      "4",
+      "--ignore-case",
+      "--stopwords",
+      stopwordsPath,
+      samplePath,
+    ]);
+    assert.equal(top.status, 0, top.stderr);
+    assert.equal(
+      top.stdout,
+      report([
+        ["cat", 3],
+        ["mat", 3],
+        ["sat", 3],
+        ["cat's", 1],
+      ]),
+    );
+  });
+
+  test("combines sample files in either order", () => {
+    const forward = runCli([
+      "--ignore-case",
+      "--stopwords",
+      stopwordsPath,
+      samplePath,
+      extraPath,
+    ]);
+    const backward = runCli([
+      extraPath,
+      samplePath,
+      "--stopwords",
+      stopwordsPath,
+      "--ignore-case",
+    ]);
+    assert.equal(forward.status, 0, forward.stderr);
+    assert.equal(backward.status, 0, backward.stderr);
+    assert.equal(forward.stdout, combined);
+    assert.equal(backward.stdout, combined);
+  });
+
+  test("filters the sample by length and can print JSON", () => {
+    const text = runCli([
+      "--ignore-case",
+      "--stopwords",
+      stopwordsPath,
+      "--min-length",
+      "4",
+      samplePath,
+    ]);
+    assert.equal(text.status, 0, text.stderr);
+    assert.equal(
+      text.stdout,
+      report([
+        ["cat's", 1],
+        ["chase", 1],
+        ["don't", 1],
+        ["it's", 1],
+      ]),
+    );
+
+    const json = runCli([
+      "--json",
+      "--ignore-case",
+      "--min-length=5",
+      "--top=2",
+      `--stopwords=${stopwordsPath}`,
+      samplePath,
+    ]);
+    assert.equal(json.status, 0, json.stderr);
+    assert.equal(json.stderr, "");
+    assert.deepEqual(JSON.parse(json.stdout), [
+      { word: "cat's", count: 1 },
+      { word: "chase", count: 1 },
+    ]);
+    assert.equal(json.stdout, `${JSON.stringify(JSON.parse(json.stdout), null, 2)}\n`);
+  });
+
+  test("resolves paths from the working directory", () => {
+    const result = runCli(
+      ["--ignore-case", "--stopwords=samples/stopwords.txt", "--top=2", "samples/sample.txt"],
+      packageRoot,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "cat\t3\nmat\t3\n");
+  });
+
+  test("fails on a missing path, a directory, and succeeds on an empty file", () => {
+    const missing = runCli(["does-not-exist.txt"], packageRoot);
+    assert.equal(missing.status, 1);
+    assert.equal(missing.stdout, "");
+    assert.match(missing.stderr, /file not found: does-not-exist\.txt/);
+
+    const directory = runCli([samplesDir]);
+    assert.equal(directory.status, 1);
+    assert.equal(directory.stdout, "");
+    assert.match(directory.stderr, /not a file:/);
+
+    const empty = runCli(["/dev/null"]);
+    assert.equal(empty.status, 0, empty.stderr);
+    assert.equal(empty.stdout, "");
+  });
+});

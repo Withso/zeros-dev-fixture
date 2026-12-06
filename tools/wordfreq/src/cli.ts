@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import {
+  countFrequencies,
+  formatFrequencies,
+  formatFrequenciesJson,
+  parseStopwordList,
+} from "./words.ts";
+
+export const HELP_TEXT = `Usage: wordfreq [options] <file>...
+
+Count words in UTF-8 text files and print their frequencies.
+
+Options:
+  --top <N>           Print at most N words, most frequent first
+  --min-length <N>    Skip words with fewer than N characters
+  --ignore-case       Fold uppercase and lowercase together
+  --stopwords <file>  Exclude words listed in <file>
+  --json              Print a JSON array instead of text lines
+  -h, --help          Show this help
+
+A word is a sequence of letters. Apostrophes inside a word are kept,
+so "don't" stays one word, while other punctuation separates words.
+A stopword file lists one word per line. Blank lines and lines that
+start with # are ignored.
+
+--min-length counts characters, including apostrophes. A combining
+mark stays with its letter. By default each result line is
+"<word><TAB><count>". --json prints the same rows as a JSON array of
+{"word","count"} objects. Higher counts come first. Equal counts are
+ordered by the word, uppercase before lowercase.
+
+Examples:
+  wordfreq chapter.txt
+  wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
+  wordfreq --json --min-length 4 chapter.txt
+`;
+
+export class CliError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CliError";
+  }
+}
+
+export interface CliArgs {
+  help: boolean;
+  ignoreCase: boolean;
+  json: boolean;
+  top?: number;
+  minLength?: number;
+  stopwordsPath?: string;
+  files: string[];
+}
+
+export interface CliIo {
+  readFile(filePath: string): string;
+  writeStdout(text: string): void;
+  writeStderr(text: string): void;
+}
+
+const defaultIo: CliIo = {
+  readFile(filePath: string): string {
+    return readFileSync(filePath, "utf8");
+  },
+  writeStdout(text: string): void {
+    process.stdout.write(text);
+  },
+  writeStderr(text: string): void {
+    process.stderr.write(text);
+  },
+};
+
+function hasHelpFlag(argv: readonly string[]): boolean {
+  for (const arg of argv) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === "--help" || arg === "-h") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseNonNegativeInteger(flag: string, value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new CliError(`${flag} expects a non-negative integer, got ${value}`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new CliError(`${flag} expects a non-negative integer, got ${value}`);
+  }
+  return parsed;
+}
+
+function readOptionValue(
+  flag: string,
+  arg: string,
+  argv: readonly string[],
+  index: number,
+): string {
+  const prefix = `${flag}=`;
+  if (arg.startsWith(prefix)) {
+    const value = arg.slice(prefix.length);
+    if (value.length === 0) {
+      throw new CliError(`missing value for ${flag}`);
+    }
+    return value;
+  }
+  const value = argv[index + 1];
+  if (value === undefined) {
+    throw new CliError(`missing value for ${flag}`);
+  }
+  return value;
+}
+
+export function parseArgs(argv: readonly string[]): CliArgs {
+  if (hasHelpFlag(argv)) {
+    return { help: true, ignoreCase: false, json: false, files: [] };
+  }
+
+  const args: CliArgs = { help: false, ignoreCase: false, json: false, files: [] };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg === "--") {
+      args.files.push(...argv.slice(index + 1));
+      break;
+    }
+    if (arg === "--ignore-case") {
+      args.ignoreCase = true;
+      continue;
+    }
+    if (arg.startsWith("--ignore-case=")) {
+      throw new CliError("--ignore-case does not take a value");
+    }
+    if (arg === "--json") {
+      args.json = true;
+      continue;
+    }
+    if (arg.startsWith("--json=")) {
+      throw new CliError("--json does not take a value");
+    }
+    if (arg === "--top" || arg.startsWith("--top=")) {
+      const value = readOptionValue("--top", arg, argv, index);
+      if (arg === "--top") {
+        index += 1;
+      }
+      args.top = parseNonNegativeInteger("--top", value);
+      continue;
+    }
+    if (arg === "--min-length" || arg.startsWith("--min-length=")) {
+      const value = readOptionValue("--min-length", arg, argv, index);
+      if (arg === "--min-length") {
+        index += 1;
+      }
+      args.minLength = parseNonNegativeInteger("--min-length", value);
+      continue;
+    }
+    if (arg === "--stopwords" || arg.startsWith("--stopwords=")) {
+      const value = readOptionValue("--stopwords", arg, argv, index);
+      if (arg === "--stopwords") {
+        index += 1;
+      }
+      args.stopwordsPath = value;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      throw new CliError(`unknown option: ${arg}`);
+    }
+    args.files.push(arg);
+  }
+  return args;
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const { code } = error;
+  return typeof code === "string" ? code : undefined;
+}
+
+function readInput(io: CliIo, filePath: string): string {
+  try {
+    return io.readFile(filePath);
+  } catch (error) {
+    if (error instanceof CliError) {
+      throw error;
+    }
+    const code = errorCode(error);
+    if (code === "ENOENT") {
+      throw new CliError(`file not found: ${filePath}`);
+    }
+    if (code === "EISDIR") {
+      throw new CliError(`not a file: ${filePath}`);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot read ${filePath}: ${detail}`);
+  }
+}
+
+export function main(argv: readonly string[], io: CliIo = defaultIo): number {
+  try {
+    const args = parseArgs(argv);
+    if (args.help) {
+      io.writeStdout(HELP_TEXT);
+      return 0;
+    }
+    if (args.files.length === 0) {
+      io.writeStderr("wordfreq: no input files\n");
+      io.writeStderr('Try "wordfreq --help" for usage.\n');
+      return 1;
+    }
+
+    const stopwords =
+      args.stopwordsPath === undefined
+        ? []
+        : parseStopwordList(readInput(io, args.stopwordsPath));
+    const texts = args.files.map((filePath) => readInput(io, filePath));
+    const rows = countFrequencies(texts, {
+      ignoreCase: args.ignoreCase,
+      stopwords,
+      top: args.top,
+      minLength: args.minLength,
+    });
+    io.writeStdout(args.json ? formatFrequenciesJson(rows) : formatFrequencies(rows));
+    return 0;
+  } catch (error) {
+    if (error instanceof CliError) {
+      io.writeStderr(`wordfreq: ${error.message}\n`);
+      return 1;
+    }
+    throw error;
+  }
+}
+
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) {
+    return false;
+  }
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(entry);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  process.exitCode = main(process.argv.slice(2));
+}

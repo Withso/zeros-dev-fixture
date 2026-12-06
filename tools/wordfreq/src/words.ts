@@ -1,0 +1,112 @@
+// Letter sequences. Apostrophes stay only when they sit between letters.
+function wordPattern(): RegExp {
+  return /\p{L}[\p{L}\p{M}]*(?:['\u2019\u02BC]\p{L}[\p{L}\p{M}]*)*/gu;
+}
+
+export interface WordFrequency {
+  word: string;
+  count: number;
+}
+
+export interface CountOptions {
+  ignoreCase?: boolean;
+  stopwords?: Iterable<string>;
+  top?: number;
+  minLength?: number;
+}
+
+export function tokenize(text: string): string[] {
+  return [...text.matchAll(wordPattern())].map((match) => match[0]);
+}
+
+export function parseStopwordList(text: string): string[] {
+  const words: string[] = [];
+  const body = text.replace(/^\uFEFF/, "");
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      continue;
+    }
+    words.push(...tokenize(trimmed));
+  }
+  return words;
+}
+
+function compareWords(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  if (left > right) {
+    return 1;
+  }
+  return 0;
+}
+
+function assertNonNegativeInteger(name: string, value: number | undefined): void {
+  if (value === undefined) {
+    return;
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a non-negative integer, got ${String(value)}`);
+  }
+}
+
+function characterLength(word: string, segmenter: Intl.Segmenter): number {
+  return [...segmenter.segment(word)].length;
+}
+
+export function countFrequencies(
+  texts: readonly string[],
+  options: CountOptions = {},
+): WordFrequency[] {
+  const ignoreCase = options.ignoreCase ?? false;
+  const top = options.top;
+  const minLength = options.minLength;
+  assertNonNegativeInteger("top", top);
+  assertNonNegativeInteger("minLength", minLength);
+  const segmenter =
+    minLength !== undefined && minLength > 0
+      ? new Intl.Segmenter("en", { granularity: "grapheme" })
+      : undefined;
+
+  const ignored = new Set<string>();
+  for (const raw of options.stopwords ?? []) {
+    const word = ignoreCase ? raw.toLowerCase() : raw;
+    if (word.length > 0) {
+      ignored.add(word);
+    }
+  }
+
+  const counts = new Map<string, number>();
+  for (const text of texts) {
+    for (const token of tokenize(text)) {
+      const word = ignoreCase ? token.toLowerCase() : token;
+      if (ignored.has(word)) {
+        continue;
+      }
+      if (
+        segmenter !== undefined &&
+        minLength !== undefined &&
+        characterLength(word, segmenter) < minLength
+      ) {
+        continue;
+      }
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+  }
+
+  const rows: WordFrequency[] = [...counts.entries()].map(([word, count]) => ({
+    word,
+    count,
+  }));
+  rows.sort((left, right) => right.count - left.count || compareWords(left.word, right.word));
+  return top === undefined ? rows : rows.slice(0, top);
+}
+
+export function formatFrequencies(rows: readonly WordFrequency[]): string {
+  return rows.map((row) => `${row.word}\t${row.count}\n`).join("");
+}
+
+export function formatFrequenciesJson(rows: readonly WordFrequency[]): string {
+  return `${JSON.stringify(rows, null, 2)}\n`;
+}
