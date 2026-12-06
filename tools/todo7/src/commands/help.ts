@@ -21,6 +21,10 @@ Commands:
                   due date before today (local calendar date).
   done <id>       Mark a todo done. Id: positive integer, no leading zero.
   remove <id>     Remove a todo. Id: positive integer, no leading zero.
+  import <csv>    Append todos from CSV (header: text,done,tags,due).
+                  Assigns new ids. One bad row imports nothing.
+  export          Print todos as CSV. Does not change the store.
+  stats           Count todos by status, tag, and overdue.
   help            Show this help (also: -h, --help). Help takes no arguments.
 
 Options:

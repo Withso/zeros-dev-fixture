@@ -1,6 +1,6 @@
 # todo7
 
-A dependency-free TypeScript CLI for todos stored in a JSON file. It can add, complete, and remove todos, list them, filter by tag, and track due dates. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
+A dependency-free TypeScript CLI for todos stored in a JSON file. It can add, complete, and remove todos, list them, filter by tag, track due dates, import and export CSV, and report counts. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
 
 From the repository root:
 
@@ -39,6 +39,9 @@ ID  Status  Due         Tags          Task
 - `list` shows every todo in insertion order. `--pending` and `--done` limit by status (`--all` is the default). `--tag` keeps todos that have every requested tag, compared without case sensitivity. `--due-before`, `--due-on`, and `--due-after` compare `YYYY-MM-DD` due dates; before and after are exclusive, and todos with no due date are left out. `--overdue` keeps todos that are not done and whose due date is before today in the local timezone. Filters combine with AND. A list that matches nothing prints `No todos.`
 - `done <id>` marks that todo done. The id must be a positive integer with no leading zero. Tags, text, due date, and id stay as they are. Marking an already completed todo succeeds and leaves those fields unchanged.
 - `remove <id>` deletes that todo. The id follows the same rules as `done`. Other todos keep their ids, and the removed id is not reused.
+- `import <csv>` appends rows from a CSV file. The header must be `text,done,tags,due`. New ids are assigned and every row in the file is checked before the store is written. A header-only file imports nothing and does not create a missing store.
+- `export` prints that same CSV to stdout. It does not create or modify the store.
+- `stats` prints total, pending, done, and overdue counts, then one count per tag. Overdue uses the same rule as `list --overdue`. Tags that differ only by case are counted once per todo, under the first spelling. `stats` does not create or modify the store.
 - `help`, `-h`, `--help`, or no command prints usage. `help` does not take arguments.
 
 Put `--file` before or after the command. The last `--file` wins. A `--` stops option parsing so later words are task text, including words that start with `--`.
@@ -55,6 +58,7 @@ Checks run before the store is read, so a bad argument does not hide a corrupt f
 - Ids must be positive integers with no leading zero (`0`, `01`, `-1`, and `1.5` are rejected) and no larger than the maximum safe integer. `done` and `remove` take exactly one id.
 - Unknown options, repeated single-value options, and values on boolean flags are rejected. `list` accepts only one of `--all`, `--pending`, and `--done`.
 - A directory path fails with `the path is a directory, not a todo file.`
+- CSV `done` must be `true` or `false`. Tags in that column use the same comma-separated rules as `--tag`. An empty `due` cell means no due date. `text` follows the same rules as `add`. Invalid CSV exits 1 and names the file and row; the store is left unchanged.
 
 ## Storage
 
@@ -64,7 +68,28 @@ Resolution order:
 2. `$TODO7_FILE`
 3. `~/.todo7.json`
 
-`list` and `help` do not create a missing file. The first successful `add`, `done`, or `remove` creates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
+`list`, `help`, `export`, `stats`, and a header-only `import` do not create a missing file. The first successful `add`, `done`, `remove`, or non-empty `import` creates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
+
+`export` of the sample todos above prints:
+
+```text
+text,done,tags,due
+Ship report,false,work,2026-12-15
+Buy milk,false,"home,errand",
+```
+
+`stats` for those two pending todos, when today is on or before 2026-12-15, prints:
+
+```text
+Total: 2
+Pending: 2
+Done: 0
+Overdue: 0
+Tags:
+  work: 1
+  home: 1
+  errand: 1
+```
 
 ```json
 {

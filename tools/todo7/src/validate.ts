@@ -145,3 +145,18 @@ function optionalDate(flag: string, values: Record<string, string[]>): string | 
   if (raw === undefined) return undefined;
   return parseDueDate(flag, raw);
 }
+
+export function parseImportPath(args: string[]): string {
+  const { positionals } = parseCommandArgs(args, {});
+  if (positionals.length !== 1) {
+    if (positionals.length === 0) throw new UsageError("import requires a CSV file path.");
+    throw new UsageError(`import takes one CSV file path, but got ${positionals.length} arguments.`);
+  }
+  if (positionals[0].trim() === "") throw new UsageError("import requires a CSV file path.");
+  return positionals[0];
+}
+
+export function parseNoArgs(cmd: "export" | "stats", args: string[]): void {
+  const { positionals } = parseCommandArgs(args, {});
+  if (positionals.length) throw new UsageError(`${cmd} does not take positional arguments.`);
+}

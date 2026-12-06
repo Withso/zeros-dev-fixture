@@ -18,3 +18,10 @@ export function localDate(now = new Date()): string {
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+/** `today` when it is set, otherwise the local calendar day. */
+export function resolveToday(today?: string, now = new Date()): string {
+  const day = today ?? localDate(now);
+  if (!isValidDate(day)) throw new Error(`today must be YYYY-MM-DD, got ${day}.`);
+  return day;
+}

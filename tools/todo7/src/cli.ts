@@ -3,9 +3,12 @@ import { pathToFileURL } from "node:url";
 import { parseFileOption } from "./args.ts";
 import { addCommand } from "./commands/add.ts";
 import { doneCommand } from "./commands/done.ts";
+import { exportCommand } from "./commands/export.ts";
 import { USAGE, helpCommand } from "./commands/help.ts";
+import { importCommand } from "./commands/import.ts";
 import { listCommand } from "./commands/list.ts";
 import { removeCommand } from "./commands/remove.ts";
+import { statsCommand } from "./commands/stats.ts";
 import { UsageError } from "./errors.ts";
 import { fail, type RunOptions, type RunResult } from "./result.ts";
 import { resolveStorePath } from "./store.ts";
@@ -25,6 +28,12 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
       return doneCommand(args, file);
     case "remove":
       return removeCommand(args, file);
+    case "import":
+      return importCommand(args, file);
+    case "export":
+      return exportCommand(args, file);
+    case "stats":
+      return statsCommand(args, file, options);
     case undefined:
     case "help":
     case "-h":
