@@ -244,7 +244,7 @@ export function parseImportPath(args: string[]): string {
   return positionals[0];
 }
 
-export function parseNoArgs(cmd: "export" | "stats" | "clear-done", args: string[]): void {
+export function parseNoArgs(cmd: "export" | "stats" | "clear-done" | "undo", args: string[]): void {
   const { positionals } = parseCommandArgs(args, {});
   if (positionals.length) throw new UsageError(`${cmd} does not take positional arguments.`);
 }

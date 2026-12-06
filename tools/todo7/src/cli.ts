@@ -12,6 +12,7 @@ import { listCommand } from "./commands/list.ts";
 import { removeCommand } from "./commands/remove.ts";
 import { searchCommand } from "./commands/search.ts";
 import { statsCommand } from "./commands/stats.ts";
+import { undoCommand } from "./commands/undo.ts";
 import { UsageError } from "./errors.ts";
 import { fail, type RunOptions, type RunResult } from "./result.ts";
 import { resolveStorePath } from "./store.ts";
@@ -37,6 +38,8 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
       return editCommand(args, file, options);
     case "clear-done":
       return clearDoneCommand(args, file, options);
+    case "undo":
+      return undoCommand(args, file, options);
     case "import":
       return importCommand(args, file, options);
     case "export":

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isValidDate } from "./dates.ts";
@@ -140,11 +140,46 @@ export function load(path: string): TodoData {
   return { nextId: Math.max(storedNext, maxId + 1), todos };
 }
 
+const MISSING_BACKUP = Buffer.from("# todo7-undo-missing\n");
+
+export function backupPath(path: string): string {
+  return `${path}.bak`;
+}
+
 export function save(path: string, data: TodoData): void {
   assertTodoFile(path);
   mkdirSync(dirname(path), { recursive: true });
   // Write to a temp file and rename so a crash never leaves a half-written file.
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  rememberPrevious(path);
   renameSync(tmp, path);
+}
+
+// Keep one previous snapshot in `<store>.bak`. A missing store is recorded with a marker.
+function rememberPrevious(path: string): void {
+  const bakTmp = `${backupPath(path)}.${process.pid}.tmp`;
+  if (existsSync(path)) copyFileSync(path, bakTmp);
+  else writeFileSync(bakTmp, MISSING_BACKUP);
+  renameSync(bakTmp, backupPath(path));
+}
+
+export function undoStore(path: string): void {
+  const bak = backupPath(path);
+  if (!existsSync(bak)) throw new Error("Nothing to undo.");
+  if (statSync(bak).isDirectory()) throw new Error(`Cannot use ${bak}: the path is a directory, not a backup.`);
+  const previous = readFileSync(bak);
+  if (previous.equals(MISSING_BACKUP)) {
+    if (existsSync(path) && statSync(path).isDirectory()) {
+      throw new Error(`Cannot use ${path}: the path is a directory, not a todo file.`);
+    }
+    if (existsSync(path)) unlinkSync(path);
+  } else {
+    assertTodoFile(path);
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, previous);
+    renameSync(tmp, path);
+  }
+  unlinkSync(bak);
 }

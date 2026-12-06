@@ -42,6 +42,7 @@ ID  Status  Due         Tags          Task
 - `remove <id>` deletes that todo. The id follows the same rules as `done`. Other todos keep their ids, and the removed id is not reused.
 - `edit <id> [<text...>] [--tag <tag>]... [--due <YYYY-MM-DD>] [--priority <level>] [--clear-tags] [--clear-due]` changes the text, tags, due date, or priority of one todo. Fields you omit stay as they are, including done status and `createdAt`. `--tag` replaces the whole tag list. `--clear-tags` and `--clear-due` remove those fields. At least one change is required. `--tag` with `--clear-tags`, or `--due` with `--clear-due`, is rejected. Text, tags, dates, and priority use the same rules as `add`.
 - `clear-done` deletes completed todos only. Pending todos keep their ids, order, and fields, and the next id does not change. Removed ids are not reused. It takes no arguments. When nothing is completed it does not rewrite the file.
+- `undo` restores the store to the snapshot taken before the most recent save. That snapshot is one file, `<store>.bak`. Undo removes the backup, so a second undo fails until another command saves. If the last save created the store, undo deletes it. `undo` takes no arguments.
 - `import <csv>` appends rows from a CSV file. The header is `text,done,tags,due,priority`. A legacy file whose header is `text,done,tags,due` is imported with priority `normal`. New ids are assigned and every row in the file is checked before the store is written. A header-only file imports nothing and does not create a missing store.
 - `export` prints that same CSV to stdout. It does not create or modify the store.
 - `stats` prints total, pending, done, and overdue counts, then one count per tag. Overdue uses the same rule as `list --overdue`. Tags that differ only by case are counted once per todo, under the first spelling. `stats` does not create or modify the store.
@@ -74,7 +75,7 @@ Resolution order:
 2. `$TODO7_FILE`
 3. `~/.todo7.json`
 
-`list`, `search`, `help`, `export`, `stats`, a header-only `import`, `edit` of a missing id, and `clear-done` when nothing is completed do not create a missing file. The first successful `add`, `done`, `remove`, non-empty `import`, or `clear-done` that removes a todo creates or updates the file and any missing parent directories. Saves write a temporary file in the same directory and rename it into place.
+`list`, `search`, `help`, `export`, `stats`, a header-only `import`, `edit` of a missing id, and `clear-done` when nothing is completed do not create a missing file or a backup. The first successful `add`, `done`, `remove`, non-empty `import`, or `clear-done` that removes a todo creates or updates the file and any missing parent directories. Each save copies the previous file to `<store>.bak` (or records that the file was missing) and then replaces the store. `undo` puts that backup back and deletes it.
 
 `export` of the sample todos above prints:
 

@@ -35,6 +35,8 @@ Commands:
                   At least one change is required.
   clear-done      Remove completed todos only. Pending todos and the next id
                   stay. Ids are not reused. Takes no arguments.
+  undo            Revert the last store change. Only one level is kept, in
+                  <store>.bak. A second undo fails until something else is saved.
   import <csv>    Append todos from CSV (header: text,done,tags,due,priority).
                   A file without the priority column is imported as normal.
                   Assigns new ids. One bad row imports nothing.
