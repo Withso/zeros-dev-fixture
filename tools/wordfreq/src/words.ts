@@ -23,11 +23,14 @@ export interface WordFrequency {
   count: number;
 }
 
+export type FrequencySort = "alpha" | "count";
+
 export interface CountOptions {
   ignoreCase?: boolean;
   stopwords?: readonly string[];
   top?: number;
   minLength?: number;
+  sort?: FrequencySort;
 }
 
 export function tokenize(text: string): string[] {
@@ -74,6 +77,14 @@ function assertNonNegativeInteger(name: string, value: number | undefined): void
   }
 }
 
+function resolveSort(sort: FrequencySort | undefined): FrequencySort {
+  const selected = sort ?? "count";
+  if (selected !== "alpha" && selected !== "count") {
+    throw new RangeError(`sort must be alpha or count, got ${String(selected)}`);
+  }
+  return selected;
+}
+
 function characterLength(word: string, segmenter: Intl.Segmenter): number {
   return [...segmenter.segment(word)].length;
 }
@@ -85,6 +96,7 @@ export function countFrequencies(
   const ignoreCase = options.ignoreCase ?? false;
   const top = options.top;
   const minLength = options.minLength;
+  const sort = resolveSort(options.sort);
   assertNonNegativeInteger("top", top);
   assertNonNegativeInteger("minLength", minLength);
   const segmenter =
@@ -127,7 +139,11 @@ export function countFrequencies(
     word,
     count,
   }));
-  rows.sort((left, right) => right.count - left.count || compareWords(left.word, right.word));
+  rows.sort((left, right) =>
+    sort === "alpha"
+      ? compareWords(left.word, right.word)
+      : right.count - left.count || compareWords(left.word, right.word),
+  );
   return top === undefined ? rows : rows.slice(0, top);
 }
 

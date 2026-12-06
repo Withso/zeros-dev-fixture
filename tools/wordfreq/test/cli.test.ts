@@ -67,12 +67,14 @@ interface Captured {
   stdout: string;
   stderr: string;
   reads: string[];
+  stdinReads: number;
 }
 
-function capture(argv: readonly string[], files: Record<string, string>): Captured {
+function capture(argv: readonly string[], files: Record<string, string>, stdin = ""): Captured {
   let stdout = "";
   let stderr = "";
   const reads: string[] = [];
+  let stdinReads = 0;
   const code = main(argv, {
     readFile(filePath: string): string {
       reads.push(filePath);
@@ -83,6 +85,10 @@ function capture(argv: readonly string[], files: Record<string, string>): Captur
       }
       return files[filePath] ?? "";
     },
+    readStdin(): string {
+      stdinReads += 1;
+      return stdin;
+    },
     writeStdout(text: string): void {
       stdout += text;
     },
@@ -90,7 +96,7 @@ function capture(argv: readonly string[], files: Record<string, string>): Captur
       stderr += text;
     },
   });
-  return { code, stdout, stderr, reads };
+  return { code, stdout, stderr, reads, stdinReads };
 }
 
 const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -107,9 +113,10 @@ interface CommandResult {
   stderr: string;
 }
 
-function runCli(args: readonly string[], cwd?: string): CommandResult {
+function runCli(args: readonly string[], cwd?: string, input?: string): CommandResult {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
+    input,
     encoding: "utf8",
     timeout: 15_000,
   });
@@ -133,6 +140,8 @@ describe("argument parsing", () => {
       assert.equal(result.reads.length, 0);
       assert.equal(result.stderr, "");
       assert.match(result.stdout, /--top <N>/);
+      assert.match(result.stdout, /--sort <name>/);
+      assert.match(result.stdout, /--stdin/);
       assert.match(result.stdout, /--min-length <N>/);
       assert.match(result.stdout, /--ignore-case/);
       assert.match(result.stdout, /--stopwords <file>/);
@@ -168,6 +177,38 @@ describe("argument parsing", () => {
     assert.equal(direct.status, 0, direct.stderr);
     assert.equal(direct.stderr, "");
     assert.equal(direct.stdout, `wordfreq ${VERSION}\n`);
+  });
+
+  test("reads a pipe and can sort the combined text alphabetically", () => {
+    const alpha = capture(["--stdin", "--sort", "alpha"], {}, "b b a B\n");
+    assert.equal(alpha.code, 0);
+    assert.equal(alpha.stderr, "");
+    assert.equal(alpha.reads.length, 0);
+    assert.equal(alpha.stdinReads, 1);
+    assert.equal(alpha.stdout, "B\t1\na\t1\nb\t2\n");
+
+    const counted = capture(["--stdin", "--sort", "count", "story.txt"], { "story.txt": "a a\n" }, "b b b\n");
+    assert.equal(counted.code, 0);
+    assert.equal(counted.stdout, "b\t3\na\t2\n");
+    assert.deepEqual(counted.reads, ["story.txt"]);
+
+    const limited = capture(["--stdin", "--sort=alpha", "--top", "2"], {}, "c c b a\n");
+    assert.equal(limited.stdout, "a\t1\nb\t1\n");
+
+    const empty = capture(["--stdin"], {}, "");
+    assert.equal(empty.code, 0);
+    assert.equal(empty.stdout, "");
+
+    const missing = capture(["--stdin", "missing.txt"], {}, "cat\n");
+    assert.equal(missing.code, 1);
+    assert.equal(missing.stdout, "");
+    assert.equal(missing.stdinReads, 0);
+    assert.equal(missing.stderr, "wordfreq: input file not found: missing.txt\n");
+
+    const piped = runCli(["--stdin", "--sort", "alpha"], undefined, "dog dog cat\n");
+    assert.equal(piped.status, 0, piped.stderr);
+    assert.equal(piped.stderr, "");
+    assert.equal(piped.stdout, "cat\t1\ndog\t2\n");
   });
 
   test("requires an input file", () => {
@@ -211,12 +252,21 @@ describe("argument parsing", () => {
       [["--exclude-file"], /missing value for --exclude-file/],
       [["--exclude-file="], /missing value for --exclude-file/],
       [["--exclude-file", "--format", "story.txt"], /missing value for --exclude-file/],
+      [["--stdin=1"], /--stdin does not take a value/],
+      [["--sort"], /missing value for --sort/],
+      [["--sort="], /missing value for --sort/],
+      [["--sort", "--stdin"], /missing value for --sort/],
+      [["--sort", "freq", "story.txt"], /--sort expects alpha or count, got freq/],
     ];
     for (const [argv, pattern] of cases) {
       let reads = 0;
       let stderr = "";
       const code = main(argv, {
         readFile(): string {
+          reads += 1;
+          return "";
+        },
+        readStdin(): string {
           reads += 1;
           return "";
         },
@@ -249,16 +299,23 @@ describe("argument parsing", () => {
       "--exclude-file",
       "one.txt",
       "--exclude-file=two.txt",
+      "--sort",
+      "alpha",
+      "--sort=count",
+      "--stdin",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
+    assert.equal(parsed.stdin, true);
     assert.equal(parsed.format, "csv");
+    assert.equal(parsed.sort, "count");
     assert.equal(parsed.top, 3);
     assert.equal(parsed.minLength, 4);
     assert.equal(parsed.stopwordsPath, "stops.txt");
     assert.deepEqual(parsed.excludeFiles, ["one.txt", "two.txt"]);
     assert.deepEqual(parsed.files, ["chapter.txt"]);
     assert.equal(parseArgs(["--format", "csv", "--json"]).format, "json");
+    assert.equal(parseArgs(["--sort=alpha"]).sort, "alpha");
   });
 
   test("counts words from files without joining across boundaries", () => {
@@ -329,6 +386,9 @@ describe("argument parsing", () => {
           }
           return "hello";
         },
+        readStdin(): string {
+          return "";
+        },
         writeStdout(): void {},
         writeStderr(text: string): void {
           stderr += text;
@@ -346,6 +406,9 @@ describe("argument parsing", () => {
     const status = main(["story.txt"], {
       readFile(): string {
         throw new Error("boom");
+      },
+      readStdin(): string {
+        return "";
       },
       writeStdout(): void {},
       writeStderr(text: string): void {

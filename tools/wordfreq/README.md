@@ -1,6 +1,6 @@
 # wordfreq
 
-Count how often each word appears in one or more UTF-8 text files.
+Count how often each word appears in UTF-8 text files or on standard input.
 
 Requires Node.js 22.18 or newer. From this directory:
 
@@ -16,17 +16,19 @@ npm test
 
 | Option | Meaning |
 | --- | --- |
-| `--top <N>` | Print at most N words, most frequent first. `N` is a non-negative integer. |
+| `--top <N>` | Print at most N words after sorting. `N` is a non-negative integer. |
+| `--sort <name>` | `count` (default) or `alpha`. The last value wins. |
 | `--min-length <N>` | Skip words with fewer than N characters. |
 | `--ignore-case` | Fold uppercase and lowercase together. Greek final sigma matches sigma. |
 | `--stopwords <file>` | Drop words listed in `<file>`. If repeated, the last path is used. |
 | `--exclude-file <file>` | Drop more words from `<file>`. Repeat the option to combine lists. |
 | `--format <name>` | `text` (default), `json`, or `csv`. |
 | `--json` | Same as `--format json`. |
+| `--stdin` | Read UTF-8 text from standard input and count it with any named files. |
 | `--version` | Print `wordfreq <version>` from `package.json` and exit. |
 | `-h`, `--help` | Show help. |
 
-Paths are relative to the current working directory. When `--json` and `--format` are both set, the last one wins.
+Paths are relative to the current working directory. At least one file or `--stdin` is required. Without `--stdin`, standard input is not read. When `--json` and `--format` are both set, the last one wins.
 
 ## Words
 
@@ -47,7 +49,7 @@ A word is a sequence of letters. Other punctuation separates words. An apostroph
 
 ## Output
 
-Higher counts come first. Equal counts are ordered by UTF-16 code units, so uppercase letters come before lowercase.
+`--sort count` is the default: higher counts come first, and equal counts are ordered by UTF-16 code units, so uppercase letters come before lowercase. `--sort alpha` orders every row by the word using that same comparison. `--top` keeps the first N rows after sorting.
 
 `text` prints `<word><TAB><count>` on each line. No rows means no output.
 
@@ -63,4 +65,13 @@ node src/cli.ts --ignore-case --stopwords samples/stopwords.txt --exclude-file s
 word,count
 mat,3
 sat,3
+```
+
+```bash
+printf 'dog dog cat\n' | node src/cli.ts --stdin --sort alpha
+```
+
+```text
+cat	1
+dog	2
 ```

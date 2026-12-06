@@ -117,6 +117,34 @@ describe("countFrequencies", () => {
     assert.throws(() => countFrequencies(["a"], { top: 1.5 }), RangeError);
   });
 
+  test("sorts by count or by word, then applies top", () => {
+    assert.deepEqual(countFrequencies(["b b a B"]), [
+      { word: "b", count: 2 },
+      { word: "B", count: 1 },
+      { word: "a", count: 1 },
+    ]);
+    assert.deepEqual(countFrequencies(["b b a B"], { sort: "alpha" }), [
+      { word: "B", count: 1 },
+      { word: "a", count: 1 },
+      { word: "b", count: 2 },
+    ]);
+    assert.deepEqual(countFrequencies(["c c b a"], { sort: "alpha", top: 2 }), [
+      { word: "a", count: 1 },
+      { word: "b", count: 1 },
+    ]);
+    assert.deepEqual(countFrequencies(["c c b a"], { sort: "count", top: 2 }), [
+      { word: "c", count: 2 },
+      { word: "a", count: 1 },
+    ]);
+  });
+
+  test("rejects an unknown sort", () => {
+    assert.throws(
+      () => countFrequencies(["a"], { sort: "freq" as "alpha" }),
+      RangeError,
+    );
+  });
+
   test("drops words shorter than minLength before applying top", () => {
     assert.deepEqual(countFrequencies(["a a a cat dog"], { minLength: 3, top: 1 }), [
       { word: "cat", count: 1 },

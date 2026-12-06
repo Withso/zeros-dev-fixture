@@ -9,6 +9,7 @@ import {
   formatFrequenciesCsv,
   formatFrequenciesJson,
   parseStopwordList,
+  type FrequencySort,
   type WordFrequency,
 } from "./words.ts";
 
@@ -33,18 +34,21 @@ export const OUTPUT_FORMATS = ["text", "json", "csv"] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
-export const HELP_TEXT = `Usage: wordfreq [options] <file>...
+export const HELP_TEXT = `Usage: wordfreq [options] [file...]
 
-Count words in UTF-8 text files and print their frequencies.
+Count words in UTF-8 text and print their frequencies.
+Pass files, --stdin, or both.
 
 Options:
-  --top <N>              Print at most N words, most frequent first
+  --top <N>              Print at most N words after sorting
+  --sort <name>          Order: count (default) or alpha
   --min-length <N>       Skip words with fewer than N characters
   --ignore-case          Fold uppercase and lowercase together
   --stopwords <file>     Exclude words listed in <file>
   --exclude-file <file>  Exclude more words from <file> (repeatable)
   --format <name>        Output format: text, json, or csv (default: text)
   --json                 Same as --format json
+  --stdin                Read UTF-8 text from standard input
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -66,14 +70,16 @@ line is "<word><TAB><count>". --format json (or --json) prints the
 same rows as a JSON array of {"word","count"} objects. --format csv
 prints a "word,count" header and one row per word; fields that contain
 a comma, quote, or line break are quoted. When --json and --format
-are both set, the last one wins. Higher counts come first. Equal
-counts are ordered by UTF-16 code units, so uppercase letters come
-before lowercase.
+are both set, the last one wins. The default --sort count puts higher
+counts first. --sort alpha orders by the word. Equal counts are
+ordered by UTF-16 code units, so uppercase letters come before
+lowercase. --top keeps the first N rows after sorting.
 
 Examples:
   wordfreq chapter.txt
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
   wordfreq --format csv --exclude-file exclude.txt --min-length 4 chapter.txt
+  printf 'dog dog cat\n' | wordfreq --stdin --sort alpha
 `;
 
 export class CliError extends Error {
@@ -87,7 +93,9 @@ export interface CliArgs {
   help: boolean;
   version: boolean;
   ignoreCase: boolean;
+  stdin: boolean;
   format: OutputFormat;
+  sort: FrequencySort;
   top?: number;
   minLength?: number;
   stopwordsPath?: string;
@@ -97,6 +105,7 @@ export interface CliArgs {
 
 export interface CliIo {
   readFile(filePath: string): string;
+  readStdin(): string;
   writeStdout(text: string): void;
   writeStderr(text: string): void;
 }
@@ -105,6 +114,9 @@ const defaultIo: CliIo = {
   readFile(filePath: string): string {
     return readFileSync(filePath, "utf8");
   },
+  readStdin(): string {
+    return readFileSync(0, "utf8");
+  },
   writeStdout(text: string): void {
     process.stdout.write(text);
   },
@@ -112,6 +124,19 @@ const defaultIo: CliIo = {
     process.stderr.write(text);
   },
 };
+
+function baseArgs(): CliArgs {
+  return {
+    help: false,
+    version: false,
+    ignoreCase: false,
+    stdin: false,
+    format: "text",
+    sort: "count",
+    excludeFiles: [],
+    files: [],
+  };
+}
 
 function hasFlagBeforeEnd(argv: readonly string[], flag: string): boolean {
   for (const arg of argv) {
@@ -180,6 +205,13 @@ function parseFormat(value: string): OutputFormat {
   throw new CliError(`--format expects text, json, or csv, got ${value}`);
 }
 
+function parseSort(value: string): FrequencySort {
+  if (value === "alpha" || value === "count") {
+    return value;
+  }
+  throw new CliError(`--sort expects alpha or count, got ${value}`);
+}
+
 function renderFrequencies(rows: readonly WordFrequency[], format: OutputFormat): string {
   if (format === "json") {
     return formatFrequenciesJson(rows);
@@ -192,34 +224,13 @@ function renderFrequencies(rows: readonly WordFrequency[], format: OutputFormat)
 
 export function parseArgs(argv: readonly string[]): CliArgs {
   if (hasHelpFlag(argv)) {
-    return {
-      help: true,
-      version: false,
-      ignoreCase: false,
-      format: "text",
-      excludeFiles: [],
-      files: [],
-    };
+    return { ...baseArgs(), help: true };
   }
   if (hasFlagBeforeEnd(argv, "--version")) {
-    return {
-      help: false,
-      version: true,
-      ignoreCase: false,
-      format: "text",
-      excludeFiles: [],
-      files: [],
-    };
+    return { ...baseArgs(), version: true };
   }
 
-  const args: CliArgs = {
-    help: false,
-    version: false,
-    ignoreCase: false,
-    format: "text",
-    excludeFiles: [],
-    files: [],
-  };
+  const args = baseArgs();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === undefined) {
@@ -245,6 +256,21 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     }
     if (arg.startsWith("--version=")) {
       throw new CliError("--version does not take a value");
+    }
+    if (arg === "--stdin") {
+      args.stdin = true;
+      continue;
+    }
+    if (arg.startsWith("--stdin=")) {
+      throw new CliError("--stdin does not take a value");
+    }
+    if (arg === "--sort" || arg.startsWith("--sort=")) {
+      const value = readOptionValue("--sort", arg, argv, index);
+      if (arg === "--sort") {
+        index += 1;
+      }
+      args.sort = parseSort(value);
+      continue;
     }
     if (arg === "--format" || arg.startsWith("--format=")) {
       const value = readOptionValue("--format", arg, argv, index);
@@ -337,9 +363,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       io.writeStdout(`wordfreq ${VERSION}\n`);
       return 0;
     }
-    if (args.files.length === 0) {
+    if (args.files.length === 0 && !args.stdin) {
       io.writeStderr("wordfreq: no input files\n");
-      io.writeStderr('Try "wordfreq --help" for usage.\n');
+      io.writeStderr('Pass a file or --stdin. Try "wordfreq --help" for usage.\n');
       return 1;
     }
 
@@ -352,11 +378,15 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       excluded.push(...parseStopwordList(readInput(io, filePath, "exclude file")));
     }
     const texts = args.files.map((filePath) => readInput(io, filePath, "input file"));
+    if (args.stdin) {
+      texts.push(io.readStdin());
+    }
     const rows = countFrequencies(texts, {
       ignoreCase: args.ignoreCase,
       stopwords: excluded,
       top: args.top,
       minLength: args.minLength,
+      sort: args.sort,
     });
     io.writeStdout(renderFrequencies(rows, args.format));
     return 0;
