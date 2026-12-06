@@ -116,10 +116,29 @@ function characterLength(word: string, segmenter: Intl.Segmenter): number {
   return [...segmenter.segment(word)].length;
 }
 
+export interface FrequencyReport {
+  rows: WordFrequency[];
+  totalWords: number;
+  uniqueWords: number;
+}
+
+export interface FrequencySummary {
+  totalWords: number;
+  uniqueWords: number;
+  filesRead: number;
+}
+
 export function countFrequencies(
   texts: readonly string[],
   options: CountOptions = {},
 ): WordFrequency[] {
+  return countFrequencyReport(texts, options).rows;
+}
+
+export function countFrequencyReport(
+  texts: readonly string[],
+  options: CountOptions = {},
+): FrequencyReport {
   const ignoreCase = options.ignoreCase ?? false;
   const top = options.top;
   const minLength = options.minLength;
@@ -167,7 +186,12 @@ export function countFrequencies(
       ? compareWords(left.word, right.word)
       : right.count - left.count || compareWords(left.word, right.word),
   );
-  return top === undefined ? rows : rows.slice(0, top);
+  const totalWords = rows.reduce((sum, row) => sum + row.count, 0);
+  return {
+    rows: top === undefined ? rows : rows.slice(0, top),
+    totalWords,
+    uniqueWords: rows.length,
+  };
 }
 
 export function formatFrequencies(rows: readonly WordFrequency[]): string {
@@ -188,4 +212,15 @@ function csvField(value: string): string {
 export function formatFrequenciesCsv(rows: readonly WordFrequency[]): string {
   const lines = ["word,count", ...rows.map((row) => `${csvField(row.word)},${row.count}`)];
   return `${lines.join("\n")}\n`;
+}
+
+export function formatSummary(summary: FrequencySummary): string {
+  return `total words: ${summary.totalWords}\nunique words: ${summary.uniqueWords}\nfiles read: ${summary.filesRead}\n`;
+}
+
+export function appendSummary(table: string, summary: string): string {
+  if (table.length === 0) {
+    return summary;
+  }
+  return `${table}\n${summary}`;
 }

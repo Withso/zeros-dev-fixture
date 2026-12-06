@@ -4,10 +4,12 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
-  countFrequencies,
+  appendSummary,
+  countFrequencyReport,
   formatFrequencies,
   formatFrequenciesCsv,
   formatFrequenciesJson,
+  formatSummary,
   parseStopwordList,
   type FrequencySort,
   type WordFrequency,
@@ -55,6 +57,7 @@ Options:
   --force                Replace an existing --output file
   --stdin                Read UTF-8 text from standard input
   --max-files <N>        Refuse more than N input files (default: 100)
+  --summary              Print totals after the frequency table
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -98,6 +101,12 @@ that cannot be read is reported as unreadable. A file or standard
 input that contains a null byte is reported as binary and is not
 counted.
 
+--summary prints total words, unique words, and files read after the
+table. Totals include every counted word or phrase, including rows
+hidden by --top. With --phrases N, each phrase counts as one word.
+Standard input counts as one file when --stdin is used. The summary
+is plain text after a text, JSON, or CSV table.
+
 Examples:
   wordfreq chapter.txt
   wordfreq --ignore-case --top 10 --stopwords stopwords.txt chapter.txt notes.txt
@@ -122,6 +131,7 @@ export interface CliArgs {
   sort: FrequencySort;
   phrases: number;
   force: boolean;
+  summary: boolean;
   maxFiles: number;
   outputPath?: string;
   top?: number;
@@ -167,6 +177,7 @@ function baseArgs(): CliArgs {
     sort: "count",
     phrases: 1,
     force: false,
+    summary: false,
     maxFiles: DEFAULT_MAX_FILES,
     excludeFiles: [],
     files: [],
@@ -333,6 +344,13 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     if (arg === "--force") {
       args.force = true;
       continue;
+    }
+    if (arg === "--summary") {
+      args.summary = true;
+      continue;
+    }
+    if (arg.startsWith("--summary=")) {
+      throw new CliError("--summary does not take a value");
     }
     if (arg === "--max-files" || arg.startsWith("--max-files=")) {
       const value = readOptionValue("--max-files", arg, argv, index);
@@ -518,7 +536,7 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     if (args.stdin) {
       texts.push(readStandardInput(io));
     }
-    const rows = countFrequencies(texts, {
+    const report = countFrequencyReport(texts, {
       ignoreCase: args.ignoreCase,
       stopwords: excluded,
       top: args.top,
@@ -526,7 +544,17 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       sort: args.sort,
       phrases: args.phrases,
     });
-    const rendered = renderFrequencies(rows, args.format);
+    let rendered = renderFrequencies(report.rows, args.format);
+    if (args.summary) {
+      rendered = appendSummary(
+        rendered,
+        formatSummary({
+          totalWords: report.totalWords,
+          uniqueWords: report.uniqueWords,
+          filesRead: args.files.length + (args.stdin ? 1 : 0),
+        }),
+      );
+    }
     if (args.outputPath === undefined) {
       io.writeStdout(rendered);
     } else {

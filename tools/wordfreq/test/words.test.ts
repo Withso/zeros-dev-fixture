@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  appendSummary,
   countFrequencies,
+  countFrequencyReport,
   formatFrequencies,
   formatFrequenciesCsv,
   formatFrequenciesJson,
+  formatSummary,
   parseStopwordList,
   tokenize,
 } from "../src/words.ts";
@@ -180,6 +183,25 @@ describe("countFrequencies", () => {
     assert.deepEqual(countFrequencies(["one two"], { phrases: 3 }), []);
   });
 
+  test("reports totals before --top limits the table", () => {
+    assert.deepEqual(countFrequencyReport(["cat cat dog"], { top: 1 }), {
+      rows: [{ word: "cat", count: 2 }],
+      totalWords: 3,
+      uniqueWords: 2,
+    });
+    assert.deepEqual(
+      countFrequencyReport(["a b a b"], { phrases: 2, stopwords: ["the"] }),
+      {
+        rows: [
+          { word: "a b", count: 2 },
+          { word: "b a", count: 1 },
+        ],
+        totalWords: 3,
+        uniqueWords: 2,
+      },
+    );
+  });
+
   test("rejects a phrase size that is not a positive integer", () => {
     assert.throws(() => countFrequencies(["a"], { phrases: 0 }), RangeError);
     assert.throws(() => countFrequencies(["a"], { phrases: -2 }), RangeError);
@@ -282,5 +304,12 @@ describe("formatFrequencies", () => {
       'word,count\n"say ""hi""",1\n"a\nb",3\n',
     );
     assert.equal(formatFrequenciesCsv([]), "word,count\n");
+  });
+
+  test("formats a summary and places it after a table", () => {
+    const summary = formatSummary({ totalWords: 3, uniqueWords: 2, filesRead: 1 });
+    assert.equal(summary, "total words: 3\nunique words: 2\nfiles read: 1\n");
+    assert.equal(appendSummary("cat\t2\n", summary), "cat\t2\n\ntotal words: 3\nunique words: 2\nfiles read: 1\n");
+    assert.equal(appendSummary("", summary), summary);
   });
 });

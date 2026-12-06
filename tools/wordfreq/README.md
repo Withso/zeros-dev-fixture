@@ -29,6 +29,7 @@ npm test
 | `--force` | Replace an existing `--output` file. |
 | `--stdin` | Read UTF-8 text from standard input and count it with any named files. |
 | `--max-files <N>` | Refuse more than N named input files. The default is 100. Standard input is not counted. |
+| `--summary` | After the table, print total words, unique words, and files read. |
 | `--version` | Print `wordfreq <version>` from `package.json` and exit. |
 | `-h`, `--help` | Show help. |
 
@@ -37,6 +38,28 @@ Paths are relative to the current working directory. At least one file or `--std
 `--max-files` is checked before any input is read. A run with more named files than the limit stops immediately. Raise the limit explicitly, for example `--max-files 1000`.
 
 A file that cannot be read because of permissions or an input/output error is reported as unreadable, with the reason. A named file or standard input that contains a null byte is treated as binary and is not counted. Stopword and exclude files are checked the same way.
+
+`--summary` adds three plain-text lines after the text, JSON, or CSV table:
+
+```text
+total words: 3
+unique words: 2
+files read: 1
+```
+
+`total words` is the number of counted words or phrases, and `unique words` is how many distinct ones there are. Both are taken after stopword, exclude, and minimum-length filters, and they include rows omitted by `--top`. With `--phrases N`, each phrase counts as one word. `files read` is the number of named input files, plus one when `--stdin` is used.
+
+```bash
+printf 'cat cat dog\n' | node src/cli.ts --stdin --summary --top 1
+```
+
+```text
+cat	2
+
+total words: 3
+unique words: 2
+files read: 1
+```
 
 ## Words
 

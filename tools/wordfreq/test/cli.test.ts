@@ -152,6 +152,7 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--sort <name>/);
       assert.match(result.stdout, /--stdin/);
       assert.match(result.stdout, /--max-files <N>/);
+      assert.match(result.stdout, /--summary/);
       assert.match(result.stdout, /--min-length <N>/);
       assert.match(result.stdout, /--ignore-case/);
       assert.match(result.stdout, /--stopwords <file>/);
@@ -318,6 +319,7 @@ describe("argument parsing", () => {
       [["--max-files", "--stdin"], /missing value for --max-files/],
       [["--max-files", "-1", "story.txt"], /--max-files expects a non-negative integer, got -1/],
       [["--max-files", "1.5", "story.txt"], /--max-files expects a non-negative integer, got 1.5/],
+      [["--summary=yes", "story.txt"], /--summary does not take a value/],
       [["--phrases", "0", "story.txt"], /--phrases expects a positive integer, got 0/],
       [["--phrases", "-1", "story.txt"], /--phrases expects a positive integer, got -1/],
       [["--phrases", "1.5", "story.txt"], /--phrases expects a positive integer, got 1.5/],
@@ -384,6 +386,7 @@ describe("argument parsing", () => {
       "--max-files",
       "4",
       "--max-files=6",
+      "--summary",
     ]);
     assert.equal(parsed.help, false);
     assert.equal(parsed.ignoreCase, true);
@@ -393,6 +396,7 @@ describe("argument parsing", () => {
     assert.equal(parsed.phrases, 2);
     assert.equal(parsed.force, true);
     assert.equal(parsed.maxFiles, 6);
+    assert.equal(parsed.summary, true);
     assert.equal(parseArgs(["story.txt"]).maxFiles, DEFAULT_MAX_FILES);
     assert.equal(parsed.outputPath, "counts.txt");
     assert.equal(parsed.top, 3);
@@ -509,6 +513,50 @@ describe("argument parsing", () => {
     });
     assert.equal(status, 1);
     assert.equal(stderr, "wordfreq: cannot read input file story.txt: boom\n");
+  });
+
+  test("prints a summary after the table without hiding filtered or omitted rows", () => {
+    const summary = "total words: 3\nunique words: 2\nfiles read: 1\n";
+    const text = capture(["--summary", "--top", "1", "--stdin"], {}, "cat cat dog\n");
+    assert.equal(text.code, 0);
+    assert.equal(text.stderr, "");
+    assert.equal(text.stdout, `cat\t2\n\n${summary}`);
+
+    const json = capture(["--summary", "--json", "--top", "1", "a.txt", "b.txt"], {
+      "a.txt": "cat cat",
+      "b.txt": "dog",
+    });
+    assert.equal(json.stdout, `${JSON.stringify([{ word: "cat", count: 2 }], null, 2)}\n\n${"total words: 3\nunique words: 2\nfiles read: 2\n"}`);
+    assert.deepEqual(JSON.parse(json.stdout.slice(0, json.stdout.indexOf("\n\n"))), [
+      { word: "cat", count: 2 },
+    ]);
+
+    const csv = capture(["--summary", "--format", "csv", "--stdin", "story.txt"], { "story.txt": "ant" }, "bee bee\n");
+    assert.equal(
+      csv.stdout,
+      "word,count\nbee,2\nant,1\n\ntotal words: 3\nunique words: 2\nfiles read: 2\n",
+    );
+
+    const phrases = capture(["--summary", "--phrases", "2", "story.txt"], {
+      "story.txt": "a b a b\n",
+    });
+    assert.equal(
+      phrases.stdout,
+      "a b\t2\nb a\t1\n\ntotal words: 3\nunique words: 2\nfiles read: 1\n",
+    );
+
+    const filtered = capture(["--summary", "--stopwords", "stops.txt", "story.txt"], {
+      "stops.txt": "the\n",
+      "story.txt": "the cat the\n",
+    });
+    assert.equal(filtered.stdout, "cat\t1\n\ntotal words: 1\nunique words: 1\nfiles read: 1\n");
+
+    const empty = capture(["--summary", "empty.txt"], { "empty.txt": "" });
+    assert.equal(empty.stdout, "total words: 0\nunique words: 0\nfiles read: 1\n");
+
+    const piped = runCli(["--stdin", "--summary", "--top", "1"], undefined, "cat cat dog\n");
+    assert.equal(piped.status, 0, piped.stderr);
+    assert.equal(piped.stdout, `cat\t2\n\n${summary}`);
   });
 
   test("limits how many files are read and rejects binary input", () => {
