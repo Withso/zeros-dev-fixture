@@ -1,10 +1,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { parseTodoCsv } from "../csv.ts";
-import { ok, type RunResult } from "../result.ts";
+import { ok, type RunOptions, type RunResult } from "../result.ts";
 import { load, save, type Todo } from "../store.ts";
 import { parseImportPath } from "../validate.ts";
 
-export function importCommand(args: string[], file: string): RunResult {
+export function importCommand(args: string[], file: string, options: RunOptions = {}): RunResult {
   const csvPath = parseImportPath(args);
   const records = readTodoCsv(csvPath);
   const data = load(file);
@@ -13,6 +13,7 @@ export function importCommand(args: string[], file: string): RunResult {
     throw new Error("Not enough todo ids are available to import all rows.");
   }
   const createdAt = new Date().toISOString();
+  const added: Todo[] = [];
   for (const record of records) {
     const todo: Todo = {
       id: data.nextId++,
@@ -23,10 +24,18 @@ export function importCommand(args: string[], file: string): RunResult {
       createdAt,
     };
     data.todos.push(todo);
+    added.push(todo);
   }
   save(file, data);
   const noun = records.length === 1 ? "todo" : "todos";
-  return ok(`Imported ${records.length} ${noun}.`);
+  const summary = `Imported ${records.length} ${noun}.`;
+  if (!options.verbose || added.length === 0) return ok(summary);
+  const lines = added.map((todo) => {
+    const tagPart = todo.tags.length ? ` [${todo.tags.join(", ")}]` : "";
+    const duePart = todo.due ? ` due ${todo.due}` : "";
+    return `#${todo.id}: ${todo.text}${tagPart}${duePart}`;
+  });
+  return ok(`${summary}\n${lines.join("\n")}`);
 }
 
 function readTodoCsv(path: string) {

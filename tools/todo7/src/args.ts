@@ -40,6 +40,27 @@ export function parseFileOption(argv: string[]): ParsedArgs {
   return { file, rest };
 }
 
+// Pulls `--verbose` out of argv (any position, before a `--`).
+export function parseVerboseOption(argv: string[]): { verbose: boolean; rest: string[] } {
+  const rest: string[] = [];
+  let verbose = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--") {
+      rest.push(...argv.slice(i));
+      break;
+    }
+    if (arg === "--verbose") {
+      if (verbose) throw new UsageError("--verbose was given more than once.");
+      verbose = true;
+      continue;
+    }
+    if (arg.startsWith("--verbose=")) throw new UsageError("--verbose does not take a value.");
+    rest.push(arg);
+  }
+  return { verbose, rest };
+}
+
 export function parseCommandArgs(
   argv: string[],
   flags: Record<string, FlagDef>,

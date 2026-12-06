@@ -30,6 +30,9 @@ Commands:
 Options:
   --file <path>   Use this data file (also: --file=<path>)
                   Overrides $TODO7_FILE; default: ~/.todo7.json
+  --verbose       Show ids, tags, due dates, timestamps, and the store path.
+                  Export keeps CSV on stdout and writes its note to stderr.
+                  May appear before or after the command, before --.
   --              Stop parsing options; remaining words are text
 
 --file may appear before or after the command, before --.

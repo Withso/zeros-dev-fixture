@@ -46,6 +46,8 @@ ID  Status  Due         Tags          Task
 
 Put `--file` before or after the command. The last `--file` wins. A `--` stops option parsing so later words are task text, including words that start with `--`.
 
+`--verbose` may also appear before or after the command, before `--`. It adds ids, tags, due dates, timestamps, and the store path. `export` still prints only CSV on stdout and writes `Exported N todos from <file>` to stderr. Repeating `--verbose`, or giving it a value, is a usage error.
+
 A missing id exits 1 and does not change the file. Invalid arguments exit 2 and print `Error:` plus the usage text. A store that is not valid JSON, that does not match the schema below, or whose path is a directory exits 1 and is left untouched.
 
 ## Validation

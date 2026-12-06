@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
-import { parseFileOption } from "./args.ts";
+import { parseFileOption, parseVerboseOption } from "./args.ts";
 import { addCommand } from "./commands/add.ts";
 import { doneCommand } from "./commands/done.ts";
 import { exportCommand } from "./commands/export.ts";
@@ -21,17 +21,17 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
   const [cmd, ...args] = argv;
   switch (cmd) {
     case "add":
-      return addCommand(args, file);
+      return addCommand(args, file, options);
     case "list":
       return listCommand(args, file, options);
     case "done":
-      return doneCommand(args, file);
+      return doneCommand(args, file, options);
     case "remove":
-      return removeCommand(args, file);
+      return removeCommand(args, file, options);
     case "import":
-      return importCommand(args, file);
+      return importCommand(args, file, options);
     case "export":
-      return exportCommand(args, file);
+      return exportCommand(args, file, options);
     case "stats":
       return statsCommand(args, file, options);
     case undefined:
@@ -46,7 +46,8 @@ function execute(argv: string[], file: string, options: RunOptions): RunResult {
 
 export function run(argv: string[], file: string, options: RunOptions = {}): RunResult {
   try {
-    return execute(argv, file, options);
+    const parsed = parseVerboseOption(argv);
+    return execute(parsed.rest, file, { ...options, verbose: Boolean(options.verbose) || parsed.verbose });
   } catch (err) {
     if (err instanceof UsageError) return fail(`Error: ${err.message}\n${USAGE}`, 2);
     return fail(`Error: ${(err as Error).message}`);

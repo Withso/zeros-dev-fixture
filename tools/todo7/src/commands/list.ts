@@ -20,5 +20,7 @@ export function listCommand(args: string[], file: string, options: RunOptions): 
   if (query.dueBefore) todos = todos.filter((todo) => todo.due !== null && todo.due < query.dueBefore);
   if (query.dueOn) todos = todos.filter((todo) => todo.due === query.dueOn);
   if (query.dueAfter) todos = todos.filter((todo) => todo.due !== null && todo.due > query.dueAfter);
-  return ok(formatTodoTable(todos));
+  const table = formatTodoTable(todos, { verbose: options.verbose });
+  if (!options.verbose) return ok(table);
+  return ok(`${table}\nstore: ${file}`);
 }

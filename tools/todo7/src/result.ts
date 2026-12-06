@@ -5,8 +5,10 @@ export interface RunResult {
 }
 
 export interface RunOptions {
-  /** Local calendar day used by --overdue, as YYYY-MM-DD. Defaults to today. */
+  /** Local calendar day used by --overdue and stats, as YYYY-MM-DD. Defaults to today. */
   today?: string;
+  /** Extra ids, tags, due dates, timestamps, and the store path. */
+  verbose?: boolean;
 }
 
 export function ok(stdout: string): RunResult {

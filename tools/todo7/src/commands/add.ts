@@ -1,8 +1,9 @@
-import { ok, type RunResult } from "../result.ts";
+import { verboseDetails } from "../format.ts";
+import { ok, type RunOptions, type RunResult } from "../result.ts";
 import { load, save, type Todo } from "../store.ts";
 import { parseAddArgs } from "../validate.ts";
 
-export function addCommand(args: string[], file: string): RunResult {
+export function addCommand(args: string[], file: string, options: RunOptions = {}): RunResult {
   const input = parseAddArgs(args);
   const data = load(file);
   if (!Number.isSafeInteger(data.nextId)) {
@@ -20,5 +21,7 @@ export function addCommand(args: string[], file: string): RunResult {
   save(file, data);
   const tagPart = input.tags.length ? ` [${input.tags.join(", ")}]` : "";
   const duePart = input.due ? ` due ${input.due}` : "";
-  return ok(`Added #${todo.id}: ${todo.text}${tagPart}${duePart}`);
+  const summary = `Added #${todo.id}: ${todo.text}${tagPart}${duePart}`;
+  if (!options.verbose) return ok(summary);
+  return ok(`${summary}\n${verboseDetails(todo)}\nstore: ${file}`);
 }
