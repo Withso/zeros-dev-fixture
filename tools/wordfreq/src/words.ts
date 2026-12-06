@@ -1,6 +1,21 @@
 // Letter sequences. Apostrophes stay only when they sit between letters.
+const APOSTROPHE_VARIANTS = /[\u2019\u02BC]/g;
+
 function wordPattern(): RegExp {
   return /\p{L}[\p{L}\p{M}]*(?:['\u2019\u02BC]\p{L}[\p{L}\p{M}]*)*/gu;
+}
+
+function canonicalize(token: string): string {
+  return token.normalize("NFC").replace(APOSTROPHE_VARIANTS, "'");
+}
+
+function normalizeForCount(token: string, ignoreCase: boolean): string {
+  const canonical = canonicalize(token);
+  if (!ignoreCase) {
+    return canonical;
+  }
+  // Default lowercase leaves Greek final sigma (ς) distinct from σ.
+  return canonical.toLowerCase().replaceAll("\u03C2", "\u03C3").normalize("NFC");
 }
 
 export interface WordFrequency {
@@ -10,21 +25,29 @@ export interface WordFrequency {
 
 export interface CountOptions {
   ignoreCase?: boolean;
-  stopwords?: Iterable<string>;
+  stopwords?: readonly string[];
   top?: number;
   minLength?: number;
 }
 
 export function tokenize(text: string): string[] {
-  return [...text.matchAll(wordPattern())].map((match) => match[0]);
+  return [...text.matchAll(wordPattern())].map((match) => canonicalize(match[0]));
+}
+
+function withoutComment(line: string): string {
+  const hash = line.indexOf("#");
+  if (hash === -1) {
+    return line;
+  }
+  return line.slice(0, hash);
 }
 
 export function parseStopwordList(text: string): string[] {
   const words: string[] = [];
   const body = text.replace(/^\uFEFF/, "");
   for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) {
+    const trimmed = withoutComment(line).trim();
+    if (trimmed === "") {
       continue;
     }
     words.push(...tokenize(trimmed));
@@ -69,9 +92,14 @@ export function countFrequencies(
       ? new Intl.Segmenter("en", { granularity: "grapheme" })
       : undefined;
 
+  const providedStopwords: unknown = options.stopwords;
+  if (typeof providedStopwords === "string") {
+    throw new TypeError("stopwords must be an array of words");
+  }
+
   const ignored = new Set<string>();
   for (const raw of options.stopwords ?? []) {
-    const word = ignoreCase ? raw.toLowerCase() : raw;
+    const word = normalizeForCount(raw, ignoreCase);
     if (word.length > 0) {
       ignored.add(word);
     }
@@ -80,7 +108,7 @@ export function countFrequencies(
   const counts = new Map<string, number>();
   for (const text of texts) {
     for (const token of tokenize(text)) {
-      const word = ignoreCase ? token.toLowerCase() : token;
+      const word = normalizeForCount(token, ignoreCase);
       if (ignored.has(word)) {
         continue;
       }

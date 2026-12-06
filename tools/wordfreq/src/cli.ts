@@ -24,14 +24,20 @@ Options:
 
 A word is a sequence of letters. Apostrophes inside a word are kept,
 so "don't" stays one word, while other punctuation separates words.
-A stopword file lists one word per line. Blank lines and lines that
-start with # are ignored.
+Straight, curly, and modifier apostrophes count as the same character.
+Spellings that differ only by composition, such as "é" and "e" plus a
+combining accent, are counted together. With --ignore-case, Greek
+final sigma matches sigma.
+
+A stopword file is matched the same way. Blank lines are ignored, and
+"#" starts a comment that runs to the end of the line.
 
 --min-length counts characters, including apostrophes. A combining
 mark stays with its letter. By default each result line is
 "<word><TAB><count>". --json prints the same rows as a JSON array of
 {"word","count"} objects. Higher counts come first. Equal counts are
-ordered by the word, uppercase before lowercase.
+ordered by UTF-16 code units, so uppercase letters come before
+lowercase.
 
 Examples:
   wordfreq chapter.txt
@@ -112,10 +118,14 @@ function readOptionValue(
     return value;
   }
   const value = argv[index + 1];
-  if (value === undefined) {
+  if (value === undefined || isFlagToken(value)) {
     throw new CliError(`missing value for ${flag}`);
   }
   return value;
+}
+
+function isFlagToken(value: string): boolean {
+  return value.startsWith("--") || /^-[A-Za-z]/.test(value);
 }
 
 export function parseArgs(argv: readonly string[]): CliArgs {
@@ -187,7 +197,9 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-function readInput(io: CliIo, filePath: string): string {
+type FileRole = "input file" | "stopword file";
+
+function readInput(io: CliIo, filePath: string, role: FileRole): string {
   try {
     return io.readFile(filePath);
   } catch (error) {
@@ -196,13 +208,16 @@ function readInput(io: CliIo, filePath: string): string {
     }
     const code = errorCode(error);
     if (code === "ENOENT") {
-      throw new CliError(`file not found: ${filePath}`);
+      throw new CliError(`${role} not found: ${filePath}`);
     }
     if (code === "EISDIR") {
-      throw new CliError(`not a file: ${filePath}`);
+      throw new CliError(`${role} is a directory: ${filePath}`);
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      throw new CliError(`permission denied reading ${role}: ${filePath}`);
     }
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CliError(`cannot read ${filePath}: ${detail}`);
+    throw new CliError(`cannot read ${role} ${filePath}: ${detail}`);
   }
 }
 
@@ -222,8 +237,8 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     const stopwords =
       args.stopwordsPath === undefined
         ? []
-        : parseStopwordList(readInput(io, args.stopwordsPath));
-    const texts = args.files.map((filePath) => readInput(io, filePath));
+        : parseStopwordList(readInput(io, args.stopwordsPath, "stopword file"));
+    const texts = args.files.map((filePath) => readInput(io, filePath, "input file"));
     const rows = countFrequencies(texts, {
       ignoreCase: args.ignoreCase,
       stopwords,

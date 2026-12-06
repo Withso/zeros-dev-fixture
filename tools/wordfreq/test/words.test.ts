@@ -32,13 +32,13 @@ describe("tokenize", () => {
       "cats",
       "tails",
     ]);
-    assert.deepEqual(tokenize("don\u2019t O\u02BCBrien"), ["don\u2019t", "O\u02BCBrien"]);
+    assert.deepEqual(tokenize("don\u2019t O\u02BCBrien"), ["don't", "O'Brien"]);
     assert.deepEqual(tokenize("rock''n"), ["rock", "n"]);
   });
 
   test("keeps unicode letters and combining marks", () => {
     assert.deepEqual(tokenize("Café naïve λόγος"), ["Café", "naïve", "λόγος"]);
-    assert.deepEqual(tokenize("cafe\u0301"), ["cafe\u0301"]);
+    assert.deepEqual(tokenize("cafe\u0301"), ["café"]);
     assert.deepEqual(tokenize(""), []);
     assert.deepEqual(tokenize("123 --- \u0301"), []);
   });
@@ -46,8 +46,8 @@ describe("tokenize", () => {
 
 describe("parseStopwordList", () => {
   test("skips comments, blanks, a leading BOM, and punctuation", () => {
-    const text = "\uFEFF# comment\r\n\r\n  the  \r\nThe,\r\n#\r\na an\r\n";
-    assert.deepEqual(parseStopwordList(text), ["the", "The", "a", "an"]);
+    const text = "\uFEFF# comment\r\n\r\n  the  \r\nThe,\r\n#\r\na an # two\r\ncat # dog\r\n";
+    assert.deepEqual(parseStopwordList(text), ["the", "The", "a", "an", "cat"]);
   });
 });
 
@@ -129,10 +129,30 @@ describe("countFrequencies", () => {
     ]);
   });
 
-  test("counts graphemes, so a combining mark does not add length", () => {
+  test("merges apostrophe variants, composed characters, and final sigma", () => {
+    assert.deepEqual(countFrequencies(["Don't don't Don’t"]), [
+      { word: "Don't", count: 2 },
+      { word: "don't", count: 1 },
+    ]);
+    assert.deepEqual(
+      countFrequencies(["Don't don't Don’t"], { stopwords: ["Don’t"] }),
+      [{ word: "don't", count: 1 }],
+    );
+    assert.deepEqual(countFrequencies(["Don’t don't"], { ignoreCase: true }), [
+      { word: "don't", count: 2 },
+    ]);
+    assert.deepEqual(
+      countFrequencies(["Café cafe\u0301"], { ignoreCase: true, stopwords: ["cafe\u0301"] }),
+      [],
+    );
+    assert.deepEqual(countFrequencies(["Σ ς σ"], { ignoreCase: true }), [
+      { word: "σ", count: 3 },
+    ]);
+  });
+
+  test("counts graphemes after composition, so a combining mark does not add length", () => {
     assert.deepEqual(countFrequencies(["café cafe\u0301"], { minLength: 4 }), [
-      { word: "cafe\u0301", count: 1 },
-      { word: "café", count: 1 },
+      { word: "café", count: 2 },
     ]);
     assert.deepEqual(countFrequencies(["café cafe\u0301"], { minLength: 5 }), []);
   });
@@ -145,6 +165,13 @@ describe("countFrequencies", () => {
   test("rejects a minLength that is not a non-negative integer", () => {
     assert.throws(() => countFrequencies(["a"], { minLength: -1 }), RangeError);
     assert.throws(() => countFrequencies(["a"], { minLength: 1.5 }), RangeError);
+  });
+
+  test("rejects a stopword string so it is not counted letter by letter", () => {
+    assert.throws(
+      () => countFrequencies(["the"], { stopwords: "the" as unknown as readonly string[] }),
+      TypeError,
+    );
   });
 });
 

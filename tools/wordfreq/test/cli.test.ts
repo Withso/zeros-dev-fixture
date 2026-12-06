@@ -137,6 +137,9 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--stopwords <file>/);
       assert.match(result.stdout, /--json/);
       assert.match(result.stdout, /<word><TAB><count>/);
+      assert.match(result.stdout, /counted together/);
+      assert.match(result.stdout, /#/);
+      assert.match(result.stdout, /UTF-16 code units/);
     }
   });
 
@@ -162,6 +165,17 @@ describe("argument parsing", () => {
       [["--min-length="], /missing value for --min-length/],
       [["--min-length", "-2", "story.txt"], /non-negative integer/],
       [["--min-length", "3.5", "story.txt"], /non-negative integer/],
+      [["--top", "--json", "story.txt"], /missing value for --top/],
+      [["--min-length", "--ignore-case", "story.txt"], /missing value for --min-length/],
+      [["--stopwords", "--top", "story.txt"], /missing value for --stopwords/],
+      [
+        ["--top", "9007199254740993", "story.txt"],
+        /--top expects a non-negative integer, got 9007199254740993/,
+      ],
+      [
+        ["--min-length=9007199254740993", "story.txt"],
+        /--min-length expects a non-negative integer, got 9007199254740993/,
+      ],
     ];
     for (const [argv, pattern] of cases) {
       let reads = 0;
@@ -240,15 +254,84 @@ describe("argument parsing", () => {
     assert.equal(result.stdout, "hello\t2\n");
   });
 
-  test("reports a missing file and prints nothing", () => {
+  test("names the file that failed to read", () => {
     const missing = capture(["missing.txt"], {});
     assert.equal(missing.code, 1);
     assert.equal(missing.stdout, "");
-    assert.match(missing.stderr, /file not found: missing\.txt/);
+    assert.equal(missing.stderr, "wordfreq: input file not found: missing.txt\n");
 
     const missingList = capture(["--stopwords", "stops.txt", "also-missing.txt"], {});
     assert.equal(missingList.code, 1);
-    assert.match(missingList.stderr, /file not found: stops\.txt/);
+    assert.equal(missingList.stdout, "");
+    assert.equal(missingList.stderr, "wordfreq: stopword file not found: stops.txt\n");
+
+    const noInputs = capture(["--stopwords", "stops.txt"], { "stops.txt": "the\n" });
+    assert.equal(noInputs.code, 1);
+    assert.equal(noInputs.reads.length, 0);
+    assert.match(noInputs.stderr, /no input files/);
+
+    for (const [code, role, flag] of [
+      ["EISDIR", "input file", []],
+      ["EISDIR", "stopword file", ["--stopwords", "bad.txt"]],
+      ["EACCES", "input file", []],
+      ["EPERM", "stopword file", ["--stopwords", "bad.txt"]],
+    ] as const) {
+      const path = role === "input file" ? "story.txt" : "bad.txt";
+      const argv = role === "input file" ? ["story.txt"] : [...flag, "story.txt"];
+      let stderr = "";
+      const status = main(argv, {
+        readFile(filePath: string): string {
+          if (filePath === path) {
+            throw Object.assign(new Error(`${code}: ${filePath}`), { code });
+          }
+          return "hello";
+        },
+        writeStdout(): void {},
+        writeStderr(text: string): void {
+          stderr += text;
+        },
+      });
+      assert.equal(status, 1, `${code} ${role}`);
+      if (code === "EISDIR") {
+        assert.equal(stderr, `wordfreq: ${role} is a directory: ${path}\n`);
+      } else {
+        assert.equal(stderr, `wordfreq: permission denied reading ${role}: ${path}\n`);
+      }
+    }
+
+    let stderr = "";
+    const status = main(["story.txt"], {
+      readFile(): string {
+        throw new Error("boom");
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        stderr += text;
+      },
+    });
+    assert.equal(status, 1);
+    assert.equal(stderr, "wordfreq: cannot read input file story.txt: boom\n");
+  });
+
+  test("merges curly apostrophes from the input and the stopword file", () => {
+    const files = {
+      "story.txt": "Don’t don't cat\n",
+      "stops.txt": "don’t\n",
+    };
+    const merged = capture(["story.txt"], files);
+    assert.equal(merged.code, 0);
+    assert.equal(merged.stdout, "Don't\t1\ncat\t1\ndon't\t1\n");
+
+    const ignored = capture(["--ignore-case", "--stopwords", "stops.txt", "story.txt"], files);
+    assert.equal(ignored.code, 0);
+    assert.equal(ignored.stdout, "cat\t1\n");
+
+    const json = capture(["--json", "story.txt"], files);
+    assert.deepEqual(JSON.parse(json.stdout), [
+      { word: "Don't", count: 1 },
+      { word: "cat", count: 1 },
+      { word: "don't", count: 1 },
+    ]);
   });
 
   test("prints JSON and skips words shorter than --min-length", () => {
@@ -393,12 +476,17 @@ describe("executable", () => {
     const missing = runCli(["does-not-exist.txt"], packageRoot);
     assert.equal(missing.status, 1);
     assert.equal(missing.stdout, "");
-    assert.match(missing.stderr, /file not found: does-not-exist\.txt/);
+    assert.equal(missing.stderr, "wordfreq: input file not found: does-not-exist.txt\n");
 
     const directory = runCli([samplesDir]);
     assert.equal(directory.status, 1);
     assert.equal(directory.stdout, "");
-    assert.match(directory.stderr, /not a file:/);
+    assert.match(directory.stderr, /input file is a directory:/);
+
+    const stopwordDirectory = runCli(["--stopwords", samplesDir, samplePath]);
+    assert.equal(stopwordDirectory.status, 1);
+    assert.equal(stopwordDirectory.stdout, "");
+    assert.match(stopwordDirectory.stderr, /stopword file is a directory:/);
 
     const empty = runCli(["/dev/null"]);
     assert.equal(empty.status, 0, empty.stderr);

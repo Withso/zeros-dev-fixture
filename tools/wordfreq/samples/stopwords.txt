@@ -1,5 +1,5 @@
 # Stopwords for the sample texts.
-# One word per line. Blank lines and lines that start with # are ignored.
+# Blank lines are ignored, and # starts a comment.
 
 a
 on
