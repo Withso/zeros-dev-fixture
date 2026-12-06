@@ -15,13 +15,15 @@ export function addCommand(args: string[], file: string, options: RunOptions = {
     done: false,
     tags: input.tags,
     due: input.due,
+    priority: input.priority,
     createdAt: new Date().toISOString(),
   };
   data.todos.push(todo);
   save(file, data);
   const tagPart = input.tags.length ? ` [${input.tags.join(", ")}]` : "";
   const duePart = input.due ? ` due ${input.due}` : "";
-  const summary = `Added #${todo.id}: ${todo.text}${tagPart}${duePart}`;
+  const priorityPart = todo.priority === "normal" ? "" : ` priority ${todo.priority}`;
+  const summary = `Added #${todo.id}: ${todo.text}${tagPart}${duePart}${priorityPart}`;
   if (!options.verbose) return ok(summary);
   return ok(`${summary}\n${verboseDetails(todo)}\nstore: ${file}`);
 }

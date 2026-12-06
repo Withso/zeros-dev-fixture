@@ -18,9 +18,9 @@ test("add creates todos with incrementing ids, tags, and due dates", () => {
 
   const todos = load(file).todos.map(({ createdAt, ...todo }) => todo);
   assert.deepEqual(todos, [
-    { id: 1, text: "Ship report", done: false, tags: ["work"], due: "2026-12-15" },
-    { id: 2, text: "Buy milk", done: false, tags: ["home", "errand"], due: null },
-    { id: 3, text: "Plan", done: false, tags: ["Work"], due: null },
+    { id: 1, text: "Ship report", done: false, tags: ["work"], due: "2026-12-15", priority: "normal" },
+    { id: 2, text: "Buy milk", done: false, tags: ["home", "errand"], due: null, priority: "normal" },
+    { id: 3, text: "Plan", done: false, tags: ["Work"], due: null, priority: "normal" },
   ]);
   assert.match(load(file).todos[0].createdAt, /^\d{4}-\d{2}-\d{2}T/);
 });
@@ -77,8 +77,8 @@ test("list shows due dates and tags and does not create a missing file", () => {
   run(["done", "2"], file);
   const listed = run(["list"], file);
   assert.equal(listed.code, 0);
-  assert.match(listed.stdout, /1\s+\[ \]\s+2026-12-15\s+work\s+Ship report/);
-  assert.match(listed.stdout, /2\s+\[x\]\s+-\s+home\s+Buy milk/);
+  assert.match(listed.stdout, /1\s+\[ \]\s+2026-12-15\s+work\s+normal\s+Ship report/);
+  assert.match(listed.stdout, /2\s+\[x\]\s+-\s+home\s+normal\s+Buy milk/);
   assert.match(run(["list", "--pending"], file).stdout, /Ship report/);
   assert.doesNotMatch(run(["list", "--pending"], file).stdout, /Buy milk/);
   assert.match(run(["list", "--done"], file).stdout, /Buy milk/);

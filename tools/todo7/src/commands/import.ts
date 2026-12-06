@@ -21,6 +21,7 @@ export function importCommand(args: string[], file: string, options: RunOptions 
       done: record.done,
       tags: record.tags,
       due: record.due,
+      priority: record.priority,
       createdAt,
     };
     data.todos.push(todo);

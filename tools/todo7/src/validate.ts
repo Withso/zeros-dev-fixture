@@ -2,7 +2,7 @@ import { parseCommandArgs, type FlagDef } from "./args.ts";
 import { isValidDate } from "./dates.ts";
 import { UsageError } from "./errors.ts";
 import { MAX_TAG_COUNT, MAX_TAG_LENGTH, MAX_TEXT_LENGTH } from "./limits.ts";
-import { isValidTag } from "./store.ts";
+import { isPriority, type Priority, isValidTag } from "./store.ts";
 
 const CONTROL = /[\u0000-\u001F\u007F]/;
 const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
@@ -11,6 +11,7 @@ export interface AddInput {
   text: string;
   tags: string[];
   due: string | null;
+  priority: Priority;
 }
 
 export interface ListQuery {
@@ -20,11 +21,14 @@ export interface ListQuery {
   dueOn?: string;
   dueAfter?: string;
   overdue: boolean;
+  priority?: Priority;
+  sort?: "priority";
 }
 
 const ADD_FLAGS: Record<string, FlagDef> = {
   "--tag": { kind: "string", repeat: true },
   "--due": { kind: "string" },
+  "--priority": { kind: "string" },
 };
 
 const LIST_FLAGS: Record<string, FlagDef> = {
@@ -36,6 +40,8 @@ const LIST_FLAGS: Record<string, FlagDef> = {
   "--due-before": { kind: "string" },
   "--due-on": { kind: "string" },
   "--due-after": { kind: "string" },
+  "--priority": { kind: "string" },
+  "--sort": { kind: "string" },
 };
 
 export function parseAddArgs(args: string[]): AddInput {
@@ -45,6 +51,7 @@ export function parseAddArgs(args: string[]): AddInput {
     text: parseTaskText(positionals),
     tags: parseTags(values["--tag"] ?? [], { max: MAX_TAG_COUNT }),
     due: dueRaw === undefined ? null : parseDueDate("--due", dueRaw),
+    priority: values["--priority"] ? parsePriority("--priority", values["--priority"][0]) : "normal",
   };
 }
 
@@ -83,6 +90,8 @@ export function parseListArgs(args: string[]): ListQuery {
     dueOn: optionalDate("--due-on", values),
     dueAfter: optionalDate("--due-after", values),
     overdue: Boolean(values["--overdue"]),
+    priority: values["--priority"] ? parsePriority("--priority", values["--priority"][0]) : undefined,
+    sort: parseSort(values["--sort"]?.[0]),
   };
 }
 
@@ -91,6 +100,7 @@ export interface EditInput {
   text?: string;
   tags?: string[];
   due?: string | null;
+  priority?: Priority;
 }
 
 const EDIT_FLAGS: Record<string, FlagDef> = {
@@ -98,6 +108,7 @@ const EDIT_FLAGS: Record<string, FlagDef> = {
   "--due": { kind: "string" },
   "--clear-tags": { kind: "boolean" },
   "--clear-due": { kind: "boolean" },
+  "--priority": { kind: "string" },
 };
 
 export function parseEditArgs(args: string[]): EditInput {
@@ -117,10 +128,11 @@ export function parseEditArgs(args: string[]): EditInput {
   let due: string | null | undefined;
   if (values["--clear-due"]) due = null;
   else if (values["--due"]) due = parseDueDate("--due", values["--due"][0]);
-  if (text === undefined && tags === undefined && due === undefined) {
+  const priority = values["--priority"] ? parsePriority("--priority", values["--priority"][0]) : undefined;
+  if (text === undefined && tags === undefined && due === undefined && priority === undefined) {
     throw new UsageError("edit requires a new text, --tag, --clear-tags, --due, or --clear-due.");
   }
-  return { id, text, tags, due };
+  return { id, text, tags, due, priority };
 }
 
 export function parseIdArgs(cmd: "done" | "remove" | "edit", args: string[]): number {
@@ -170,6 +182,20 @@ export function parseTags(raw: string[], options: { max?: number } = {}): string
     throw new UsageError(`too many tags: a todo can have at most ${options.max}.`);
   }
   return tags;
+}
+
+export function parsePriority(flag: string, value: string): Priority {
+  const normalized = value.toLowerCase();
+  if (value !== value.trim() || !isPriority(normalized)) {
+    throw new UsageError(`${flag} must be low, normal, or high; got "${value}".`);
+  }
+  return normalized;
+}
+
+function parseSort(value: string | undefined): "priority" | undefined {
+  if (value === undefined) return undefined;
+  if (value !== "priority") throw new UsageError(`--sort must be priority; got "${value}".`);
+  return "priority";
 }
 
 export function parseDueDate(flag: string, value: string): string {

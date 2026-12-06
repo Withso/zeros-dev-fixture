@@ -14,6 +14,7 @@ function todo(partial: Pick<Todo, "id" | "text"> & Partial<Todo>): Todo {
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }
@@ -375,7 +376,7 @@ test("list preserves unknown JSON and embedded newlines, and done drops unknown 
   };
   assert.equal(after.owner, undefined);
   assert.deepEqual(Object.keys(after).sort(), ["nextId", "todos"]);
-  assert.deepEqual(Object.keys(after.todos[0]).sort(), ["createdAt", "done", "due", "id", "tags", "text"]);
+  assert.deepEqual(Object.keys(after.todos[0]).sort(), ["createdAt", "done", "due", "id", "priority", "tags", "text"]);
   assert.equal(after.todos[0].done, true);
   assert.equal(after.todos[0].text, "line1\nline2");
   assert.deepEqual(after.todos[0].tags, ["work", "Work"]);

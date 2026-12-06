@@ -8,8 +8,8 @@ import { tempFile } from "./helpers.ts";
 const sample = {
   nextId: 3,
   todos: [
-    { id: 1, text: "a", done: false, tags: ["work"], due: "2026-12-15", createdAt: "2026-01-01T00:00:00.000Z" },
-    { id: 2, text: "b", done: true, tags: [], due: null, createdAt: "2026-01-02T00:00:00.000Z" },
+    { id: 1, text: "a", done: false, tags: ["work"], due: "2026-12-15", priority: "normal", createdAt: "2026-01-01T00:00:00.000Z" },
+    { id: 2, text: "b", done: true, tags: [], due: null, priority: "high", createdAt: "2026-01-02T00:00:00.000Z" },
   ],
 };
 
@@ -55,6 +55,7 @@ test("load defaults missing tags and due date", () => {
   writeFileSync(file, JSON.stringify({ nextId: 2, todos: [{ id: 1, text: "x", done: false }] }));
   assert.deepEqual(load(file).todos[0].tags, []);
   assert.equal(load(file).todos[0].due, null);
+  assert.equal(load(file).todos[0].priority, "normal");
 });
 
 test("load throws a helpful error on invalid JSON", () => {
@@ -73,6 +74,9 @@ test("load throws when todos is missing or a record is invalid", () => {
 
   writeFileSync(file, JSON.stringify({ todos: [{ id: 1, text: "x", done: false, tags: ["Bad Tag"] }] }));
   assert.throws(() => load(file), /invalid tags/);
+
+  writeFileSync(file, JSON.stringify({ todos: [{ id: 1, text: "x", done: false, priority: "urgent" }] }));
+  assert.throws(() => load(file), /invalid priority/);
 
   writeFileSync(
     file,

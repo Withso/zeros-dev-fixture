@@ -12,6 +12,7 @@ function todo(partial: Pick<Todo, "id" | "text"> & Partial<Todo>): Todo {
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }

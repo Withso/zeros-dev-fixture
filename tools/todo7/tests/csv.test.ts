@@ -15,6 +15,7 @@ function todo(partial: Pick<Todo, "id" | "text"> & Partial<Todo>): Todo {
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }
@@ -23,7 +24,7 @@ test("export prints CSV and does not create or modify the store", () => {
   const missing = tempFile();
   assert.deepEqual(run(["export"], missing), {
     code: 0,
-    stdout: "text,done,tags,due",
+    stdout: "text,done,tags,due,priority",
     stderr: "",
   });
   assert.equal(existsSync(missing), false);
@@ -40,9 +41,9 @@ test("export prints CSV and does not create or modify the store", () => {
   assert.equal(
     run(["export"], file).stdout,
     [
-      "text,done,tags,due",
-      '"say ""hi"", now",false,"work,home",2026-12-15',
-      '"line1\nline2",true,,',
+      "text,done,tags,due,priority",
+      '"say ""hi"", now",false,"work,home",2026-12-15,normal',
+      '"line1\nline2",true,,,normal',
     ].join("\n"),
   );
   assert.equal(readFileSync(file, "utf8"), before);
@@ -75,10 +76,10 @@ test("import appends validated rows with new ids and preserves existing todos", 
   assert.deepEqual(
     todos.map(({ createdAt, ...item }) => item),
     [
-      { id: 1, text: "keep", done: true, tags: ["old"], due: "2026-01-01" },
-      { id: 3, text: "Ship report", done: false, tags: ["work"], due: "2026-12-15" },
-      { id: 4, text: "Buy milk", done: true, tags: ["home", "errand"], due: null },
-      { id: 5, text: 'say "hi", now', done: false, tags: [], due: null },
+      { id: 1, text: "keep", done: true, tags: ["old"], due: "2026-01-01", priority: "normal" },
+      { id: 3, text: "Ship report", done: false, tags: ["work"], due: "2026-12-15", priority: "normal" },
+      { id: 4, text: "Buy milk", done: true, tags: ["home", "errand"], due: null, priority: "normal" },
+      { id: 5, text: 'say "hi", now', done: false, tags: [], due: null, priority: "normal" },
     ],
   );
   assert.equal(todos[0].createdAt, "2026-12-06T00:00:00.000Z");

@@ -12,6 +12,7 @@ function todo(partial: Pick<Todo, "id" | "text"> & Partial<Todo>): Todo {
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }
@@ -26,7 +27,7 @@ test("--verbose before the command adds details on stdout", () => {
   assert.equal(added.code, 0, added.stderr);
   assert.equal(added.stderr, "");
   assert.match(added.stdout, /^Added #1: Ship report \[work\] due 2026-12-15\n/);
-  assert.match(added.stdout, /id: 1\ntags: work\ndue: 2026-12-15\ncreated: \d{4}-\d{2}-\d{2}T/);
+  assert.match(added.stdout, /id: 1\npriority: normal\ntags: work\ndue: 2026-12-15\ncreated: \d{4}-\d{2}-\d{2}T/);
   assert.match(added.stdout, new RegExp(`store: ${escapeRegExp(file)}$`));
   assert.equal(load(file).todos[0].text, "Ship report");
 });
@@ -40,14 +41,14 @@ test("--verbose after the command still enables verbose stdout", () => {
   assert.equal(done.stderr, "");
   assert.equal(
     done.stdout,
-    `Completed #1: Ship report\nid: 1\ntags: work\ndue: (none)\ncreated: ${createdAt}\nstore: ${file}`,
+    `Completed #1: Ship report\nid: 1\npriority: normal\ntags: work\ndue: (none)\ncreated: ${createdAt}\nstore: ${file}`,
   );
 
   const removed = run(["remove", "1", "--verbose"], file);
   assert.equal(removed.stderr, "");
   assert.equal(
     removed.stdout,
-    `Removed #1: Ship report\nid: 1\ntags: work\ndue: (none)\ncreated: ${createdAt}\nstore: ${file}`,
+    `Removed #1: Ship report\nid: 1\npriority: normal\ntags: work\ndue: (none)\ncreated: ${createdAt}\nstore: ${file}`,
   );
   assert.deepEqual(load(file).todos, []);
 });

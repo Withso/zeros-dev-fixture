@@ -8,6 +8,7 @@ function todo(partial: Pick<Todo, "id" | "text" | "done"> & Partial<Todo>): Todo
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }
@@ -24,10 +25,10 @@ test("formatTodoTable aligns id, status, due, tags, and task", () => {
   assert.equal(
     out,
     [
-      "ID  Status  Due         Tags        Task",
-      "--  ------  ----------  ----------  -------",
-      "1   [ ]     2026-12-10  work, home  Ship it",
-      "12  [x]     -           -           Done",
+      "ID  Status  Due         Tags        Priority  Task",
+      "--  ------  ----------  ----------  --------  -------",
+      "1   [ ]     2026-12-10  work, home  normal    Ship it",
+      "12  [x]     -           -           normal    Done",
     ].join("\n"),
   );
 });

@@ -13,9 +13,11 @@ Commands:
                   count once. A tag starts with an ASCII letter or digit and then
                   may use ASCII letters, digits, underscores, and hyphens
                   (${MAX_TAG_LENGTH} characters max).
-  list [--all|--pending|--done] [--tag <tag>]... [--overdue]
-       [--due-before <YYYY-MM-DD>] [--due-on <YYYY-MM-DD>] [--due-after <YYYY-MM-DD>]
+                  --priority is low, normal, or high (default: normal).
+  list [--all|--pending|--done] [--tag <tag>]... [--priority <level>] [--sort priority]
+       [--overdue] [--due-before <YYYY-MM-DD>] [--due-on <YYYY-MM-DD>] [--due-after <YYYY-MM-DD>]
                   List todos (default: all). Filters combine with AND.
+                  --sort priority orders high, then normal, then low.
                   Every --tag must match (case-insensitive). Due filters skip
                   todos that have no due date. --overdue means not done and a
                   due date before today (local calendar date).
@@ -29,10 +31,12 @@ Commands:
        [--clear-tags] [--clear-due]
                   Replace the text, tags, or due date of one todo.
                   Omitted fields stay as they are. --tag replaces the whole
-                  tag list. At least one change is required.
+                  tag list. --priority sets low, normal, or high.
+                  At least one change is required.
   clear-done      Remove completed todos only. Pending todos and the next id
                   stay. Ids are not reused. Takes no arguments.
-  import <csv>    Append todos from CSV (header: text,done,tags,due).
+  import <csv>    Append todos from CSV (header: text,done,tags,due,priority).
+                  A file without the priority column is imported as normal.
                   Assigns new ids. One bad row imports nothing.
   export          Print todos as CSV. Does not change the store.
   stats           Count todos by status, tag, and overdue.

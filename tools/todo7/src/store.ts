@@ -6,12 +6,20 @@ import { MAX_TAG_LENGTH } from "./limits.ts";
 
 const TAG_RE = new RegExp(`^[A-Za-z0-9][A-Za-z0-9_-]{0,${MAX_TAG_LENGTH - 1}}$`);
 
+export const PRIORITIES = ["low", "normal", "high"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export function isPriority(value: string): value is Priority {
+  return (PRIORITIES as readonly string[]).includes(value);
+}
+
 export interface Todo {
   id: number;
   text: string;
   done: boolean;
   tags: string[];
   due: string | null;
+  priority: Priority;
   createdAt: string;
 }
 
@@ -57,7 +65,7 @@ function assertTodoFile(path: string): void {
 
 function parseTodo(value: unknown, path: string, index: number): Todo {
   if (!isRecord(value)) throw invalid(path, `todo at index ${index} is not an object`);
-  const { id, text, done, tags, due, createdAt } = value;
+  const { id, text, done, tags, due, priority, createdAt } = value;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) {
     throw invalid(path, `todo at index ${index} has an invalid id`);
   }
@@ -80,6 +88,15 @@ function parseTodo(value: unknown, path: string, index: number): Todo {
     parsedDue = due;
   }
 
+  // Older stores omit priority. Treat that as normal and persist it on the next save.
+  let parsedPriority: Priority = "normal";
+  if (priority !== undefined) {
+    if (typeof priority !== "string" || !isPriority(priority)) {
+      throw invalid(path, `todo at index ${index} has an invalid priority`);
+    }
+    parsedPriority = priority;
+  }
+
   if (createdAt !== undefined && typeof createdAt !== "string") {
     throw invalid(path, `todo at index ${index} has an invalid createdAt`);
   }
@@ -90,6 +107,7 @@ function parseTodo(value: unknown, path: string, index: number): Todo {
     done,
     tags: parsedTags,
     due: parsedDue,
+    priority: parsedPriority,
     createdAt: typeof createdAt === "string" ? createdAt : "",
   };
 }

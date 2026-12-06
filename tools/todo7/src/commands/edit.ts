@@ -12,6 +12,7 @@ export function editCommand(args: string[], file: string, options: RunOptions = 
   if (input.text !== undefined) todo.text = input.text;
   if (input.tags !== undefined) todo.tags = input.tags;
   if (input.due !== undefined) todo.due = input.due;
+  if (input.priority !== undefined) todo.priority = input.priority;
   save(file, data);
   const summary = describeUpdate(todo);
   if (!options.verbose) return ok(summary);
@@ -21,5 +22,6 @@ export function editCommand(args: string[], file: string, options: RunOptions = 
 function describeUpdate(todo: Todo): string {
   const tagPart = todo.tags.length ? ` [${todo.tags.join(", ")}]` : "";
   const duePart = todo.due ? ` due ${todo.due}` : "";
-  return `Updated #${todo.id}: ${todo.text}${tagPart}${duePart}`;
+  const priorityPart = todo.priority === "normal" ? "" : ` priority ${todo.priority}`;
+  return `Updated #${todo.id}: ${todo.text}${tagPart}${duePart}${priorityPart}`;
 }

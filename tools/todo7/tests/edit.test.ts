@@ -11,6 +11,7 @@ function todo(partial: Pick<Todo, "id" | "text"> & Partial<Todo>): Todo {
     tags: [],
     due: null,
     createdAt: "2026-12-06T00:00:00.000Z",
+    priority: "normal",
     ...partial,
   };
 }
@@ -43,7 +44,7 @@ test("edit replaces only the requested text, tags, or due date", () => {
 
   const verbose = run(["edit", "--verbose", "2", "Renamed", "--tag", "work", "--due", "2026-12-31"], file);
   assert.match(verbose.stdout, /^Updated #2: Renamed \[work\] due 2026-12-31\n/);
-  assert.match(verbose.stdout, /id: 2\ntags: work\ndue: 2026-12-31\ncreated: 2026-12-06T00:00:00.000Z/);
+  assert.match(verbose.stdout, /id: 2\npriority: normal\ntags: work\ndue: 2026-12-31\ncreated: 2026-12-06T00:00:00.000Z/);
   assert.match(verbose.stdout, new RegExp(`store: ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
 });
 
