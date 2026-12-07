@@ -407,7 +407,7 @@ def _next_command(argv: list[str] | None) -> int:
         description="Print the next N times a cron expression will run.",
         epilog=(
             "examples:\n"
-            "  r8-cron '*/15 9-17 * * 1-5' -n 8 --tz America/New_York\n"
+            "  r8-cron '*/15 9-17 * * 1-5' --count 8 --tz America/New_York\n"
             "  r8-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r8-cron explain '0 9 * * MON-FRI'\n"
             "  r8-cron validate cron-list.txt\n"

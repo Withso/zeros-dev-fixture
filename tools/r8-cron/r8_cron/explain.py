@@ -30,12 +30,30 @@ _MONTH = (
 )
 
 
+# Named shortcuts describe the schedule directly. ``@annually`` matches
+# ``@yearly`` and ``@midnight`` matches ``@daily``.
+_ALIAS_TEXT = {
+    "@yearly": "Every year at 12:00 AM on January 1.",
+    "@annually": "Every year at 12:00 AM on January 1.",
+    "@monthly": "Every month at 12:00 AM on the 1st.",
+    "@weekly": "Every week at 12:00 AM on Sunday.",
+    "@daily": "Every day at 12:00 AM.",
+    "@midnight": "Every day at 12:00 AM.",
+    "@hourly": "Every hour at minute 0.",
+}
+
+
 def explain(expression: str) -> str:
     """Return a one-sentence English description of ``expression``.
 
     When both the day-of-month and weekday fields are restricted, the sentence
-    uses "or", matching cron's rule that either field may match.
+    uses "or", matching cron's rule that either field may match. The shortcuts
+    ``@yearly``, ``@monthly``, ``@weekly``, ``@daily``, and ``@hourly`` use a
+    fixed sentence instead of the expanded fields.
     """
+    alias = _ALIAS_TEXT.get(expression.strip().lower())
+    if alias is not None:
+        return alias
     return _describe(parse(expression))
 
 
