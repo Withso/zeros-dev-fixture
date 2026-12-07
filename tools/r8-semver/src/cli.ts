@@ -1,11 +1,14 @@
+import { readFile } from "node:fs/promises";
 import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
 import { bump, type Release } from "./bump.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
+import { sortVersions } from "./sort-versions.ts";
 
 const USAGE = `Usage: r8-semver check [--json] <dir> <range>
        r8-semver bump [--dry-run] [--preid <id>] <dir> <major|minor|patch|prerelease>
        r8-semver outdated [--json] <dir> <latest.json>
+       r8-semver sort [--reverse] [--unique] [file]
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -25,12 +28,22 @@ outdated  Compare dependency ranges under <dir> with a JSON object of latest
           versions. Prints major, minor, patch, or prerelease drift for ranges
           that do not accept the latest version. --json prints one JSON report.
 
+sort   Read versions from stdin, or from a file, one per line, and print them
+       in semver order. Blank lines are ignored. Build metadata is only a tie
+       break: it never outranks prerelease or core precedence, and numeric
+       build ids are compared as ASCII text (+10 before +9).
+       --reverse  Highest version first.
+       --unique   Drop versions with the same precedence and build metadata.
+                  Pass - or omit the file to read stdin.
+
 Exit status is 0 on success, 1 when check or outdated finds results, and 2
-when the arguments or a package.json cannot be used.`;
+when the arguments, a version, or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
   err?: (line: string) => void;
+  /** Stdin contents for `sort` when no file is given. */
+  input?: string;
 }
 
 export async function run(argv: string[], opts: RunOptions = {}): Promise<number> {
@@ -44,6 +57,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
   if (command === "bump") return runBump(args, out, err);
   if (command === "outdated") return runOutdated(args, out, err);
+  if (command === "sort") return runSort(args, out, err, opts.input);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -222,6 +236,68 @@ interface ParsedOutdated {
   json: boolean;
   dir: string;
   latestFile: string;
+}
+
+async function runSort(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+  input: string | undefined,
+): Promise<number> {
+  const parsed = parseSortArgs(args);
+  if (!parsed.ok) {
+    err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const text = parsed.file === undefined ? (input ?? await readStdin()) : await readFile(parsed.file, "utf8");
+    for (const version of sortVersions(text, { reverse: parsed.reverse, unique: parsed.unique })) out(version);
+    return 0;
+  } catch (error) {
+    const nodeError = error as NodeJS.ErrnoException;
+    if (nodeError.code === "ENOENT" && parsed.file) err(`cannot read ${parsed.file}: ${nodeError.message}`);
+    else err(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+}
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseSortArgs(args: string[]): ParsedSort | RejectedCheck {
+  let reverse = false;
+  let unique = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--reverse") {
+      reverse = true;
+      continue;
+    }
+    if (arg === "--unique") {
+      unique = true;
+      continue;
+    }
+    if (arg === "-") {
+      positionals.push(arg);
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json: false, message: `sort: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length > 1) return { ok: false, json: false, message: "sort: expected at most one file" };
+  const file = positionals[0];
+  return { ok: true, reverse, unique, file: file === undefined || file === "-" ? undefined : file };
+}
+
+interface ParsedSort {
+  ok: true;
+  reverse: boolean;
+  unique: boolean;
+  file?: string;
 }
 
 function parseCheckArgs(args: string[]): ParsedCheck | RejectedCheck {
