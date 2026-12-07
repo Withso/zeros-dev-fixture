@@ -2,3 +2,5 @@
 Small synthetic fixture for zeros-dev Alpha qualification
 
 `tools/wordfreq` counts words in text files. See [tools/wordfreq/README.md](tools/wordfreq/README.md).
+
+`tools/r8-markdown-toc` inserts and checks Markdown tables of contents. See [tools/r8-markdown-toc/README.md](tools/r8-markdown-toc/README.md).
