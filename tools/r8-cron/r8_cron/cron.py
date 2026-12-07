@@ -6,13 +6,19 @@ Five-field expressions are evaluated as wall-clock times in an IANA timezone:
 
 Day-of-month and day-of-week follow the usual cron rule. When both fields are
 restricted (anything other than ``*`` or ``?``), a day matches if either field
-matches. A daylight-saving gap is skipped. A repeated hour produces one run
+matches. Day-of-month also accepts ``L`` (last day), ``L-n`` (n days before
+the last day), ``LW`` (last Monday-Friday), and ``nW`` (Monday-Friday nearest
+day n, without leaving the month). Day-of-week also accepts ``dL`` (the last
+``d`` of the month), ``d#n`` (the nth ``d`` of the month, n from 1 to 5), and
+``L`` (Saturday). Weekday numbers stay 0 or 7 for Sunday through 6 for
+Saturday. A daylight-saving gap is skipped. A repeated hour produces one run
 for each real instant.
 """
 
 from __future__ import annotations
 
 import argparse
+import calendar
 import heapq
 import sys
 from dataclasses import dataclass
@@ -106,11 +112,17 @@ class CronSchedule:
     days_of_week: frozenset[int]
     dom_unrestricted: bool
     dow_unrestricted: bool
+    dom_last: bool = False
+    dom_last_offsets: frozenset[int] = frozenset()
+    dom_nearest_weekdays: frozenset[int] = frozenset()
+    dom_last_weekday: bool = False
+    dow_last: frozenset[int] = frozenset()
+    dow_nth: frozenset[tuple[int, int]] = frozenset()
 
     def matches_day(self, day: date) -> bool:
         """Return whether ``day`` satisfies the day-of-month and weekday fields."""
-        dom_ok = day.day in self.days_of_month
-        dow_ok = (day.isoweekday() % 7) in self.days_of_week
+        dom_ok = self._dom_matches(day)
+        dow_ok = self._dow_matches(day)
         if self.dom_unrestricted and self.dow_unrestricted:
             return True
         if self.dom_unrestricted:
@@ -119,6 +131,32 @@ class CronSchedule:
             return dom_ok
         # Both fields restricted: cron fires when either one matches.
         return dom_ok or dow_ok
+
+    def _dom_matches(self, current: date) -> bool:
+        if current.day in self.days_of_month:
+            return True
+        last = _days_in_month(current.year, current.month)
+        if self.dom_last and current.day == last:
+            return True
+        if any(current.day == last - offset for offset in self.dom_last_offsets):
+            return True
+        if self.dom_last_weekday and current == _last_mon_fri(current.year, current.month):
+            return True
+        return any(
+            current == _nearest_weekday(current.year, current.month, day_number)
+            for day_number in self.dom_nearest_weekdays
+        )
+
+    def _dow_matches(self, current: date) -> bool:
+        cron_dow = current.isoweekday() % 7
+        if cron_dow in self.days_of_week:
+            return True
+        if cron_dow in self.dow_last and current == _last_weekday_of_month(current.year, current.month, cron_dow):
+            return True
+        for weekday, index in self.dow_nth:
+            if weekday == cron_dow and current == _nth_weekday(current.year, current.month, weekday, index):
+                return True
+        return False
 
 
 def parse(expression: str) -> CronSchedule:
@@ -137,16 +175,24 @@ def parse(expression: str) -> CronSchedule:
             f"got {len(fields)}: {expression!r}"
         )
     minute_f, hour_f, dom_f, month_f, dow_f = fields
+    dom_days, dom_last, dom_offsets, dom_nearest, dom_last_weekday = _parse_dom_field(dom_f)
+    dow_days, dow_last, dow_nth = _parse_dow_field(dow_f)
     return CronSchedule(
         expression=raw,
         normalized=" ".join(fields),
         minutes=_parse_field(minute_f, kind="minute", low=0, high=59),
         hours=_parse_field(hour_f, kind="hour", low=0, high=23),
-        days_of_month=_parse_field(dom_f, kind="day-of-month", low=1, high=31),
+        days_of_month=dom_days,
         months=_parse_field(month_f, kind="month", low=1, high=12, names=MONTHS),
-        days_of_week=_parse_field(dow_f, kind="day-of-week", low=0, high=7, names=DOWS, dow=True),
+        days_of_week=dow_days,
         dom_unrestricted=_is_unrestricted(dom_f),
         dow_unrestricted=_is_unrestricted(dow_f),
+        dom_last=dom_last,
+        dom_last_offsets=dom_offsets,
+        dom_nearest_weekdays=dom_nearest,
+        dom_last_weekday=dom_last_weekday,
+        dow_last=dow_last,
+        dow_nth=dow_nth,
     )
 
 
@@ -305,6 +351,144 @@ def _next_command(argv: list[str] | None) -> int:
 
 def _is_unrestricted(field: str) -> bool:
     return field == "*" or field == "?"
+
+
+def _parse_dom_field(field: str) -> tuple[frozenset[int], bool, frozenset[int], frozenset[int], bool]:
+    """Return explicit days, ``L``, ``L-n`` offsets, ``nW`` days, and ``LW``."""
+    if _is_unrestricted(field):
+        return frozenset(range(1, 32)), False, frozenset(), frozenset(), False
+    try:
+        days: set[int] = set()
+        last = False
+        offsets: set[int] = set()
+        nearest: set[int] = set()
+        last_weekday = False
+        for part in field.split(","):
+            if part == "":
+                raise CronError("empty list entry")
+            token = part.lower()
+            if token == "l":
+                last = True
+            elif token == "lw":
+                last_weekday = True
+            elif token.startswith("l-"):
+                offset_text = token[2:]
+                if not offset_text.isdigit():
+                    raise CronError(f"invalid last-day offset {part!r}")
+                offset = int(offset_text)
+                if not 1 <= offset <= 30:
+                    raise CronError(f"last-day offset {offset} is outside 1-30")
+                offsets.add(offset)
+            elif token.endswith("w") and token[:-1].isdigit():
+                day_number = int(token[:-1])
+                if not 1 <= day_number <= 31:
+                    raise CronError(f"weekday target {day_number} is outside 1-31")
+                nearest.add(day_number)
+            else:
+                days.update(_parse_part(part, 1, 31, None, dow=False))
+        if not days and not last and not offsets and not nearest and not last_weekday:
+            raise CronError("empty field")
+    except CronError as exc:
+        raise CronError(f"invalid day-of-month field {field!r}: {exc}") from exc
+    return frozenset(days), last, frozenset(offsets), frozenset(nearest), last_weekday
+
+
+def _parse_dow_field(field: str) -> tuple[frozenset[int], frozenset[int], frozenset[tuple[int, int]]]:
+    """Return weekdays, last-of-month weekdays (``dL``), and nth weekdays (``d#n``).
+
+    A bare ``L`` means Saturday, matching the usual cron reading of ``L`` alone.
+    """
+    if _is_unrestricted(field):
+        return frozenset(range(7)), frozenset(), frozenset()
+    try:
+        days: set[int] = set()
+        last: set[int] = set()
+        nth: set[tuple[int, int]] = set()
+        for part in field.split(","):
+            if part == "":
+                raise CronError("empty list entry")
+            token = part.lower()
+            if token == "l":
+                days.add(6)
+            elif "#" in part:
+                left, right = part.split("#", 1)
+                if right == "" or not right.isdigit() or "#" in right:
+                    raise CronError(f"invalid nth weekday {part!r}")
+                index = int(right)
+                if not 1 <= index <= 5:
+                    raise CronError(f"weekday occurrence {index} is outside 1-5")
+                nth.add((_parse_dow_value(left), index))
+            elif len(part) > 1 and token.endswith("l") and _is_plain_dow_token(part[:-1]):
+                last.add(_parse_dow_value(part[:-1]))
+            else:
+                days.update(_parse_part(part, 0, 7, DOWS, dow=True))
+        if not days and not last and not nth:
+            raise CronError("empty field")
+    except CronError as exc:
+        raise CronError(f"invalid day-of-week field {field!r}: {exc}") from exc
+    return frozenset(days), frozenset(last), frozenset(nth)
+
+
+def _parse_dow_value(token: str) -> int:
+    if token == "":
+        raise CronError("missing weekday")
+    value = _parse_token(token, 0, 7, DOWS)
+    return 0 if value == 7 else value
+
+
+def _is_plain_dow_token(token: str) -> bool:
+    key = token.lower()
+    if key in DOWS:
+        return True
+    return key.isdigit() and 0 <= int(key) <= 7
+
+
+def _days_in_month(year: int, month: int) -> int:
+    return calendar.monthrange(year, month)[1]
+
+
+def _nearest_weekday(year: int, month: int, day_number: int) -> date | None:
+    """Monday-Friday nearest ``day_number``, staying inside the month.
+
+    Saturday moves to Friday, or to Monday the 3rd when the day is the 1st.
+    Sunday moves to Monday, or to Friday when the day is the last of the month.
+    """
+    last = _days_in_month(year, month)
+    if day_number > last:
+        return None
+    target = date(year, month, day_number)
+    weekday = target.weekday()
+    if weekday <= 4:
+        return target
+    if weekday == 5:
+        return date(year, month, 3 if day_number == 1 else day_number - 1)
+    if day_number == last:
+        return date(year, month, day_number - 2)
+    return date(year, month, day_number + 1)
+
+
+def _last_mon_fri(year: int, month: int) -> date:
+    last = _days_in_month(year, month)
+    weekday = date(year, month, last).weekday()
+    if weekday == 5:
+        last -= 1
+    elif weekday == 6:
+        last -= 2
+    return date(year, month, last)
+
+
+def _nth_weekday(year: int, month: int, cron_dow: int, index: int) -> date | None:
+    first_dow = date(year, month, 1).isoweekday() % 7
+    day_number = 1 + (cron_dow - first_dow) % 7 + (index - 1) * 7
+    if day_number > _days_in_month(year, month):
+        return None
+    return date(year, month, day_number)
+
+
+def _last_weekday_of_month(year: int, month: int, cron_dow: int) -> date:
+    last = _days_in_month(year, month)
+    last_dow = date(year, month, last).isoweekday() % 7
+    return date(year, month, last - (last_dow - cron_dow) % 7)
 
 
 def _load_zone(tz: str | ZoneInfo) -> ZoneInfo:

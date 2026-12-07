@@ -43,10 +43,13 @@ def _describe(schedule: CronSchedule) -> str:
     return _time_phrase(sorted(schedule.minutes), sorted(schedule.hours)) + _calendar_suffix(schedule) + "."
 
 
+_NTH = ("", "first", "second", "third", "fourth", "fifth")
+
+
 def _calendar_suffix(schedule: CronSchedule) -> str:
     all_months = schedule.months == frozenset(range(1, 13))
-    dom = None if schedule.dom_unrestricted else _dom_phrase(sorted(schedule.days_of_month), schedule.months)
-    dow = None if schedule.dow_unrestricted else _dow_phrase(sorted(schedule.days_of_week), schedule.months)
+    dom = None if schedule.dom_unrestricted else _dom_clauses(schedule)
+    dow = None if schedule.dow_unrestricted else _dow_clauses(schedule)
     if dom and dow:
         return f" on {dom}, or on {dow}"
     if dom:
@@ -56,6 +59,65 @@ def _calendar_suffix(schedule: CronSchedule) -> str:
     if not all_months:
         return f" in {_name_span(sorted(schedule.months), _MONTH, 1, 12, 'every month')}"
     return ""
+
+
+def _dom_clauses(schedule: CronSchedule) -> str:
+    parts: list[str] = []
+    if schedule.days_of_month:
+        parts.append(_dom_phrase(sorted(schedule.days_of_month), schedule.months))
+    if schedule.dom_last:
+        parts.append(_of_month("the last day", schedule.months))
+    for offset in sorted(schedule.dom_last_offsets):
+        if offset == 1:
+            core = "the day before the last day"
+        else:
+            core = f"the {_ordinal(offset)} day before the last day"
+        parts.append(_of_month(core, schedule.months))
+    if schedule.dom_last_weekday:
+        parts.append(_of_month("the last weekday", schedule.months))
+    for day_number in sorted(schedule.dom_nearest_weekdays):
+        parts.append(_nearest_weekday_phrase(day_number, schedule.months))
+    return _join(parts)
+
+
+def _dow_clauses(schedule: CronSchedule) -> str:
+    parts: list[str] = []
+    if schedule.days_of_week:
+        parts.append(_dow_phrase(sorted(schedule.days_of_week), schedule.months))
+    for weekday in sorted(schedule.dow_last):
+        parts.append(_of_month(f"the last {_DOW[weekday]}", schedule.months))
+    nth = sorted((index, weekday) for weekday, index in schedule.dow_nth)
+    for index, weekday in nth:
+        parts.append(_of_month(f"the {_NTH[index]} {_DOW[weekday]}", schedule.months))
+    return _join(parts)
+
+
+def _of_month(core: str, months: frozenset[int]) -> str:
+    kind, label = _month_scope(months)
+    if kind == "one":
+        return f"{core} of {label}"
+    if kind == "all":
+        return f"{core} of the month"
+    return f"{core} of the month in {label}"
+
+
+def _nearest_weekday_phrase(day_number: int, months: frozenset[int]) -> str:
+    kind, label = _month_scope(months)
+    ordinal = _ordinal(day_number)
+    if kind == "one":
+        return f"the nearest weekday to the {ordinal} of {label}"
+    if kind == "all":
+        return f"the nearest weekday to the {ordinal} of the month"
+    return f"the nearest weekday to the {ordinal} of the month in {label}"
+
+
+def _month_scope(months: frozenset[int]) -> tuple[str, str]:
+    if months == frozenset(range(1, 13)):
+        return "all", "the month"
+    names = _name_span(sorted(months), _MONTH, 1, 12, "every month")
+    if len(months) == 1:
+        return "one", names
+    return "many", names
 
 
 def _dom_phrase(days: list[int], months: frozenset[int]) -> str:
