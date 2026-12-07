@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Query CSV files with a small SQL-like dialect (SELECT, WHERE, GROUP BY, ORDER BY, LIMIT)."""
+"""Query CSV files with a small SQL-like dialect.
+
+SELECT, WHERE, JOIN, GROUP BY, HAVING, DISTINCT, ORDER BY, and LIMIT.
+"""
 
 import argparse
 import csv
@@ -26,7 +29,8 @@ _NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?\Z")
 _EPILOG = """
 examples:
   csvq.py "SELECT name, age FROM people.csv WHERE age >= 40 ORDER BY age DESC LIMIT 10"
-  csvq.py --json "SELECT city, count(*) AS n FROM people.csv GROUP BY city ORDER BY n DESC"
+  csvq.py --json "SELECT city, count(*) AS n FROM people.csv GROUP BY city HAVING n > 1"
+  csvq.py "SELECT name, role FROM people.csv INNER JOIN roles.csv ON city"
 
 Blank fields are NULL. Comparisons with NULL are unknown and do not match.
 ORDER BY is numeric when every non-blank sorted value is a plain number.
@@ -65,6 +69,8 @@ class Token:
 class ColumnRef:
     name: str
     quoted: bool
+    qualifier: str | None = None
+    qualifier_quoted: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,31 @@ class Literal:
 @dataclass(frozen=True)
 class Field:
     name: str
+
+
+@dataclass(frozen=True)
+class AggRef:
+    """A grouped aggregate value stored on the finished group record."""
+
+    key: str
+
+
+@dataclass(frozen=True)
+class Bound:
+    """One input column. ``key`` is the field name used inside row dicts."""
+
+    table: str
+    header: str
+    key: str
+
+
+@dataclass(frozen=True)
+class Join:
+    source: str
+    alias: str | None
+    left: ColumnRef
+    right: ColumnRef
+    same_name: bool
 
 
 @dataclass(frozen=True)
@@ -122,6 +153,7 @@ class Aggregate:
     function: str
     star: bool
     argument: ColumnRef | None
+    distinct: bool = False
 
 
 @dataclass(frozen=True)
@@ -141,10 +173,14 @@ class OrderItem:
 @dataclass(frozen=True)
 class Query:
     star: bool
+    distinct: bool
     columns: tuple
     source: str | None
+    source_alias: str | None
+    join: Join | None
     where: object
     group: tuple
+    having: object
     order: tuple
     limit: int | None
     offset: int
@@ -260,20 +296,37 @@ class Parser:
     def __init__(self, tokens):
         self.tokens = tokens
         self.i = 0
+        self.allow_aggregates = False
 
     def parse_query(self):
         self.expect_keyword("SELECT")
+        distinct = self._take_select_distinct()
         star, columns = self.parse_select_list()
-        source = self.parse_source() if self.accept_keyword("FROM") else None
+        source = None
+        source_alias = None
+        join = None
+        if self.accept_keyword("FROM"):
+            source, source_alias = self.parse_table()
+            if self.accept_keyword("LEFT", "RIGHT", "FULL", "CROSS"):
+                raise QueryError("only INNER JOIN is supported")
+            if self.accept_keyword("INNER"):
+                self.expect_keyword("JOIN")
+                join = self.parse_join()
+            elif self.accept_keyword("JOIN"):
+                join = self.parse_join()
         where = self.parse_or() if self.accept_keyword("WHERE") else None
         group = self.parse_group() if self.accept_keyword("GROUP") else ()
+        having = self.parse_having() if self.accept_keyword("HAVING") else None
         order = self.parse_order() if self.accept_keyword("ORDER") else ()
         limit, offset = self.parse_limit()
         if self.accept_punct(";"):
             pass
         if self.peek() is not None:
             raise self.fail("end of query")
-        return Query(star, columns, source, where, group, order, limit, offset)
+        return Query(
+            star, distinct, columns, source, source_alias, join, where, group, having,
+            order, limit, offset,
+        )
 
     def parse_select_list(self):
         if self.accept_punct("*"):
@@ -290,19 +343,26 @@ class Parser:
     def parse_select_item(self):
         if self._starts_aggregate():
             aggregate = self.parse_aggregate()
-            alias = self.parse_name() if self.accept_keyword("AS") else None
+            alias = self.parse_alias() if self.accept_keyword("AS") else None
             return SelectItem(None, alias, aggregate)
         column = self.parse_name()
-        alias = self.parse_name() if self.accept_keyword("AS") else None
+        alias = self.parse_alias() if self.accept_keyword("AS") else None
         return SelectItem(column, alias)
+
+    def parse_alias(self):
+        ref = self.parse_name()
+        if ref.qualifier is not None:
+            raise QueryError("alias must be a single name")
+        return ref
 
     def parse_aggregate(self):
         name = self.accept_kind("ident")
         function = name.casefold()
         self.expect_punct("(")
-        if self.accept_keyword("DISTINCT"):
-            raise QueryError("DISTINCT is not supported")
+        distinct = self.accept_keyword("DISTINCT") is not None
         if function == "count" and self.accept_punct("*"):
+            if distinct:
+                raise QueryError("COUNT(DISTINCT *) is not supported")
             argument = None
             star = True
         elif self._at_punct("*"):
@@ -311,7 +371,34 @@ class Parser:
             argument = self.parse_name()
             star = False
         self.expect_punct(")")
-        return Aggregate(function.upper(), star, argument)
+        return Aggregate(function.upper(), star, argument, distinct)
+
+    def parse_table(self):
+        source = self.parse_source()
+        alias = self.parse_alias().name if self.accept_keyword("AS") else None
+        return source, alias
+
+    def parse_join(self):
+        source, alias = self.parse_table()
+        self.expect_keyword("ON")
+        left = self.parse_name()
+        token = self.peek()
+        if token is not None and token.kind == "op":
+            if token.value != "=":
+                raise QueryError("JOIN only supports equality")
+            self.i += 1
+            right = self.parse_name()
+            return Join(source, alias, left, right, False)
+        if left.qualifier is not None:
+            raise QueryError("qualify both JOIN columns with ON left.col = right.col")
+        return Join(source, alias, left, left, True)
+
+    def parse_having(self):
+        self.allow_aggregates = True
+        try:
+            return self.parse_or()
+        finally:
+            self.allow_aggregates = False
 
     def parse_group(self):
         self.expect_keyword("BY")
@@ -418,7 +505,9 @@ class Parser:
 
     def parse_value(self):
         if self._starts_aggregate():
-            raise QueryError("aggregates are not allowed in WHERE")
+            if not self.allow_aggregates:
+                raise QueryError("aggregates are not allowed in WHERE")
+            return self.parse_aggregate()
         if self.accept_punct("("):
             value = self.parse_value()
             self.expect_punct(")")
@@ -434,10 +523,9 @@ class Parser:
             if number is None:
                 raise QueryError(f"invalid number: {token.value}")
             return Literal(number, "number")
-        if (text := self.accept_kind("quoted")) is not None:
-            return ColumnRef(text, True)
-        if (text := self.accept_kind("ident")) is not None:
-            return ColumnRef(text, False)
+        token = self.peek()
+        if token is not None and token.kind in {"quoted", "ident"}:
+            return self.parse_name()
         raise self.fail("a value")
 
     def parse_literals(self):
@@ -463,16 +551,39 @@ class Parser:
         raise self.fail("a literal")
 
     def parse_name(self):
+        name, quoted = self._parse_ident()
+        if self.accept_punct("."):
+            rest, rest_quoted = self._parse_ident()
+            return ColumnRef(rest, rest_quoted, name, quoted)
+        if not quoted and name.casefold() == "null":
+            raise QueryError("NULL is reserved; quote a column named null")
+        return ColumnRef(name, quoted)
+
+    def _parse_ident(self):
         if (text := self.accept_kind("quoted")) is not None:
             if text == "":
                 raise QueryError("quoted identifier is empty")
-            return ColumnRef(text, True)
+            return text, True
         text = self.accept_kind("ident")
         if text is None:
             raise self.fail("a column name")
-        if text.casefold() == "null":
-            raise QueryError("NULL is reserved; quote a column named null")
-        return ColumnRef(text, False)
+        return text, False
+
+    def _take_select_distinct(self):
+        token = self.peek()
+        if token is None or token.kind != "ident" or token.value.casefold() != "distinct":
+            return False
+        if self.i + 1 >= len(self.tokens):
+            return False
+        nxt = self.tokens[self.i + 1]
+        if nxt.kind == "punct" and nxt.value == ";":
+            return False
+        if nxt.kind == "ident" and nxt.value.casefold() in {
+            "from", "where", "group", "having", "order", "limit",
+        }:
+            return False
+        self.i += 1
+        return True
 
     def accept_source_part(self):
         if (text := self.accept_kind("ident")) is not None:
@@ -589,9 +700,19 @@ def execute(query, files=(), delimiter=",", cwd=None):
     delimiter = normalize_delimiter(delimiter)
     parsed = parse_query(query)
     base = Path.cwd() if cwd is None else Path(cwd)
+    if parsed.join is not None and parsed.source is None:
+        raise QueryError("JOIN requires a FROM clause")
     path = resolve_source(parsed.source, files, base)
     headers, rows = load_csv(path, delimiter)
-    return evaluate(parsed, headers, rows)
+    columns = [Bound(_table_name(parsed.source_alias, path), header, header) for header in headers]
+    if parsed.join is not None:
+        right_path = resolve_source(parsed.join.source, files, base)
+        right_headers, right_rows = load_csv(right_path, delimiter)
+        columns, rows = _inner_join(
+            parsed.join, columns, rows, right_headers, right_rows,
+            _table_name(parsed.join.alias, right_path),
+        )
+    return evaluate(parsed, columns, rows)
 
 
 def resolve_source(source, files, cwd):
@@ -641,6 +762,88 @@ def _locate(source, cwd):
         if with_csv.is_file() or not candidate.exists():
             return with_csv
     return candidate
+
+
+def _table_name(alias, path):
+    if alias:
+        return alias
+    return path.stem or path.name
+
+
+def _join_identity(raw):
+    """Identity used by equijoins. Numeric text matches the way ``=`` does."""
+    if parse_number(raw) is None:
+        return ("text", raw)
+    return ("num", Decimal(raw))
+
+
+def _inner_join(join, left_columns, left_rows, right_headers, right_rows, right_table):
+    left_table = left_columns[0].table if left_columns else ""
+    if left_table.casefold() == right_table.casefold():
+        raise QueryError(f"joined tables have the same name: {left_table}")
+    right_columns = [Bound(right_table, header, header) for header in right_headers]
+    overlap = {column.header.casefold() for column in left_columns} & {
+        header.casefold() for header in right_headers
+    }
+
+    def keyed(column):
+        if column.header.casefold() in overlap:
+            return Bound(column.table, column.header, f"{column.table}\0{column.header}")
+        return column
+
+    left_columns = [keyed(column) for column in left_columns]
+    right_columns = [keyed(column) for column in right_columns]
+    columns = left_columns + right_columns
+    if join.same_name:
+        left_key = _column_in_table(join.left, left_columns, left_table).key
+        right_key = _column_in_table(join.right, right_columns, right_table).key
+    else:
+        left_key = resolve_source_column(join.left, columns)
+        right_key = resolve_source_column(join.right, columns)
+        left_bound = next(column for column in columns if column.key == left_key)
+        right_bound = next(column for column in columns if column.key == right_key)
+        if left_bound.table.casefold() == right_bound.table.casefold():
+            raise QueryError("JOIN equality must use one column from each table")
+    index = {}
+    for row in right_rows:
+        raw = row[_source_header(right_key, right_columns)]
+        if raw == "":
+            continue
+        index.setdefault(_join_identity(raw), []).append(row)
+    left_header = _source_header(left_key, left_columns)
+    right_header = _source_header(right_key, right_columns)
+    joined = []
+    for left in left_rows:
+        raw = left[left_header]
+        if raw == "":
+            continue
+        for right in index.get(_join_identity(raw), ()):
+            merged = {}
+            for column in left_columns:
+                merged[column.key] = left[column.header]
+            for column in right_columns:
+                merged[column.key] = right[column.header]
+            joined.append(merged)
+    return columns, joined
+
+
+def _source_header(key, columns):
+    for column in columns:
+        if column.key == key:
+            return column.header
+    return key
+
+
+def _column_in_table(ref, columns, table):
+    scoped = [column for column in columns if column.table.casefold() == table.casefold()]
+    matches = [
+        column for column in scoped if _name_match(ref.name, ref.quoted, column.header)
+    ]
+    if not matches:
+        raise QueryError(f"column {ref.name} is not in {table}")
+    if len(matches) > 1:
+        raise QueryError(f"ambiguous column: {ref.name}")
+    return matches[0]
 
 
 def _ensure_file(path):
@@ -699,122 +902,198 @@ def _headers(row, path, line):
     return headers
 
 
-def evaluate(query, headers, rows):
-    where = bind(query.where, headers)
+def evaluate(query, columns, rows):
+    columns = tuple(columns)
+    where = bind(query.where, columns)
     if query.star and _is_grouped(query):
         raise QueryError("SELECT * cannot be combined with GROUP BY")
     filtered = [row for row in rows if where is None or eval_expr(where, row) is True]
     if _is_grouped(query):
-        return _evaluate_grouped(query, headers, filtered)
-    outputs = _outputs(query, headers)
+        return _evaluate_grouped(query, columns, filtered)
+    outputs = _outputs(query, columns)
     _unique_outputs(outputs)
+    if query.distinct:
+        _require_distinct_order(query, columns, outputs)
     specs = [
-        (resolve_order_column(item.column, headers, outputs), item.descending)
+        (resolve_order_column(item.column, columns, outputs), item.descending)
         for item in query.order
     ]
     filtered = sort_rows(filtered, specs)
-    start = query.offset
-    stop = None if query.limit is None else start + query.limit
-    limited = filtered[start:stop]
-    columns = tuple(name for name, _source in outputs)
-    table = tuple(tuple(row[source] for _name, source in outputs) for row in limited)
-    return QueryResult(columns, table)
+    names = tuple(name for name, _source in outputs)
+    table = [tuple(row[source] for _name, source in outputs) for row in filtered]
+    if query.distinct:
+        table = _dedupe(table)
+    return QueryResult(names, tuple(_slice(table, query)))
 
 
 def _is_grouped(query):
-    if query.group or any(item.aggregate is not None for item in query.columns):
+    if query.group or query.having is not None:
+        return True
+    if any(item.aggregate is not None for item in query.columns):
         return True
     return any(item.aggregate is not None for item in query.order)
 
 
-def _evaluate_grouped(query, headers, rows):
+def _slice(rows, query):
+    start = query.offset
+    stop = None if query.limit is None else start + query.limit
+    return rows[start:stop]
+
+
+def _dedupe(rows):
+    seen = set()
+    kept = []
+    for row in rows:
+        if row in seen:
+            continue
+        seen.add(row)
+        kept.append(row)
+    return kept
+
+
+def _require_distinct_order(query, columns, outputs):
+    selected = {source for _name, source in outputs}
+    for item in query.order:
+        if item.aggregate is not None:
+            raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
+        source = resolve_order_column(item.column, columns, outputs)
+        if source not in selected:
+            raise QueryError(
+                f"column {_display_key(source, columns)} must appear in the SELECT DISTINCT list"
+            )
+
+
+def _evaluate_grouped(query, columns, rows):
     group_headers = []
     seen = set()
     for ref in query.group:
-        header = resolve_source_column(ref, headers)
-        if header in seen:
-            raise QueryError(f"duplicate GROUP BY column: {header}")
-        seen.add(header)
-        group_headers.append(header)
+        bound = resolve_bound(ref, columns)
+        if bound.key in seen:
+            raise QueryError(f"duplicate GROUP BY column: {bound.header}")
+        seen.add(bound.key)
+        group_headers.append(bound.key)
 
     outputs = []
     for item in query.columns:
         if item.aggregate is not None:
-            spec = _aggregate_spec(item.aggregate, headers)
+            spec = _aggregate_spec(item.aggregate, columns)
             name = item.alias.name if item.alias is not None else _aggregate_label(spec)
             outputs.append((name, spec))
             continue
-        header = resolve_source_column(item.column, headers)
-        if header not in seen:
-            raise QueryError(f"column {header} must appear in GROUP BY or an aggregate")
-        name = item.alias.name if item.alias is not None else header
-        outputs.append((name, ("column", header)))
+        bound = resolve_bound(item.column, columns)
+        if bound.key not in seen:
+            raise QueryError(f"column {bound.header} must appear in GROUP BY or an aggregate")
+        name = item.alias.name if item.alias is not None else bound.header
+        outputs.append((name, ("column", bound.key)))
     _unique_outputs(outputs)
 
-    order_fields = []
     hidden = []
+    if query.having is not None:
+        for aggregate in _iter_aggregates(query.having):
+            spec = _aggregate_spec(aggregate, columns)
+            if not any(spec == out_spec for _name, out_spec in outputs):
+                hidden.append((_hidden_aggregate_key(spec), spec))
+    having = None
+    if query.having is not None:
+        having = bind(query.having, columns, (outputs, group_headers, hidden))
+
+    order_fields = []
     for item in query.order:
-        field, extra = _resolve_grouped_order(item, outputs, group_headers, headers)
+        if query.distinct and item.aggregate is not None:
+            spec = _aggregate_spec(item.aggregate, columns)
+            if not any(spec == out_spec for _name, out_spec in outputs):
+                raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
+        field, extra = _resolve_grouped_order(item, outputs, group_headers, columns)
+        if query.distinct and not _selected_group_field(field, outputs):
+            raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
         order_fields.append((field, item.descending))
         if extra is not None:
             hidden.append(extra)
 
     grouped = _group_rows(rows, group_headers, outputs, hidden)
+    if having is not None:
+        grouped = [row for row in grouped if eval_expr(having, row) is True]
     grouped = sort_rows(grouped, order_fields)
-    start = query.offset
-    stop = None if query.limit is None else start + query.limit
-    limited = grouped[start:stop]
-    columns = tuple(name for name, _spec in outputs)
-    table = tuple(tuple(row[name] for name, _spec in outputs) for row in limited)
+    names = tuple(name for name, _spec in outputs)
+    table = [tuple(row[name] for name, _spec in outputs) for row in grouped]
+    if query.distinct:
+        table = _dedupe(table)
     numeric = tuple(spec[0] == "agg" for _name, spec in outputs)
-    return QueryResult(columns, table, numeric)
+    return QueryResult(names, tuple(_slice(table, query)), numeric)
 
 
-def _aggregate_spec(aggregate, headers):
+def _aggregate_spec(aggregate, columns):
     if aggregate.star:
-        return ("agg", aggregate.function, None)
-    return ("agg", aggregate.function, resolve_source_column(aggregate.argument, headers))
+        return ("agg", aggregate.function, None, "*", False)
+    bound = resolve_bound(aggregate.argument, columns)
+    return ("agg", aggregate.function, bound.key, bound.header, aggregate.distinct)
 
 
 def _aggregate_label(spec):
     function = spec[1].lower()
     if spec[2] is None:
         return f"{function}(*)"
-    return f"{function}({spec[2]})"
+    prefix = "distinct " if spec[4] else ""
+    return f"{function}({prefix}{spec[3]})"
 
 
 def _hidden_aggregate_key(spec):
     argument = "*" if spec[2] is None else spec[2]
-    return f"\0{spec[1]}:{argument}"
+    flag = "d" if spec[4] else "a"
+    return f"\0{spec[1]}:{flag}:{argument}"
 
 
-def _resolve_grouped_order(item, outputs, group_headers, headers):
+def _selected_group_field(field, outputs):
+    if any(name == field for name, _spec in outputs):
+        return True
+    return any(spec == ("column", field) for _name, spec in outputs)
+
+
+def _display_key(key, columns):
+    for column in columns:
+        if column.key == key:
+            return column.header
+    return key
+
+
+def _iter_aggregates(expr):
+    if isinstance(expr, Aggregate):
+        yield expr
+    elif isinstance(expr, (Compare, Logical)):
+        yield from _iter_aggregates(expr.left)
+        yield from _iter_aggregates(expr.right)
+    elif isinstance(expr, NotExpr):
+        yield from _iter_aggregates(expr.expr)
+    elif isinstance(expr, (IsNull, Like)):
+        yield from _iter_aggregates(expr.value)
+    elif isinstance(expr, InList):
+        yield from _iter_aggregates(expr.value)
+
+
+def _resolve_grouped_order(item, outputs, group_headers, columns):
     if item.aggregate is not None:
-        spec = _aggregate_spec(item.aggregate, headers)
+        spec = _aggregate_spec(item.aggregate, columns)
         for name, out_spec in outputs:
             if out_spec == spec:
                 return name, None
         hidden = _hidden_aggregate_key(spec)
         return hidden, (hidden, spec)
     ref = item.column
-    if ref.quoted:
-        for name, _spec in outputs:
-            if name == ref.name:
-                return name, None
-        for header in group_headers:
-            if header == ref.name:
-                return header, None
-    else:
-        folded = ref.name.casefold()
-        for name, _spec in outputs:
-            if name.casefold() == folded:
-                return name, None
-        for header in group_headers:
-            if header.casefold() == folded:
-                return header, None
-    header = resolve_source_column(ref, headers)
+    if ref.qualifier is None:
+        if ref.quoted:
+            for name, _spec in outputs:
+                if name == ref.name:
+                    return name, None
+        else:
+            folded = ref.name.casefold()
+            for name, _spec in outputs:
+                if name.casefold() == folded:
+                    return name, None
+    bound = resolve_bound(ref, columns)
+    if bound.key in group_headers:
+        return bound.key, None
     raise QueryError(
-        f"column {header} cannot be used in ORDER BY without grouping or aggregating it"
+        f"column {bound.header} cannot be used in ORDER BY without grouping or aggregating it"
     )
 
 
@@ -857,18 +1136,23 @@ def _finish_group(key, members, group_headers, outputs, hidden):
 def _compute_spec(spec, members):
     if spec[0] == "column":
         return members[0][spec[1]] if members else ""
-    function, argument = spec[1], spec[2]
-    if function == "COUNT":
-        if argument is None:
-            return str(len(members))
-        return str(sum(1 for row in members if row[argument] != ""))
-    numbers = []
+    function, key, display, distinct = spec[1], spec[2], spec[3], spec[4]
+    if function == "COUNT" and key is None:
+        return str(len(members))
+    values = []
+    seen = set()
     for row in members:
-        raw = row[argument]
-        if raw == "":
+        raw = row[key]
+        if raw == "" or (distinct and raw in seen):
             continue
+        seen.add(raw)
+        values.append(raw)
+    if function == "COUNT":
+        return str(len(values))
+    numbers = []
+    for raw in values:
         if parse_number(raw) is None:
-            raise QueryError(f"{function.lower()}({argument}): {raw!r} is not a number")
+            raise QueryError(f"{function.lower()}({display}): {raw!r} is not a number")
         numbers.append(Decimal(raw))
     if not numbers:
         return ""
@@ -890,14 +1174,14 @@ def _format_decimal(value):
     return text or "0"
 
 
-def _outputs(query, headers):
+def _outputs(query, columns):
     if query.star:
-        return [(name, name) for name in headers]
+        return [(column.header, column.key) for column in columns]
     outputs = []
     for item in query.columns:
-        source = resolve_source_column(item.column, headers)
-        output = item.alias.name if item.alias is not None else source
-        outputs.append((output, source))
+        bound = resolve_bound(item.column, columns)
+        output = item.alias.name if item.alias is not None else bound.header
+        outputs.append((output, bound.key))
     return outputs
 
 
@@ -910,52 +1194,96 @@ def _unique_outputs(outputs):
         seen[key] = name
 
 
-def resolve_source_column(ref, headers):
-    if ref.quoted:
-        for header in headers:
-            if header == ref.name:
-                return header
-        raise QueryError(f"unknown column: {ref.name}")
-    matches = [header for header in headers if header.casefold() == ref.name.casefold()]
+def _name_match(wanted, quoted, actual):
+    if quoted:
+        return wanted == actual
+    return wanted.casefold() == actual.casefold()
+
+
+def _column_text(ref):
+    if ref.qualifier:
+        return f"{ref.qualifier}.{ref.name}"
+    return ref.name
+
+
+def resolve_bound(ref, columns):
+    if ref.qualifier is not None:
+        if not any(_name_match(ref.qualifier, ref.qualifier_quoted, column.table) for column in columns):
+            raise QueryError(f"unknown table: {ref.qualifier}")
+        pool = [
+            column for column in columns
+            if _name_match(ref.qualifier, ref.qualifier_quoted, column.table)
+        ]
+    else:
+        pool = list(columns)
+    matches = [column for column in pool if _name_match(ref.name, ref.quoted, column.header)]
     if not matches:
-        raise QueryError(f"unknown column: {ref.name}")
+        raise QueryError(f"unknown column: {_column_text(ref)}")
     if len(matches) > 1:
-        raise QueryError(f"ambiguous column: {ref.name}")
+        raise QueryError(f"ambiguous column: {_column_text(ref)}")
     return matches[0]
 
 
-def resolve_order_column(ref, headers, outputs):
+def resolve_source_column(ref, columns):
+    return resolve_bound(ref, columns).key
+
+
+def resolve_order_column(ref, columns, outputs):
     """Prefer a SELECT alias, then a source column. WHERE cannot see aliases."""
-    if ref.quoted:
-        for output_name, source in outputs:
-            if output_name == ref.name:
-                return source
-        return resolve_source_column(ref, headers)
-    folded = ref.name.casefold()
-    for output_name, source in outputs:
-        if output_name.casefold() == folded:
-            return source
-    return resolve_source_column(ref, headers)
+    if ref.qualifier is None:
+        if ref.quoted:
+            for output_name, source in outputs:
+                if output_name == ref.name:
+                    return source
+        else:
+            folded = ref.name.casefold()
+            for output_name, source in outputs:
+                if output_name.casefold() == folded:
+                    return source
+    return resolve_source_column(ref, columns)
 
 
-def bind(expr, headers):
-    if expr is None or isinstance(expr, (Literal, Field)):
+def bind(expr, columns, having=None):
+    if expr is None or isinstance(expr, (Literal, Field, AggRef)):
         return expr
+    if isinstance(expr, Aggregate):
+        if having is None:
+            raise QueryError("aggregates are not allowed in WHERE")
+        outputs, _group_headers, hidden = having
+        spec = _aggregate_spec(expr, columns)
+        for name, out_spec in outputs:
+            if out_spec == spec:
+                return AggRef(name)
+        hidden_key = _hidden_aggregate_key(spec)
+        if not any(hidden_key == name for name, _spec in hidden):
+            hidden.append((hidden_key, spec))
+        return AggRef(hidden_key)
     if isinstance(expr, ColumnRef):
-        return Field(resolve_source_column(expr, headers))
+        if having is None:
+            return Field(resolve_source_column(expr, columns))
+        outputs, group_headers, _hidden = having
+        if expr.qualifier is None:
+            folded = None if expr.quoted else expr.name.casefold()
+            for name, _spec in outputs:
+                if expr.quoted and name == expr.name or folded is not None and name.casefold() == folded:
+                    return Field(name)
+        bound = resolve_bound(expr, columns)
+        if bound.key in group_headers:
+            return Field(bound.key)
+        raise QueryError(f"column {bound.header} must appear in GROUP BY or an aggregate")
     if isinstance(expr, Compare):
-        return Compare(expr.op, bind(expr.left, headers), bind(expr.right, headers))
+        return Compare(expr.op, bind(expr.left, columns, having), bind(expr.right, columns, having))
     if isinstance(expr, IsNull):
-        return IsNull(bind(expr.value, headers), expr.negated)
+        return IsNull(bind(expr.value, columns, having), expr.negated)
     if isinstance(expr, Like):
-        return Like(bind(expr.value, headers), expr.pattern, expr.negated)
+        return Like(bind(expr.value, columns, having), expr.pattern, expr.negated)
     if isinstance(expr, InList):
-        options = tuple(bind(option, headers) for option in expr.options)
-        return InList(bind(expr.value, headers), options, expr.negated)
+        options = tuple(bind(option, columns, having) for option in expr.options)
+        return InList(bind(expr.value, columns, having), options, expr.negated)
     if isinstance(expr, NotExpr):
-        return NotExpr(bind(expr.expr, headers))
+        return NotExpr(bind(expr.expr, columns, having))
     if isinstance(expr, Logical):
-        return Logical(expr.op, bind(expr.left, headers), bind(expr.right, headers))
+        return Logical(expr.op, bind(expr.left, columns, having), bind(expr.right, columns, having))
     raise QueryError(f"internal error: unexpected expression {type(expr).__name__}")
 
 
@@ -999,6 +1327,14 @@ def eval_expr(expr, row):
 
 
 def eval_value(expr, row):
+    if isinstance(expr, AggRef):
+        raw = row[expr.key]
+        if raw == "":
+            return None, "number"
+        number = parse_number(raw)
+        if number is None:
+            return None, "number"
+        return number, "number"
     if isinstance(expr, Field):
         raw = row[expr.name]
         if raw == "":
