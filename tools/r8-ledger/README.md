@@ -1,0 +1,223 @@
+# r8-ledger
+
+A dependency-free TypeScript CLI for a double-entry ledger stored in a JSON file. Every journal entry has two or more postings, and its debits equal its credits. Requires Node.js 22.18 or newer. Node runs the TypeScript directly, with no install or build step.
+
+From the repository root:
+
+```sh
+cd tools/r8-ledger
+node src/cli.ts help
+```
+
+The examples below assume you are in `tools/r8-ledger` and `book.json` is a new file, so entry ids start at 1.
+
+```sh
+node src/cli.ts --file ./book.json add 2026-01-15 "January rent" Expenses:Rent Assets:Cash 1200
+# Added #1: January rent (2026-01-15, 1200.00)
+node src/cli.ts --file ./book.json balance
+```
+
+`balance` prints a trial balance. A net debit appears in the Debit column and a net credit appears in the Credit column. The two totals are equal.
+
+```text
+Account          Debit   Credit
+-------------  -------  -------
+Assets:Cash             1200.00
+Expenses:Rent  1200.00
+-------------  -------  -------
+Total          1200.00  1200.00
+```
+
+## Record entries
+
+The positional form records one debit and one credit for the same amount:
+
+```text
+add <date> <description> <debit-account> <credit-account> <amount>
+```
+
+Quote a description that contains spaces. The date is a real calendar date, `YYYY-MM-DD`. The amount is a positive number with at most two decimal places, such as `1200`, `3.75`, or `0.10`.
+
+A split entry uses flags. `--desc` (alias `--description`) collects words until the next flag. `--debit` and `--credit` each take an account and an amount, and the entry needs at least two postings whose debits equal its credits.
+
+```sh
+node src/cli.ts --file ./payroll.json add \
+  --date 2026-03-02 --desc Payroll \
+  --debit Expenses:Wages 3000 \
+  --debit Expenses:Taxes 450.25 \
+  --credit Liabilities:Payable 200 \
+  --credit Assets:Cash 3250.25
+# Added #1: Payroll (2026-03-02, 3450.25)
+```
+
+Postings are stored in the order you give them. `--date=2026-03-02` and `--desc=Payroll` are accepted when the value is a single argument. `--debit` and `--credit` do not take an `=` value.
+
+Account names are case-sensitive. `Assets:Cash` and `assets:cash` are different accounts. Names may contain spaces, colons, and commas. A prefix such as `Assets`, `Liabilities`, `Equity`, `Income`, or `Expenses` is a convention the CLI does not enforce. An account is created by posting to it.
+
+Spending before an opening entry leaves cash with a credit balance. The worked example debits `Assets:Cash` and credits `Equity:Opening` first, so later payments leave cash in the Debit column.
+
+## A worked example
+
+On a new file:
+
+```sh
+node src/cli.ts --file ./year.json add 2026-01-01 "Opening balance" Assets:Cash Equity:Opening 5000
+node src/cli.ts --file ./year.json add 2026-01-15 "January rent" Expenses:Rent Assets:Cash 1200
+node src/cli.ts --file ./year.json add 2026-01-31 "Consulting" Assets:Cash Income:Services 500.50
+node src/cli.ts --file ./year.json add 2026-02-01 "Coffee" Expenses:Meals Assets:Cash 3.75
+node src/cli.ts --file ./year.json balance
+```
+
+```text
+Account            Debit   Credit
+---------------  -------  -------
+Assets:Cash      4296.75
+Equity:Opening            5000.00
+Expenses:Meals      3.75
+Expenses:Rent    1200.00
+Income:Services            500.50
+---------------  -------  -------
+Total            5500.50  5500.50
+```
+
+Cash received 5000.00 and 500.50, and paid 1200.00 and 3.75, so its debit balance is 4296.75. Accounts that net to zero are omitted. Debiting and crediting the same account for the same amount leaves `No open balances.`
+
+`--as-of` includes entries on that date and leaves later entries out:
+
+```sh
+node src/cli.ts --file ./year.json balance --as-of 2026-01-31
+```
+
+```text
+Account            Debit   Credit
+---------------  -------  -------
+Assets:Cash      4300.50
+Equity:Opening            5000.00
+Expenses:Rent    1200.00
+Income:Services            500.50
+---------------  -------  -------
+Total            5500.50  5500.50
+```
+
+An empty ledger prints `No entries.` If nothing falls on or before the date, `--as-of 2026-01-31` prints `No entries on or before 2026-01-31.`
+
+## Report by month
+
+`report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
+
+```sh
+node src/cli.ts --file ./year.json report 2026-01
+```
+
+```text
+Month 2026-01 (3 entries)
+
+ID  Date        Description      Account            Debit   Credit
+--  ----------  ---------------  ---------------  -------  -------
+1   2026-01-01  Opening balance  Assets:Cash      5000.00
+1   2026-01-01  Opening balance  Equity:Opening            5000.00
+2   2026-01-15  January rent     Expenses:Rent    1200.00
+2   2026-01-15  January rent     Assets:Cash               1200.00
+3   2026-01-31  Consulting       Assets:Cash       500.50
+3   2026-01-31  Consulting       Income:Services            500.50
+
+Account activity
+Account            Debit   Credit
+---------------  -------  -------
+Assets:Cash      5500.50  1200.00
+Equity:Opening            5000.00
+Expenses:Rent    1200.00
+Income:Services            500.50
+---------------  -------  -------
+Total            6700.50  6700.50
+```
+
+January 1 and January 31 are included. February is not. A month with no entries prints `No entries in 2026-03.` One entry uses the word `entry`; more than one uses `entries`.
+
+Activity totals count every posting. They still match, because each entry balances. A trial balance nets those movements instead, which is why January cash is 4300.50 on `--as-of 2026-01-31` and 5500.50 of debits in the activity table.
+
+## CSV export
+
+`export` prints every posting to stdout. `export --month 2026-01` limits the rows to that month. Redirect it to a file:
+
+```sh
+node src/cli.ts --file ./year.json export --month 2026-01 > january.csv
+```
+
+```text
+id,date,description,account,debit,credit
+1,2026-01-01,Opening balance,Assets:Cash,5000.00,0.00
+1,2026-01-01,Opening balance,Equity:Opening,0.00,5000.00
+2,2026-01-15,January rent,Expenses:Rent,1200.00,0.00
+2,2026-01-15,January rent,Assets:Cash,0.00,1200.00
+3,2026-01-31,Consulting,Assets:Cash,500.50,0.00
+3,2026-01-31,Consulting,Income:Services,0.00,500.50
+```
+
+Amounts always have two decimal places, and the side that is zero is `0.00`. Fields that contain a comma, a quote, or a line break are quoted, and a quote inside a field is doubled. Rows use LF separators and follow date, then id. A ledger with no postings prints the header only.
+
+## Storage
+
+Resolution order:
+
+1. `--file <path>` or `--file=<path>` (the last one wins)
+2. `$R8_LEDGER_FILE`
+3. `~/.r8-ledger.json`
+
+`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+
+Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
+
+```json
+{
+  "nextId": 2,
+  "entries": [
+    {
+      "id": 1,
+      "date": "2026-01-15",
+      "description": "January rent",
+      "postings": [
+        {
+          "account": "Expenses:Rent",
+          "debit": 120000,
+          "credit": 0
+        },
+        {
+          "account": "Assets:Cash",
+          "debit": 0,
+          "credit": 120000
+        }
+      ]
+    }
+  ]
+}
+```
+
+Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
+
+## Validation and exit codes
+
+Invalid arguments are reported before the ledger is read. A bad flag on a corrupt file exits 2 and leaves the bytes unchanged.
+
+- Exit 0: success. Errors leave stdout empty.
+- Exit 2: invalid arguments, including an unbalanced entry, an unknown command, or a bad date, month, or amount.
+- Exit 1: the path is a directory, the JSON cannot be parsed, the stored ledger breaks the rules below, or a total no longer fits in a safe integer.
+
+Dates are `YYYY-MM-DD` calendar dates. `2026-02-29` and `2026-04-31` are rejected. Months are `YYYY-MM`.
+
+Amounts are positive, with no sign, thousands separator, exponent, or leading zero. `0`, `0.00`, `01`, and `1.001` are rejected. `0.50` and `10.5` are accepted. A single amount, and any total the command has to form, must fit in a safe integer number of cents. The largest single amount is `90071992547409.91`.
+
+Descriptions and accounts are required. Leading and trailing whitespace is removed. A control character inside the text, such as a tab or newline, is rejected. Descriptions are at most 200 characters and accounts are at most 80. An account must contain a letter or digit. Pieces separated by colons cannot be empty, so `Assets::Cash` and `:Cash` are rejected. An entry can have at most 20 postings. Stored text must already be in that form: a hand-edited value with surrounding whitespace, an empty segment, or too many postings is rejected and the file is left unchanged.
+
+`--file` and `$R8_LEDGER_FILE` cannot contain control characters. Surrounding whitespace on those paths is removed. A blank `$R8_LEDGER_FILE` selects `~/.r8-ledger.json`.
+
+`help`, `-h`, `--help`, or no command prints usage. `help` takes no arguments. A `--` stops `--file` parsing, so the remaining words are the command and its arguments. That is how a positional description can be `--weird`.
+
+## Tests
+
+```sh
+cd tools/r8-ledger
+npm test
+```
+
+`npm test` runs `node --test tests/*.test.ts`.
