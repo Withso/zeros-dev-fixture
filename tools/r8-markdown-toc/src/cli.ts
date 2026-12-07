@@ -10,6 +10,7 @@ import {
   compileExclude,
   isBullet,
   formatTocJson,
+  lintMarkdown,
   updateMarkdown,
   type Bullet,
   type TocJsonRecord,
@@ -40,6 +41,7 @@ Pass files or --stdin.
 
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
+  --lint                 Report skipped heading levels and empty headings. Do not write
   --stdout               Print updated Markdown instead of editing files
   --format <name>        Result format: markdown (default) or json
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
@@ -66,6 +68,13 @@ the top. Front matter is a leading --- line paired with a later --- line.
 prints nothing and exits 0 when every file is current. Otherwise it prints
 "<file>: table of contents is out of date" for each stale file and exits 1.
 It never writes. --check cannot be combined with --stdout.
+
+--lint reports heading problems and does not write. Each line is
+"<file>:<line>: <message>". A heading is empty when its visible text is
+empty. A heading skips a level when it is more than one level deeper than
+the previous heading. The first heading does not skip. For standard input
+the file label is "stdin". --lint exits 1 when it reports a problem. It
+cannot be combined with --check, --stdout, or --format json.
 
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
@@ -111,7 +120,7 @@ from what remains. --max-depth drops deeper entries. The defaults, 1 and 6,
 keep every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except --exclude, which adds a pattern. --check,
---stdout, --skip-title, --numbered, and --stdin do not take values.
+--stdout, --skip-title, --numbered, --lint, and --stdin do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is left unchanged. Pass --
@@ -120,6 +129,7 @@ before a path that starts with a dash.
 Examples:
   r8-markdown-toc README.md
   r8-markdown-toc --check docs/guide.md docs/api.md
+  r8-markdown-toc --lint chapter.md
   r8-markdown-toc --min-level 2 --skip-title README.md
   r8-markdown-toc --min-depth 2 --max-depth 3 chapter.md
   r8-markdown-toc --numbered chapter.md
@@ -148,6 +158,7 @@ export interface CliArgs {
   help: boolean;
   version: boolean;
   check: boolean;
+  lint: boolean;
   stdout: boolean;
   stdin: boolean;
   format: OutputFormat;
@@ -194,6 +205,7 @@ function baseArgs(): CliArgs {
     help: false,
     version: false,
     check: false,
+    lint: false,
     stdout: false,
     stdin: false,
     format: "markdown",
@@ -329,6 +341,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--check", arg);
+    if (arg === "--lint") {
+      args.lint = true;
+      continue;
+    }
+    rejectValue("--lint", arg);
     if (arg === "--stdout") {
       args.stdout = true;
       continue;
@@ -441,6 +458,15 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.check && args.stdout) {
     throw new CliError("--check cannot be combined with --stdout");
+  }
+  if (args.lint && args.check) {
+    throw new CliError("--lint cannot be combined with --check");
+  }
+  if (args.lint && args.stdout) {
+    throw new CliError("--lint cannot be combined with --stdout");
+  }
+  if (args.lint && args.format === "json") {
+    throw new CliError("--lint cannot be combined with --format json");
   }
   if (args.stdin && args.files.length > 0) {
     throw new CliError("pass files or --stdin, not both");
@@ -580,6 +606,23 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     }
 
     const options = optionsFromArgs(args);
+    if (args.lint) {
+      let failed = false;
+      const report = (label: string, text: string): void => {
+        for (const issue of lintMarkdown(text, options)) {
+          failed = true;
+          io.writeStderr(`${label}:${issue.line}: ${issue.message}\n`);
+        }
+      };
+      if (args.stdin) {
+        report("stdin", readStandardInput(io));
+      } else {
+        for (const filePath of args.files) {
+          report(filePath, readTextFile(io, filePath));
+        }
+      }
+      return failed ? 1 : 0;
+    }
     if (args.format === "json") {
       const records: TocJsonRecord[] = [];
       if (args.stdin) {

@@ -63,6 +63,44 @@ export function formatTocJson(records: readonly TocJsonRecord[]): string {
   return `${JSON.stringify(records, null, 2)}\n`;
 }
 
+export interface LintIssue {
+  /** 1-based line of the heading that failed. */
+  line: number;
+  rule: "empty-heading" | "skipped-heading-level";
+  message: string;
+}
+
+export function lintMarkdown(source: string, partial: Partial<TocOptions> = {}): LintIssue[] {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const document = splitDocument(source);
+  const scanned = scan(document.lines, options);
+  return lintHeadings(scanned.items);
+}
+
+function lintHeadings(headings: readonly RawHeading[]): LintIssue[] {
+  const issues: LintIssue[] = [];
+  let previousLevel: number | undefined;
+  for (const heading of headings) {
+    if (heading.text.length === 0) {
+      issues.push({ line: heading.line, rule: "empty-heading", message: "empty heading" });
+    }
+    if (previousLevel !== undefined && heading.level > previousLevel + 1) {
+      const skipped: string[] = [];
+      for (let level = previousLevel + 1; level < heading.level; level += 1) {
+        skipped.push(`h${level}`);
+      }
+      issues.push({
+        line: heading.line,
+        rule: "skipped-heading-level",
+        message: `skipped heading level: h${previousLevel} to h${heading.level} skips ${skipped.join(", ")}`,
+      });
+    }
+    previousLevel = heading.level;
+  }
+  return issues;
+}
+
 export class TocError extends Error {
   constructor(message: string) {
     super(message);

@@ -108,6 +108,9 @@ describe("argument parsing", () => {
       assert.equal(result.stderr, "");
       assert.match(result.stdout, /Usage: r8-markdown-toc/);
       assert.match(result.stdout, /--check/);
+      assert.match(result.stdout, /--lint/);
+      assert.match(result.stdout, /empty heading/);
+      assert.match(result.stdout, /skipped heading level/);
       assert.match(result.stdout, /--stdout/);
       assert.match(result.stdout, /--format <name>/);
       assert.match(result.stdout, /--format json/);
@@ -163,6 +166,10 @@ describe("argument parsing", () => {
     const cases: Array<readonly [readonly string[], RegExp]> = [
       [["--verbose"], /unknown option: --verbose/],
       [["--check=yes"], /--check does not take a value/],
+      [["--lint=1"], /--lint does not take a value/],
+      [["--lint", "--check"], /--lint cannot be combined with --check/],
+      [["--lint", "--stdout"], /--lint cannot be combined with --stdout/],
+      [["--lint", "--format", "json"], /--lint cannot be combined with --format json/],
       [["--stdout=1"], /--stdout does not take a value/],
       [["--stdin=1"], /--stdin does not take a value/],
       [["--format"], /missing value for --format/],
@@ -320,6 +327,56 @@ describe("updating and checking", () => {
     assert.equal(clean.stdout, "");
     assert.equal(clean.stderr, "");
     assert.deepEqual(clean.written, []);
+  });
+
+  test("--lint reports skipped levels and empty headings without writing", () => {
+    const files = {
+      "a.md": "# Title\n\n### Jump\n\n#\n",
+      "b.md": "## Only\n\n### Next\n",
+    };
+    const result = capture(["--lint", "a.md", "b.md"], files);
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, "");
+    assert.deepEqual(result.written, []);
+    assert.equal(
+      result.stderr,
+      [
+        "a.md:3: skipped heading level: h1 to h3 skips h2",
+        "a.md:5: empty heading",
+        "",
+      ].join("\n"),
+    );
+
+    const clean = capture(["--lint", "b.md"], files);
+    assert.equal(clean.code, 0);
+    assert.equal(clean.stdout, "");
+    assert.equal(clean.stderr, "");
+    assert.deepEqual(clean.written, []);
+
+    const piped = capture(["--lint", "--stdin"], {}, "# Title\n\n#\n");
+    assert.equal(piped.code, 1);
+    assert.equal(piped.stdout, "");
+    assert.equal(piped.stdinReads, 1);
+    assert.equal(piped.stderr, "stdin:3: empty heading\n");
+
+    const directory = tempDir();
+    try {
+      const path = join(directory, "notes.md");
+      const original = "# Title\n\n### Jump\n";
+      writeFileSync(path, original);
+      const fromDisk = runCli(["--lint", path]);
+      assert.equal(fromDisk.status, 1);
+      assert.equal(fromDisk.stdout, "");
+      assert.equal(fromDisk.stderr, `${path}:3: skipped heading level: h1 to h3 skips h2\n`);
+      assert.equal(readFileSync(path, "utf8"), original);
+
+      const ok = runCli(["--lint", "--stdin"], undefined, "## Fine\n\n### Child\n");
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.equal(ok.stdout, "");
+      assert.equal(ok.stderr, "");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("--stdout prints the documents and does not write", () => {

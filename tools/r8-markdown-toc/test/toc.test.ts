@@ -10,6 +10,7 @@ import {
   TocError,
   formatTocJson,
   headingPlainText,
+  lintMarkdown,
   slugify,
   updateMarkdown,
   type Heading,
@@ -60,6 +61,52 @@ describe("JSON result", () => {
         markdown: "# Title\n",
       },
     ]);
+  });
+});
+
+describe("lint", () => {
+  test("reports empty headings and skipped levels with line numbers", () => {
+    assert.deepEqual(
+      lintMarkdown(
+        doc(["# Title", "", "#", "", "### Jump", "", "##### Wide", "", "## Back", "", "###"]),
+      ),
+      [
+        { line: 3, rule: "empty-heading", message: "empty heading" },
+        {
+          line: 5,
+          rule: "skipped-heading-level",
+          message: "skipped heading level: h1 to h3 skips h2",
+        },
+        {
+          line: 7,
+          rule: "skipped-heading-level",
+          message: "skipped heading level: h3 to h5 skips h4",
+        },
+        { line: 11, rule: "empty-heading", message: "empty heading" },
+      ],
+    );
+    assert.deepEqual(
+      lintMarkdown(doc(["# Start", "", "#### Far"])),
+      [
+        {
+          line: 3,
+          rule: "skipped-heading-level",
+          message: "skipped heading level: h1 to h4 skips h2, h3",
+        },
+      ],
+    );
+    assert.deepEqual(lintMarkdown(doc(["### First", "", "## Second", "", "### Third"])), []);
+    assert.deepEqual(lintMarkdown(doc(["Title", "=====", "", "### Deep"])), [
+      {
+        line: 4,
+        rule: "skipped-heading-level",
+        message: "skipped heading level: h1 to h3 skips h2",
+      },
+    ]);
+    assert.deepEqual(
+      lintMarkdown(doc(["# Shown", "", "```", "### Hidden", "```", "", "#"])),
+      [{ line: 7, rule: "empty-heading", message: "empty heading" }],
+    );
   });
 });
 

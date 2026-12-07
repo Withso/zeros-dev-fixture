@@ -59,6 +59,7 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | Option | Meaning |
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
+| `--lint` | Report skipped heading levels and empty headings with file and line numbers. Do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--format <name>` | `markdown` (default) or `json`. JSON is printed to standard output and does not edit files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
@@ -77,10 +78,11 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 
 The last value wins when an option is repeated, except `--exclude`, which
 adds a pattern. `--min-level` cannot be greater than `--max-level`.
-`--check` cannot be combined with `--stdout`. `--min-depth` cannot be
+`--check` cannot be combined with `--stdout`. `--lint` cannot be combined
+with `--check`, `--stdout`, or `--format json`. `--min-depth` cannot be
 greater than `--max-depth`. `--check`, `--stdout`, `--skip-title`,
-`--numbered`, and `--stdin` do not take values. When both `--numbered` and
-`--bullet` are set, the last one wins.
+`--numbered`, `--lint`, and `--stdin` do not take values. When both
+`--numbered` and `--bullet` are set, the last one wins.
 
 The default markers are:
 
@@ -165,7 +167,13 @@ line per stale file and exits 1:
 docs/guide.md: table of contents is out of date
 ```
 
-Standard input uses the label `standard input`. `--check` never writes, and
+`--lint` prints one line for each problem, `<file>:<line>: <message>`, and
+exits 1 when it finds any. It does not write. An empty heading has no
+visible text. A heading skips a level when it is more than one level deeper
+than the heading before it, for example `h1` followed by `h3`. The first
+heading does not skip. Standard input is labeled `stdin`.
+
+Standard input uses the label `standard input` for `--check`. `--check` never writes, and
 it still reports every stale file it can read. A missing file, a directory,
 a null byte, or a broken marker stops the run with an error on standard
 error. Output always keeps the input's final newline, except that an empty
