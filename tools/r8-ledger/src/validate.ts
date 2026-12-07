@@ -25,10 +25,12 @@ export function parseDate(raw: string): string {
   return raw;
 }
 
+export function isRealMonth(raw: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw);
+}
+
 export function parseMonth(raw: string): string {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) {
-    throw new UsageError(`Invalid month "${raw}". Use YYYY-MM.`);
-  }
+  if (!isRealMonth(raw)) throw new UsageError(`Invalid month "${raw}". Use YYYY-MM.`);
   return raw;
 }
 

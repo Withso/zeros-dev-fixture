@@ -1,4 +1,5 @@
 import { splitFlag } from "../args.ts";
+import { entryAlertText } from "../budget.ts";
 import { UsageError } from "../errors.ts";
 import { buildPostings, entryTotal, type PostingInput } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
@@ -94,5 +95,7 @@ export function addCommand(args: string[], path: string): string {
   data.entries.push(entry);
   data.nextId = nextId;
   save(path, data);
-  return `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  const alerts = entryAlertText(data.entries, data.budgets, entry);
+  return alerts === "" ? summary : `${summary}\n${alerts}`;
 }
