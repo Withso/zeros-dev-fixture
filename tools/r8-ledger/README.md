@@ -101,6 +101,27 @@ Total            5500.50  5500.50
 
 An empty ledger prints `No entries.` If nothing falls on or before the date, `--as-of 2026-01-31` prints `No entries on or before 2026-01-31.`
 
+## Trial balance
+
+`trial-balance <YYYY-MM-DD>` lists every account that has activity on or before that date. Each row shows the sum of its debits, the sum of its credits, and the balance. A debit balance ends in `DR`. A credit balance ends in `CR`. An account that nets to zero stays on the report with balance `0.00`. The date is inclusive. `trial-balance --as-of 2026-01-31` is the same command. It does not create or rewrite the ledger.
+
+```sh
+node src/cli.ts --file ./year.json trial-balance 2026-01-31
+```
+
+```text
+Account           Debits  Credits     Balance
+---------------  -------  -------  ----------
+Assets:Cash      5500.50  1200.00  4300.50 DR
+Equity:Opening      0.00  5000.00  5000.00 CR
+Expenses:Rent    1200.00     0.00  1200.00 DR
+Income:Services     0.00   500.50   500.50 CR
+---------------  -------  -------  ----------
+Total            6700.50  6700.50        0.00
+```
+
+That date includes the January opening, rent, and consulting entries, and leaves out the February coffee purchase. The Debits and Credits totals are equal.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.

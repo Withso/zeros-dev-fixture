@@ -9,6 +9,8 @@ Commands:
         Record a balanced entry with two or more postings (--description is an alias of --desc)
   balance [--as-of <YYYY-MM-DD>]
         Show the trial balance
+  trial-balance <YYYY-MM-DD>
+        List every account's total debits, credits, and balance as of that date
   report <YYYY-MM>
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]

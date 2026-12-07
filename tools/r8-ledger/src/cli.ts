@@ -9,6 +9,7 @@ import { helpCommand } from "./commands/help.ts";
 import { importCommand } from "./commands/import.ts";
 import { recurringCommand } from "./commands/recurring.ts";
 import { reportCommand } from "./commands/report.ts";
+import { trialBalanceCommand } from "./commands/trial-balance.ts";
 import { UsageError } from "./errors.ts";
 import { resolveStorePath, type PathOptions } from "./store.ts";
 import { USAGE } from "./usage.ts";
@@ -32,6 +33,8 @@ export function run(argv: string[], options: PathOptions = {}): RunResult {
         return { code: 0, stdout: addCommand(args, path), stderr: "" };
       case "balance":
         return { code: 0, stdout: balanceCommand(args, path), stderr: "" };
+      case "trial-balance":
+        return { code: 0, stdout: trialBalanceCommand(args, path), stderr: "" };
       case "report":
         return { code: 0, stdout: reportCommand(args, path), stderr: "" };
       case "export":
