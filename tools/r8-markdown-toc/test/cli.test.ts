@@ -112,7 +112,9 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--min-level <N>/);
       assert.match(result.stdout, /--max-level <N>/);
       assert.match(result.stdout, /--max-depth <N>/);
+      assert.match(result.stdout, /--exclude <pattern>/);
       assert.match(result.stdout, /--bullet <marker>/);
+      assert.match(result.stdout, /joined with spaces/);
       assert.match(result.stdout, /Repeated slugs end in -1/);
       assert.match(result.stdout, /--skip-title/);
       assert.match(result.stdout, /--start <text>/);
@@ -174,6 +176,10 @@ describe("argument parsing", () => {
       [["--max-depth", "0"], /--max-depth expects an integer from 1 to 6, got 0/],
       [["--max-depth", "7"], /--max-depth expects an integer from 1 to 6, got 7/],
       [["--max-depth=1.5"], /--max-depth expects an integer from 1 to 6, got 1.5/],
+      [["--exclude"], /missing value for --exclude/],
+      [["--exclude="], /missing value for --exclude/],
+      [["--exclude", "--stdout"], /missing value for --exclude/],
+      [["--exclude", "["], /exclude pattern is not a valid regular expression: \[/],
       [["--min-level", "5", "--max-level", "2"], /--min-level cannot be greater than --max-level/],
       [["--bullet"], /missing value for --bullet/],
       [["--bullet", "star"], /--bullet expects -, \*, \+, or 1\., got star/],
@@ -206,6 +212,9 @@ describe("argument parsing", () => {
       "--max-depth",
       "1",
       "--max-depth=3",
+      "--exclude",
+      "Draft",
+      "--exclude=^Old$",
       "--bullet",
       "*",
       "--bullet=+",
@@ -227,6 +236,7 @@ describe("argument parsing", () => {
     assert.equal(parsed.minLevel, 3);
     assert.equal(parsed.maxLevel, 4);
     assert.equal(parsed.maxDepth, 3);
+    assert.deepEqual(parsed.exclude, ["Draft", "^Old$"]);
     assert.equal(parsed.bullet, "+");
     assert.equal(parsed.startMarker, "B");
     assert.equal(parsed.endMarker, "D");
@@ -236,6 +246,7 @@ describe("argument parsing", () => {
     assert.equal(parseArgs(["note.md"]).minLevel, 1);
     assert.equal(parseArgs(["note.md"]).maxLevel, 6);
     assert.equal(parseArgs(["note.md"]).maxDepth, 6);
+    assert.deepEqual(parseArgs(["note.md"]).exclude, []);
     assert.equal(parseArgs(["note.md"]).startMarker, DEFAULT_START);
     assert.equal(parseArgs(["note.md"]).endMarker, DEFAULT_END);
     assert.deepEqual(parseArgs(["-"]).files, ["-"]);
@@ -430,6 +441,15 @@ describe("updating and checking", () => {
       maxLevel: 2,
     }).markdown);
 
+    const filtered = "# Keep\n\n## Draft\n\n## Public\n";
+    const excluded = capture(["--exclude", "^Draft$", "--exclude", "nope", "--stdout", "a.md"], {
+      "a.md": filtered,
+    });
+    assert.equal(excluded.code, 0, excluded.stderr);
+    assert.equal(excluded.stdout, updateMarkdown(filtered, { exclude: ["^Draft$", "nope"] }).markdown);
+    assert.match(excluded.stdout, /\[Public\]\(#public\)/);
+    assert.doesNotMatch(excluded.stdout, /\[Draft\]/);
+
     const nested = "# Notes\n\n## Notes\n\n### Notes\n";
     const limited = capture(["--max-depth", "2", "--stdout", "a.md"], { "a.md": nested });
     assert.equal(limited.code, 0, limited.stderr);
@@ -451,6 +471,7 @@ describe("executable and fixtures", () => {
   const names = [
     "guide",
     "setext",
+    "setext-multi",
     "front-matter",
     "duplicates",
     "inline",

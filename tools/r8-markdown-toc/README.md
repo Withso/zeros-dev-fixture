@@ -55,6 +55,7 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
 | `--max-depth <N>` | Nested list levels to keep, from 1 to 6. The default is 6. |
+| `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
 | `--bullet <marker>` | List marker: `-`, `*`, `+`, or `1.`. The default is `-`. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
@@ -63,9 +64,10 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | `--version` | Print `r8-markdown-toc <version>` and exit. |
 | `-h`, `--help` | Show help. |
 
-The last value wins when an option is repeated. `--min-level` cannot be
-greater than `--max-level`. `--check` cannot be combined with `--stdout`.
-`--check`, `--stdout`, `--skip-title`, and `--stdin` do not take values.
+The last value wins when an option is repeated, except `--exclude`, which
+adds a pattern. `--min-level` cannot be greater than `--max-level`.
+`--check` cannot be combined with `--stdout`. `--check`, `--stdout`,
+`--skip-title`, and `--stdin` do not take values.
 
 The default markers are:
 
@@ -76,10 +78,11 @@ The default markers are:
 
 ## What gets listed
 
-ATX headings (`#` through `######`) and single-line setext headings are
-listed. A setext heading is one line of text followed by a line of `=` or
-`-`. The opening `#` sequence must be followed by a space. Four-space
-indented lines are code, not headings.
+ATX headings (`#` through `######`) and setext headings are listed. A setext
+heading is a paragraph followed by a line of `=` or `-`. The paragraph may
+be several lines, which are joined with a space. A blank line ends it, so
+the following underline is not a heading. The opening `#` sequence must be
+followed by a space. Four-space indented lines are code, not headings.
 
 ### Skipped headings
 
@@ -101,14 +104,22 @@ is an ordinary line.
 
 ```markdown
 Setext title
+continues here
 ============
 
 Section two
 ------------
 ```
 
-The title above is level 1 and the section is level 2. A `---` line that
-closes front matter is not a heading underline.
+The title above is one level-1 heading, `Setext title continues here`, and
+the section is level 2. A `---` line that closes front matter is not a
+heading underline.
+
+`--exclude '^Draft'` drops every heading whose text matches that regular
+expression. Patterns are unanchored and case-sensitive, so `Draft` also
+matches `Draft notes` and `draft` does not match `Draft`. An excluded
+heading stays in the document and still uses its anchor, so a later copy of
+the same text keeps the next suffix.
 
 ## Slugs
 
@@ -126,8 +137,8 @@ The fragment is a GitHub-style slug:
   as in `Rock & Roll` → `rock--roll`.
 - The first repeated slug is unchanged. Later copies end in `-1`, `-2`, and
   so on, including a heading whose text already ends in that suffix. A
-  heading omitted by `--skip-title`, `--max-depth`, or the level range still
-  uses up its slug.
+  heading omitted by `--skip-title`, `--max-depth`, `--exclude`, or the level
+  range still uses up its slug.
 
 An empty heading is labeled `(empty)`.
 

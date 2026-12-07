@@ -386,6 +386,123 @@ describe("updateMarkdown", () => {
     assert.equal(emphasized.headings[0]?.level, 1);
   });
 
+  test("joins a multi-line setext paragraph and stops at a blank line", () => {
+    const result = expectUpdate(
+      doc([
+        "First line",
+        "second line",
+        "===",
+        "",
+        "Intro stays a paragraph.",
+        "",
+        "Detail",
+        "more detail",
+        "---",
+      ]),
+      doc([
+        "First line",
+        "second line",
+        "===",
+        "",
+        DEFAULT_START,
+        "- [First line second line](#first-line-second-line)",
+        "  - [Detail more detail](#detail-more-detail)",
+        DEFAULT_END,
+        "",
+        "Intro stays a paragraph.",
+        "",
+        "Detail",
+        "more detail",
+        "---",
+      ]),
+    );
+    assert.deepEqual(
+      result.headings.map((heading) => [heading.level, heading.text, heading.slug, heading.line]),
+      [
+        [1, "First line second line", "first-line-second-line", 1],
+        [2, "Detail more detail", "detail-more-detail", 7],
+      ],
+    );
+    expectUpdate(
+      doc(["Keep", "", "Only this", "==="]),
+      doc(["Keep", "", "Only this", "===", "", DEFAULT_START, "- [Only this](#only-this)", DEFAULT_END]),
+    );
+    const emphasized = expectUpdate(
+      doc(["*Hello", "world*", "==="]),
+      doc(["*Hello", "world*", "===", "", DEFAULT_START, "- [Hello world](#hello-world)", DEFAULT_END]),
+    );
+    assert.equal(emphasized.headings[0]?.text, "Hello world");
+    assert.deepEqual(labels(updateMarkdown(doc(["Intro", "## Real"]))), [[2, "Real", "real"]]);
+  });
+
+  test("omits headings that match an exclude pattern and keeps their anchors reserved", () => {
+    const input = doc([
+      "# Keep",
+      "",
+      "## **Draft** notes",
+      "",
+      "## Public",
+      "",
+      "### Draft inner",
+      "",
+      "## Keep",
+    ]);
+    expectUpdate(
+      input,
+      doc([
+        "# Keep",
+        "",
+        DEFAULT_START,
+        "- [Keep](#keep)",
+        "  - [Public](#public)",
+        "  - [Keep](#keep-1)",
+        DEFAULT_END,
+        "",
+        "## **Draft** notes",
+        "",
+        "## Public",
+        "",
+        "### Draft inner",
+        "",
+        "## Keep",
+      ]),
+      { exclude: ["Draft"] },
+    );
+    assert.deepEqual(
+      labels(updateMarkdown(doc(["# Draft", "## Draft notes"]), { exclude: ["^Draft$"] })),
+      [[2, "Draft notes", "draft-notes"]],
+    );
+    assert.deepEqual(
+      labels(updateMarkdown(doc(["# Alpha"]), { exclude: ["alpha"] })),
+      [[1, "Alpha", "alpha"]],
+    );
+    assert.deepEqual(labels(updateMarkdown(doc(["# Alpha"]), { exclude: ["Alpha"] })), []);
+    assert.deepEqual(
+      labels(
+        updateMarkdown(doc(["# A", "## Skip", "### Child"]), { exclude: ["^Skip$", "missing"], maxDepth: 2 }),
+      ),
+      [[1, "A", "a"]],
+    );
+    expectUpdate(
+      doc(["# A", "", "## Skip", "", "### Child"]),
+      doc([
+        "# A",
+        "",
+        DEFAULT_START,
+        "- [A](#a)",
+        "    - [Child](#child)",
+        DEFAULT_END,
+        "",
+        "## Skip",
+        "",
+        "### Child",
+      ]),
+      { exclude: ["^Skip$"], maxDepth: 3 },
+    );
+    assert.throws(() => updateMarkdown("# T\n", { exclude: ["["] }), /not a valid regular expression/);
+    assert.throws(() => updateMarkdown("# T\n", { exclude: [""] }), /must not be empty/);
+  });
+
   test("does not treat YAML front matter as headings", () => {
     expectUpdate(
       doc(["---", "title: x", "---"]),
@@ -617,6 +734,10 @@ describe("fixtures", () => {
       "setext.md": [
         [1, "Setext title", "setext-title"],
         [2, "Section two", "section-two"],
+      ],
+      "setext-multi.md": [
+        [1, "First line second line", "first-line-second-line"],
+        [2, "Detail more detail", "detail-more-detail"],
       ],
       "front-matter.md": [
         [1, "Notes", "notes"],

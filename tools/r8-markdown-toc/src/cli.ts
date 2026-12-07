@@ -7,6 +7,7 @@ import {
   DEFAULT_END,
   DEFAULT_START,
   TocError,
+  compileExclude,
   isBullet,
   updateMarkdown,
   type Bullet,
@@ -41,6 +42,7 @@ Options:
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
   --max-depth <N>        Nested list levels to include, from 1 to 6 (default: 6)
+  --exclude <pattern>    Omit headings whose text matches this regular expression
   --bullet <marker>      List marker: -, *, +, or 1. (default: -)
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
@@ -64,18 +66,25 @@ Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
 final newline is preserved. An empty file is given one.
 
-Headings are ATX (# through ######) and single-line setext (text followed
-by === or ---). Headings inside fenced code, indented code, block quotes,
+Headings are ATX (# through ######) and setext (a paragraph followed by a
+line of === or ---). A setext paragraph may span several lines; those lines
+are joined with spaces. A blank line ends the paragraph, so it is not part
+of the heading. Headings inside fenced code, indented code, block quotes,
 lists, HTML comments, and an existing table of contents are ignored.
 A comment that begins a line hides the following lines until it closes.
 A comment that starts after other text hides only the rest of that line.
-Setext headings are recognized only when the heading is a single line.
 
 Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on. Slugs count every heading,
-including headings left out by --skip-title, --max-depth, or the level
-range. An empty heading is labeled "(empty)".
+including headings left out by --skip-title, --max-depth, --exclude, or the
+level range. An empty heading is labeled "(empty)".
+
+--exclude drops a heading when its visible text matches the regular
+expression. The pattern is not anchored, so "Draft" also matches "Draft
+notes". Use ^ and $ to match the whole heading. Repeat --exclude to combine
+patterns. A heading is omitted when any pattern matches. Matching is
+case-sensitive.
 
 The list is nested. A heading one level deeper than its parent is indented
 under that parent. Unordered markers take two spaces. An ordered child is
@@ -84,8 +93,8 @@ inside that item. --max-depth counts levels from the shallowest heading
 that remains after the other filters. 1 keeps only that top list level.
 The default, 6, keeps every nested level.
 --min-level cannot be greater than --max-level. The last value wins when
-an option is repeated. --check, --stdout, --skip-title, and --stdin do not
-take values.
+an option is repeated, except --exclude, which adds a pattern. --check,
+--stdout, --skip-title, and --stdin do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is left unchanged. Pass --
@@ -96,6 +105,7 @@ Examples:
   r8-markdown-toc --check docs/guide.md docs/api.md
   r8-markdown-toc --min-level 2 --skip-title README.md
   r8-markdown-toc --max-depth 2 chapter.md
+  r8-markdown-toc --exclude '^Draft' --exclude 'Internal' chapter.md
   r8-markdown-toc --bullet 1. --stdout chapter.md
   r8-markdown-toc --stdin < chapter.md
 `;
@@ -117,6 +127,7 @@ export interface CliArgs {
   minLevel: number;
   maxLevel: number;
   maxDepth: number;
+  exclude: string[];
   bullet: Bullet;
   startMarker: string;
   endMarker: string;
@@ -160,6 +171,7 @@ function baseArgs(): CliArgs {
     minLevel: 1,
     maxLevel: 6,
     maxDepth: 6,
+    exclude: [],
     bullet: "-",
     startMarker: DEFAULT_START,
     endMarker: DEFAULT_END,
@@ -227,6 +239,21 @@ function parseMarker(flag: string, value: string): string {
     throw new CliError(`${flag} expects a non-empty single-line marker`);
   }
   return trimmed;
+}
+
+function parseExclude(value: string): string {
+  if (value.length === 0) {
+    throw new CliError("--exclude expects a regular expression");
+  }
+  try {
+    compileExclude([value]);
+  } catch (error) {
+    if (error instanceof TocError) {
+      throw new CliError(error.message);
+    }
+    throw error;
+  }
+  return value;
 }
 
 function rejectValue(flag: string, arg: string): void {
@@ -303,6 +330,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.maxDepth = parseLevel("--max-depth", value);
       continue;
     }
+    if (arg === "--exclude" || arg.startsWith("--exclude=")) {
+      const value = readOptionValue("--exclude", arg, argv, index);
+      if (arg === "--exclude") {
+        index += 1;
+      }
+      args.exclude.push(parseExclude(value));
+      continue;
+    }
     if (arg === "--bullet" || arg.startsWith("--bullet=")) {
       const value = readOptionValue("--bullet", arg, argv, index);
       if (arg === "--bullet") {
@@ -356,6 +391,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     minLevel: args.minLevel,
     maxLevel: args.maxLevel,
     maxDepth: args.maxDepth,
+    exclude: args.exclude,
     bullet: args.bullet,
     skipTitle: args.skipTitle,
     startMarker: args.startMarker,

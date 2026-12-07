@@ -14,6 +14,8 @@ export interface TocOptions {
   maxLevel: number;
   /** How many nested list levels to emit, counting from the shallowest included heading. */
   maxDepth: number;
+  /** Regular expressions matched against heading text. Any match is omitted. */
+  exclude: readonly string[];
   bullet: Bullet;
   skipTitle: boolean;
   startMarker: string;
@@ -24,6 +26,7 @@ export const DEFAULT_OPTIONS: TocOptions = {
   minLevel: 1,
   maxLevel: 6,
   maxDepth: 6,
+  exclude: [],
   bullet: "-",
   skipTitle: false,
   startMarker: DEFAULT_START,
@@ -116,6 +119,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     minLevel: partial.minLevel ?? DEFAULT_OPTIONS.minLevel,
     maxLevel: partial.maxLevel ?? DEFAULT_OPTIONS.maxLevel,
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
+    exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     bullet: partial.bullet ?? DEFAULT_OPTIONS.bullet,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
     startMarker: partial.startMarker ?? DEFAULT_OPTIONS.startMarker,
@@ -136,6 +140,7 @@ function assertOptions(options: TocOptions): void {
   if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1 || options.maxDepth > 6) {
     throw new TocError("maximum list depth must be an integer from 1 to 6");
   }
+  compileExclude(options.exclude);
   if (options.minLevel > options.maxLevel) {
     throw new TocError("minimum heading level cannot be greater than maximum heading level");
   }
@@ -185,13 +190,31 @@ function assignSlugs(items: readonly RawHeading[]): Heading[] {
   });
 }
 
+export function compileExclude(patterns: readonly string[]): RegExp[] {
+  return patterns.map((pattern) => {
+    if (pattern.length === 0) {
+      throw new TocError("exclude pattern must not be empty");
+    }
+    try {
+      return new RegExp(pattern, "u");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new TocError(`exclude pattern is not a valid regular expression: ${pattern} (${detail})`);
+    }
+  });
+}
+
 function selectHeadings(headings: readonly Heading[], options: TocOptions): Heading[] {
+  const excluded = compileExclude(options.exclude);
   const titleIndex = options.skipTitle && headings[0]?.level === 1 ? 0 : -1;
   const leveled = headings.filter((heading, index) => {
     if (index === titleIndex) {
       return false;
     }
-    return heading.level >= options.minLevel && heading.level <= options.maxLevel;
+    if (heading.level < options.minLevel || heading.level > options.maxLevel) {
+      return false;
+    }
+    return !excluded.some((pattern) => pattern.test(heading.text));
   });
   let minLevel = 6;
   for (const heading of leveled) {
@@ -304,7 +327,7 @@ function scan(lines: readonly string[], options: TocOptions): Scan {
   let insertAt: number | null = null;
   let inFence: { char: "`" | "~"; length: number } | null = null;
   let inComment = false;
-  let candidate: { text: string; line: number } | null = null;
+  let candidate: { parts: string[]; line: number } | null = null;
 
   const add = (level: number, text: string, line: number, after: number): void => {
     items.push({ level, text, line });
@@ -393,13 +416,18 @@ function scan(lines: readonly string[], options: TocOptions): Scan {
 
     const underline = setextUnderline(line);
     if (candidate !== null && underline !== undefined) {
-      add(underline, candidate.text, candidate.line, index + 1);
+      add(underline, headingPlainText(candidate.parts.join(" ")), candidate.line, index + 1);
       candidate = null;
       continue;
     }
 
     if (isSetextContent(line)) {
-      candidate = { text: headingPlainText(line.trim()), line: index + 1 };
+      const part = line.trim();
+      if (candidate === null) {
+        candidate = { parts: [part], line: index + 1 };
+      } else {
+        candidate.parts.push(part);
+      }
       continue;
     }
 
