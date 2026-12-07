@@ -21,6 +21,14 @@ Commands:
         Show limits, spending, and status (also: budget)
   budget alerts [--month <YYYY-MM>]
         Show accounts that are near, at, or over their monthly limit
+  recurring add <day> <description> <debit-account> <credit-account> <amount>
+        Store a monthly entry posted on that day (also --day/--desc/--debit/--credit)
+  recurring remove <id>
+        Remove a stored recurring entry
+  recurring list
+        Show stored recurring entries (also: recurring)
+  recurring apply <YYYY-MM>
+        Post each stored entry for that month once
   help
         Show this help (also: -h, --help)
 

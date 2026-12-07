@@ -10,6 +10,14 @@ export interface Entry {
   date: string;
   description: string;
   postings: Posting[];
+  recurringId?: number;
+}
+
+export interface Recurring {
+  id: number;
+  day: number;
+  description: string;
+  postings: Posting[];
 }
 
 export interface Budget {
@@ -22,4 +30,6 @@ export interface LedgerData {
   nextId: number;
   entries: Entry[];
   budgets?: Budget[];
+  recurring?: Recurring[];
+  nextRecurringId?: number;
 }

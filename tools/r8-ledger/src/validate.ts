@@ -15,6 +15,13 @@ export function isRealDate(raw: string): boolean {
   return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day;
 }
 
+export function parseDay(raw: string): number {
+  if (!/^(?:[1-9]|[12]\d|3[01])$/.test(raw)) {
+    throw new UsageError(`Invalid day "${raw}". Use a day from 1 to 31.`);
+  }
+  return Number(raw);
+}
+
 export function parseDate(raw: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     throw new UsageError(`Invalid date "${raw}". Use YYYY-MM-DD.`);

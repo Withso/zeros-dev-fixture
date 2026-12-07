@@ -158,6 +158,23 @@ Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
 
 `add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. Accounts the entry does not touch stay quiet.
 
+## Recurring entries
+
+`recurring add` stores a journal entry that can be posted once each month. The day is from 1 to 31. In a shorter month, the posting uses the last real day, so day 31 in February 2026 is dated 2026-02-28 and day 31 in February 2024 is dated 2024-02-29.
+
+```sh
+node src/cli.ts --file ./year.json recurring add 1 "Monthly rent" Expenses:Rent Assets:Cash 1200
+# Added recurring #1: Monthly rent (day 1, 1200.00)
+node src/cli.ts --file ./year.json recurring list
+node src/cli.ts --file ./year.json recurring apply 2026-01
+# Applied #1 from recurring #1: Monthly rent (2026-01-01, 1200.00)
+node src/cli.ts --file ./year.json recurring remove 1
+```
+
+The flag form matches `add`: `--day`, `--desc`, and one or more `--debit` and `--credit` pairs. `recurring` with no subcommand lists the stored entries and does not create a missing file.
+
+`apply` posts each stored entry for that month in stored order. A later apply for the same month skips entries that already have that recurring id and leaves the file unchanged. Removing a template does not delete entries already posted, and the recurring id is not reused. Posted entries follow the same budget alerts as `add`.
+
 ## CSV export
 
 `export` prints every posting to stdout. `export --month 2026-01` limits the rows to that month. Redirect it to a file:
@@ -230,6 +247,8 @@ A monthly limit is stored only while one is set:
 ```
 
 `limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
+
+A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
 
 ## Validation and exit codes
 
