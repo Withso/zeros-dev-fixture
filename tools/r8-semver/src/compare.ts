@@ -63,6 +63,19 @@ export function compareBuild(left: VersionInput, right: VersionInput): -1 | 0 | 
   return 0;
 }
 
+export type Change = "major" | "minor" | "patch" | "prerelease" | "none";
+
+/** Highest component that differs. Build metadata alone is `none`. */
+export function diffVersions(left: VersionInput, right: VersionInput): Change {
+  const a = read(left);
+  const b = read(right);
+  if (a.major !== b.major) return "major";
+  if (a.minor !== b.minor) return "minor";
+  if (a.patch !== b.patch) return "patch";
+  if (compare(a, b) === 0) return "none";
+  return "prerelease";
+}
+
 export function eq(left: VersionInput, right: VersionInput): boolean {
   return compare(left, right) === 0;
 }

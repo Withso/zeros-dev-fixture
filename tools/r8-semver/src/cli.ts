@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
 import { bump, type Release } from "./bump.ts";
+import { diffVersions } from "./compare.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
 import { intersectRanges } from "./range.ts";
 import { parse } from "./version.ts";
@@ -12,6 +13,7 @@ const USAGE = `Usage: r8-semver check [--json] [--min-version <version>] <dir> <
        r8-semver outdated [--json] <dir> <latest.json>
        r8-semver sort [--reverse] [--unique] [file]
        r8-semver intersect <range> <range>
+       r8-semver diff [--json] <version> <version>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -43,6 +45,9 @@ sort   Read versions from stdin, or from a file, one per line, and print them
 intersect  Print the versions accepted by both ranges, or "no overlap".
            Exits 1 when the ranges do not overlap.
 
+diff   Compare two versions and print major, minor, patch, prerelease, or none.
+       Build metadata does not count as a change. --json prints one report.
+
 Exit status is 0 on success, 1 when check, outdated, or intersect finds a
 result, and 2 when the arguments, a version, or a package.json cannot be used.`;
 
@@ -66,6 +71,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "outdated") return runOutdated(args, out, err);
   if (command === "sort") return runSort(args, out, err, opts.input);
   if (command === "intersect") return runIntersect(args, out, err);
+  if (command === "diff") return runDiff(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -98,6 +104,52 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     else err(message);
     return 2;
   }
+}
+
+function runDiff(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): number {
+  const parsed = parseDiffArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const change = diffVersions(parsed.from, parsed.to);
+    if (parsed.json) out(JSON.stringify({ from: parsed.from, to: parsed.to, change }, null, 2));
+    else out(change);
+    return 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseDiffArgs(args: string[]): ParsedDiff | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `diff: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) return { ok: false, json, message: "diff: expected <version> <version>" };
+  return { ok: true, json, from: positionals[0], to: positionals[1] };
+}
+
+interface ParsedDiff {
+  ok: true;
+  json: boolean;
+  from: string;
+  to: string;
 }
 
 function applyMinVersion(range: string, minVersion?: string): string {
