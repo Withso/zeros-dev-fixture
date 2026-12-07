@@ -2,13 +2,16 @@ import { readFile } from "node:fs/promises";
 import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
 import { bump, type Release } from "./bump.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
+import { intersectRanges } from "./range.ts";
+import { parse } from "./version.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
 import { sortVersions } from "./sort-versions.ts";
 
-const USAGE = `Usage: r8-semver check [--json] <dir> <range>
+const USAGE = `Usage: r8-semver check [--json] [--min-version <version>] <dir> <range>
        r8-semver bump [--dry-run] [--preid <id>] <dir> <major|minor|patch|prerelease>
        r8-semver outdated [--json] <dir> <latest.json>
        r8-semver sort [--reverse] [--unique] [file]
+       r8-semver intersect <range> <range>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -18,6 +21,7 @@ check  Report package.json dependency declarations under <dir> that violate <ran
        spaces. A declaration violates the range when a version it accepts falls
        outside the range. Git, file, link, and tag specs are violations too.
        --json  Print one JSON report on stdout instead of text lines.
+       --min-version  Also require this version, intersecting the policy with >=version.
 
 bump   Rewrite the version field of package.json files under <dir>.
        Skips node_modules, .git, and files with no version field.
@@ -36,8 +40,11 @@ sort   Read versions from stdin, or from a file, one per line, and print them
        --unique   Drop versions with the same precedence and build metadata.
                   Pass - or omit the file to read stdin.
 
-Exit status is 0 on success, 1 when check or outdated finds results, and 2
-when the arguments, a version, or a package.json cannot be used.`;
+intersect  Print the versions accepted by both ranges, or "no overlap".
+           Exits 1 when the ranges do not overlap.
+
+Exit status is 0 on success, 1 when check, outdated, or intersect finds a
+result, and 2 when the arguments, a version, or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -58,6 +65,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "bump") return runBump(args, out, err);
   if (command === "outdated") return runOutdated(args, out, err);
   if (command === "sort") return runSort(args, out, err, opts.input);
+  if (command === "intersect") return runIntersect(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -70,18 +78,19 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     return 2;
   }
 
-  const { dir, range, json } = parsed;
+  const { dir, range, json, minVersion } = parsed;
   try {
-    const violations = await findViolations(dir, range);
+    const effective = applyMinVersion(range, minVersion);
+    const violations = await findViolations(dir, effective);
     if (json) {
-      out(formatReport(range, violations));
+      out(formatReport(effective, violations));
       return violations.length === 0 ? 0 : 1;
     }
     if (violations.length === 0) {
-      out(`No dependencies violate ${range}.`);
+      out(`No dependencies violate ${effective}.`);
       return 0;
     }
-    for (const violation of violations) out(formatViolation(violation, range));
+    for (const violation of violations) out(formatViolation(violation, effective));
     return 1;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -91,11 +100,38 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
 }
 
+function applyMinVersion(range: string, minVersion?: string): string {
+  if (!minVersion) return range;
+  const overlap = intersectRanges(range, `>=${minVersion}`);
+  if (!overlap) throw new Error(`check: --min-version ${minVersion} does not overlap ${range}`);
+  return overlap;
+}
+
+function runIntersect(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): number {
+  if (args.length !== 2 || args.some((arg) => arg.startsWith("-"))) {
+    err(`intersect: expected <range> <range>\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const overlap = intersectRanges(args[0], args[1]);
+    out(overlap ? `overlap: ${overlap}` : "no overlap");
+    return overlap ? 0 : 1;
+  } catch (error) {
+    err(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+}
+
 interface ParsedCheck {
   ok: true;
   json: boolean;
   dir: string;
   range: string;
+  minVersion?: string;
 }
 
 interface RejectedCheck {
@@ -302,10 +338,21 @@ interface ParsedSort {
 
 function parseCheckArgs(args: string[]): ParsedCheck | RejectedCheck {
   let json = false;
+  let minVersion: string | undefined;
   const positionals: string[] = [];
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (arg === "--json") {
       json = true;
+      continue;
+    }
+    if (arg === "--min-version" || arg.startsWith("--min-version=")) {
+      const value = arg === "--min-version" ? args[++i] : arg.slice("--min-version=".length);
+      if (!value || value.startsWith("-")) {
+        return { ok: false, json, message: "check: --min-version requires a version" };
+      }
+      if (!parse(value)) return { ok: false, json, message: `check: invalid semver: ${value}` };
+      minVersion = value.trim();
       continue;
     }
     if (arg.startsWith("-")) return { ok: false, json, message: `check: unknown option ${arg}` };
@@ -314,7 +361,7 @@ function parseCheckArgs(args: string[]): ParsedCheck | RejectedCheck {
   if (positionals.length !== 2) {
     return { ok: false, json, message: "check: expected <dir> <range>" };
   }
-  return { ok: true, json, dir: positionals[0], range: positionals[1] };
+  return { ok: true, json, dir: positionals[0], range: positionals[1], minVersion };
 }
 
 if (import.meta.main) {

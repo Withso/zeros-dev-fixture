@@ -138,7 +138,7 @@ test("a prerelease violates a release range and build metadata does not", async 
 
 test("prints help and rejects bad invocation", async () => {
   assert.equal(await check(), 0);
-  assert.match(out[0], /Usage: r8-semver check \[--json\] <dir> <range>/);
+  assert.match(out[0], /Usage: r8-semver check \[--json\] \[--min-version <version>\] <dir> <range>/);
   out = [];
   assert.equal(await check("--help"), 0);
   assert.match(out[0], /skipping node_modules/);
