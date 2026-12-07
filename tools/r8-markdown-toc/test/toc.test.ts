@@ -8,6 +8,7 @@ import {
   DEFAULT_END,
   DEFAULT_START,
   TocError,
+  formatTocJson,
   headingPlainText,
   slugify,
   updateMarkdown,
@@ -39,6 +40,28 @@ function expectUpdate(
 function labels(result: UpdateResult): Array<[number, string, string]> {
   return result.headings.map((heading) => [heading.level, heading.text, heading.slug]);
 }
+
+describe("JSON result", () => {
+  test("prints one indented record per source", () => {
+    const rendered = formatTocJson([
+      {
+        source: "stdin",
+        changed: true,
+        headings: [{ level: 1, text: "Title", slug: "title", line: 1 }],
+        markdown: "# Title\n",
+      },
+    ]);
+    assert.equal(rendered, `${JSON.stringify(JSON.parse(rendered), null, 2)}\n`);
+    assert.deepEqual(JSON.parse(rendered), [
+      {
+        source: "stdin",
+        changed: true,
+        headings: [{ level: 1, text: "Title", slug: "title", line: 1 }],
+        markdown: "# Title\n",
+      },
+    ]);
+  });
+});
 
 describe("heading text and slugs", () => {
   test("strips inline markup and keeps literal escapes and code", () => {

@@ -109,6 +109,8 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /Usage: r8-markdown-toc/);
       assert.match(result.stdout, /--check/);
       assert.match(result.stdout, /--stdout/);
+      assert.match(result.stdout, /--format <name>/);
+      assert.match(result.stdout, /--format json/);
       assert.match(result.stdout, /--min-level <N>/);
       assert.match(result.stdout, /--max-level <N>/);
       assert.match(result.stdout, /--max-depth <N>/);
@@ -161,6 +163,10 @@ describe("argument parsing", () => {
       [["--check=yes"], /--check does not take a value/],
       [["--stdout=1"], /--stdout does not take a value/],
       [["--stdin=1"], /--stdin does not take a value/],
+      [["--format"], /missing value for --format/],
+      [["--format="], /missing value for --format/],
+      [["--format", "--stdin"], /missing value for --format/],
+      [["--format", "yaml"], /--format expects markdown or json, got yaml/],
       [["--skip-title=1"], /--skip-title does not take a value/],
       [["--version=1"], /--version does not take a value/],
       [["--help=1"], /--help does not take a value/],
@@ -225,6 +231,9 @@ describe("argument parsing", () => {
       "C",
       "--end=D",
       "--skip-title",
+      "--format",
+      "json",
+      "--format=markdown",
       "--stdout",
       "--",
       "--check",
@@ -232,6 +241,9 @@ describe("argument parsing", () => {
     assert.equal(parsed.help, false);
     assert.equal(parsed.check, false);
     assert.equal(parsed.stdout, true);
+    assert.equal(parsed.format, "markdown");
+    assert.equal(parseArgs(["--format", "json"]).format, "json");
+    assert.equal(parseArgs(["note.md"]).format, "markdown");
     assert.equal(parsed.skipTitle, true);
     assert.equal(parsed.minLevel, 3);
     assert.equal(parsed.maxLevel, 4);
@@ -302,7 +314,7 @@ describe("updating and checking", () => {
     );
   });
 
-  test("reads standard input and can check it", () => {
+  test("reads standard input and can print markdown or json", () => {
     const updated = capture(["--stdin"], {}, "# A\n");
     assert.equal(updated.code, 0);
     assert.equal(updated.stdinReads, 1);
@@ -320,6 +332,60 @@ describe("updating and checking", () => {
     assert.equal(clean.code, 0);
     assert.equal(clean.stdout, "");
     assert.equal(clean.stderr, "");
+
+    const json = capture(["--stdin", "--format", "json", "--exclude", "^Skip$"], {}, "# Keep\n\n## Skip\n");
+    assert.equal(json.code, 0);
+    assert.equal(json.stderr, "");
+    assert.equal(json.stdinReads, 1);
+    assert.deepEqual(json.written, []);
+    const parsed = JSON.parse(json.stdout) as Array<{
+      source: string;
+      changed: boolean;
+      headings: Array<{ level: number; text: string; slug: string; line: number }>;
+      markdown: string;
+    }>;
+    assert.equal(json.stdout, `${JSON.stringify(parsed, null, 2)}\n`);
+    assert.equal(parsed.length, 1);
+    const record = parsed[0];
+    assert.ok(record);
+    assert.equal(record.source, "stdin");
+    assert.equal(record.changed, true);
+    assert.deepEqual(record.headings, [{ level: 1, text: "Keep", slug: "keep", line: 1 }]);
+    assert.equal(record.markdown, updateMarkdown("# Keep\n\n## Skip\n", { exclude: ["^Skip$"] }).markdown);
+
+    const checked = capture(["--check", "--format=json", "--stdin"], {}, "# Keep\n");
+    assert.equal(checked.code, 1);
+    assert.equal(checked.stderr, "");
+    assert.equal(JSON.parse(checked.stdout)[0].changed, true);
+    assert.deepEqual(checked.written, []);
+
+    const currentJson = capture(["--stdin", "--check", "--format", "json"], {}, current);
+    assert.equal(currentJson.code, 0);
+    assert.equal(currentJson.stderr, "");
+    assert.equal(JSON.parse(currentJson.stdout)[0].changed, false);
+    assert.equal(JSON.parse(currentJson.stdout)[0].markdown, current);
+  });
+
+  test("--format json reports files and does not edit them", () => {
+    const files = { "a.md": "# A\n", "b.md": "# B\n\n## B\n" };
+    const result = capture(["--format", "json", "a.md", "b.md"], files);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(result.written, []);
+    const parsed = JSON.parse(result.stdout) as Array<{ source: string; markdown: string; headings: unknown[] }>;
+    assert.deepEqual(
+      parsed.map((record) => record.source),
+      ["a.md", "b.md"],
+    );
+    assert.equal(parsed[0]?.markdown, updateMarkdown("# A\n").markdown);
+    assert.equal(parsed[1]?.markdown, updateMarkdown("# B\n\n## B\n").markdown);
+    assert.equal((parsed[1]?.headings as Array<{ slug: string }>).at(-1)?.slug, "b-1");
+
+    const blocked = capture(["--format", "json", "a.md", "missing.md"], files);
+    assert.equal(blocked.code, 1);
+    assert.equal(blocked.stdout, "");
+    assert.deepEqual(blocked.written, []);
+    assert.match(blocked.stderr, /input file not found: missing.md/);
   });
 
   test("names unreadable files, binary input, and write failures", () => {
@@ -661,6 +727,21 @@ describe("executable and fixtures", () => {
     assert.equal(piped.status, 0, piped.stderr);
     assert.equal(piped.stderr, "");
     assert.equal(piped.stdout, updateMarkdown("# Piped\n").markdown);
+
+    const json = runCli(["--format", "json", "--stdin"], undefined, "# Piped\n\n## Piped\n");
+    assert.equal(json.status, 0, json.stderr);
+    assert.equal(json.stderr, "");
+    const parsed = JSON.parse(json.stdout) as Array<{
+      source: string;
+      headings: Array<{ slug: string }>;
+      markdown: string;
+    }>;
+    assert.equal(parsed[0]?.source, "stdin");
+    assert.deepEqual(
+      parsed[0]?.headings.map((heading) => heading.slug),
+      ["piped", "piped-1"],
+    );
+    assert.equal(parsed[0]?.markdown, updateMarkdown("# Piped\n\n## Piped\n").markdown);
 
     const stale = runCli(["--check", "--stdin"], undefined, "# Piped\n");
     assert.equal(stale.status, 1);

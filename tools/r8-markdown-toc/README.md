@@ -36,12 +36,20 @@ already current is left untouched, including its modification time.
 node src/cli.ts README.md docs/guide.md
 node src/cli.ts --stdout chapter.md
 node src/cli.ts --stdin < chapter.md
+node src/cli.ts --stdin --format json < chapter.md
 ```
 
 `--stdout` prints the updated document and does not edit the file. With more
 than one file, the documents are concatenated in argument order. `--stdin`
-reads one document from standard input and writes the result to standard
-output. Use files or `--stdin`, not both.
+reads one Markdown document from standard input and writes the result to
+standard output. Use files or `--stdin`, not both.
+
+`--format markdown` is the default and writes that updated document.
+`--format json` writes a JSON array instead, and does not edit files. Each
+element has `source`, `changed`, `headings`, and `markdown`. A heading has
+`level`, `text`, `slug`, and `line`. With `--stdin`, `source` is `stdin`.
+`--check --format json` still exits 1 when a document would change, and the
+JSON array is the only output.
 
 Paths are relative to the current working directory. Put `--` before a path
 that starts with a dash. A path of `-` is a file name, not standard input.
@@ -52,6 +60,7 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
+| `--format <name>` | `markdown` (default) or `json`. JSON is printed to standard output and does not edit files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
 | `--max-depth <N>` | Nested list levels to keep, from 1 to 6. The default is 6. |
@@ -60,7 +69,7 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
-| `--stdin` | Read Markdown from standard input. |
+| `--stdin` | Read Markdown from standard input and write the result to standard output. |
 | `--version` | Print `r8-markdown-toc <version>` and exit. |
 | `-h`, `--help` | Show help. |
 

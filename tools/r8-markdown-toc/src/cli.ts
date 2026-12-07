@@ -9,8 +9,10 @@ import {
   TocError,
   compileExclude,
   isBullet,
+  formatTocJson,
   updateMarkdown,
   type Bullet,
+  type TocJsonRecord,
   type TocOptions,
 } from "./toc.ts";
 
@@ -39,6 +41,7 @@ Pass files or --stdin.
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
   --stdout               Print updated Markdown instead of editing files
+  --format <name>        Result format: markdown (default) or json
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
   --max-depth <N>        Nested list levels to include, from 1 to 6 (default: 6)
@@ -47,7 +50,7 @@ Options:
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
-  --stdin                Read Markdown from standard input
+  --stdin                Read Markdown from standard input and write the result to standard output
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -86,6 +89,14 @@ notes". Use ^ and $ to match the whole heading. Repeat --exclude to combine
 patterns. A heading is omitted when any pattern matches. Matching is
 case-sensitive.
 
+--stdin reads one Markdown document from standard input and writes the
+result to standard output. It cannot be combined with file arguments.
+--format markdown, the default, writes the updated document. --format json
+writes a JSON array of {"source","changed","headings","markdown"} objects
+and does not edit files. Each heading is {"level","text","slug","line"}.
+With --stdin the source is "stdin". --check with --format json still exits
+1 when a document would change, and the JSON is the only output.
+
 The list is nested. A heading one level deeper than its parent is indented
 under that parent. Unordered markers take two spaces. An ordered child is
 indented by the width of each ancestor marker, so the child of "10." stays
@@ -108,7 +119,16 @@ Examples:
   r8-markdown-toc --exclude '^Draft' --exclude 'Internal' chapter.md
   r8-markdown-toc --bullet 1. --stdout chapter.md
   r8-markdown-toc --stdin < chapter.md
+  r8-markdown-toc --stdin --format json < chapter.md
 `;
+
+export const OUTPUT_FORMATS = ["markdown", "json"] as const;
+
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+
+export function isOutputFormat(value: string): value is OutputFormat {
+  return (OUTPUT_FORMATS as readonly string[]).includes(value);
+}
 
 export class CliError extends Error {
   constructor(message: string) {
@@ -123,6 +143,7 @@ export interface CliArgs {
   check: boolean;
   stdout: boolean;
   stdin: boolean;
+  format: OutputFormat;
   skipTitle: boolean;
   minLevel: number;
   maxLevel: number;
@@ -167,6 +188,7 @@ function baseArgs(): CliArgs {
     check: false,
     stdout: false,
     stdin: false,
+    format: "markdown",
     skipTitle: false,
     minLevel: 1,
     maxLevel: 6,
@@ -241,6 +263,13 @@ function parseMarker(flag: string, value: string): string {
   return trimmed;
 }
 
+function parseFormat(value: string): OutputFormat {
+  if (isOutputFormat(value)) {
+    return value;
+  }
+  throw new CliError(`--format expects markdown or json, got ${value}`);
+}
+
 function parseExclude(value: string): string {
   if (value.length === 0) {
     throw new CliError("--exclude expects a regular expression");
@@ -301,6 +330,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--stdin", arg);
+    if (arg === "--format" || arg.startsWith("--format=")) {
+      const value = readOptionValue("--format", arg, argv, index);
+      if (arg === "--format") {
+        index += 1;
+      }
+      args.format = parseFormat(value);
+      continue;
+    }
     if (arg === "--skip-title") {
       args.skipTitle = true;
       continue;
@@ -489,6 +526,16 @@ function renderSource(text: string, options: TocOptions): string {
   return updateMarkdown(text, options).markdown;
 }
 
+function jsonRecord(source: string, text: string, options: TocOptions): TocJsonRecord {
+  const updated = updateMarkdown(text, options);
+  return {
+    source,
+    changed: updated.changed,
+    headings: updated.headings,
+    markdown: updated.markdown,
+  };
+}
+
 export function main(argv: readonly string[], io: CliIo = defaultIo): number {
   try {
     const args = parseArgs(argv);
@@ -507,6 +554,21 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     }
 
     const options = optionsFromArgs(args);
+    if (args.format === "json") {
+      const records: TocJsonRecord[] = [];
+      if (args.stdin) {
+        records.push(jsonRecord("stdin", readStandardInput(io), options));
+      } else {
+        for (const filePath of args.files) {
+          records.push(jsonRecord(filePath, readTextFile(io, filePath), options));
+        }
+      }
+      io.writeStdout(formatTocJson(records));
+      if (args.check && records.some((record) => record.changed)) {
+        return 1;
+      }
+      return 0;
+    }
     if (args.stdin) {
       const text = readStandardInput(io);
       const updated = updateMarkdown(text, options);

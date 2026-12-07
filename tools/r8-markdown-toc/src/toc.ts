@@ -49,6 +49,17 @@ export interface UpdateResult {
   headings: Heading[];
 }
 
+export interface TocJsonRecord {
+  source: string;
+  changed: boolean;
+  headings: Heading[];
+  markdown: string;
+}
+
+export function formatTocJson(records: readonly TocJsonRecord[]): string {
+  return `${JSON.stringify(records, null, 2)}\n`;
+}
+
 export class TocError extends Error {
   constructor(message: string) {
     super(message);
