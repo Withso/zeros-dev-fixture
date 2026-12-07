@@ -1,20 +1,26 @@
+import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
+import { bump, type Release } from "./bump.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
 
 const USAGE = `Usage: r8-semver check [--json] <dir> <range>
+       r8-semver bump [--dry-run] [--preid <id>] <dir> <major|minor|patch|prerelease>
 
-Report package.json dependency declarations under <dir> that violate <range>.
-Scans nested package.json files, skipping node_modules and .git.
-Checks dependencies, devDependencies, optionalDependencies, and peerDependencies.
+check  Report package.json dependency declarations under <dir> that violate <range>.
+       Scans nested package.json files, skipping node_modules and .git.
+       Checks dependencies, devDependencies, optionalDependencies, and peerDependencies.
+       Ranges can be comparators, caret or tilde, x-ranges (1.x, 1.2.*),
+       hyphen ranges (1.2.3 - 2.3.4), and || unions. Quote a range that contains
+       spaces. A declaration violates the range when a version it accepts falls
+       outside the range. Git, file, link, and tag specs are violations too.
+       --json  Print one JSON report on stdout instead of text lines.
 
-Ranges can be comparators, caret or tilde, x-ranges (1.x, 1.2.*),
-hyphen ranges (1.2.3 - 2.3.4), and || unions. Quote a range that contains
-spaces. A declaration violates the range when a version it accepts falls
-outside the range. Git, file, link, and tag specs are violations too.
+bump   Rewrite the version field of package.json files under <dir>.
+       Skips node_modules, .git, and files with no version field.
+       --dry-run  Print the rewrites without writing files.
+       --preid    Prerelease identifier. Only valid when the release is prerelease.
 
---json  Print one JSON report on stdout instead of text lines.
-
-Exit status is 0 when nothing violates, 1 when something does, and 2
-when the arguments, the range, or a package.json cannot be read.`;
+Exit status is 0 on success, 1 when check finds violations, and 2
+when the arguments or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -30,6 +36,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     out(USAGE);
     return 0;
   }
+  if (command === "bump") return runBump(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -74,6 +81,85 @@ interface RejectedCheck {
   ok: false;
   json: boolean;
   message: string;
+}
+
+const RELEASES = new Set<Release>(["major", "minor", "patch", "prerelease"]);
+
+function isRelease(value: string): value is Release {
+  return RELEASES.has(value as Release);
+}
+
+async function runBump(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseBumpArgs(args);
+  if (!parsed.ok) {
+    err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const changes = await bumpPackageVersions(parsed.dir, parsed.release, {
+      dryRun: parsed.dryRun,
+      preid: parsed.preid,
+    });
+    if (changes.length === 0) {
+      out("No package versions to bump.");
+      return 0;
+    }
+    for (const change of changes) out(formatBump(change, parsed.dryRun));
+    return 0;
+  } catch (error) {
+    err(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+}
+
+function parseBumpArgs(args: string[]): ParsedBump | RejectedCheck {
+  let dryRun = false;
+  let preid: string | undefined;
+  const positionals: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (arg === "--preid" || arg.startsWith("--preid=")) {
+      const value = arg === "--preid" ? args[++i] : arg.slice("--preid=".length);
+      if (!value || value.startsWith("-")) return { ok: false, json: false, message: "bump: --preid requires an identifier" };
+      preid = value;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json: false, message: `bump: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) {
+    return { ok: false, json: false, message: "bump: expected <dir> <major|minor|patch|prerelease>" };
+  }
+  const [dir, release] = positionals;
+  if (!isRelease(release)) return { ok: false, json: false, message: `bump: invalid release ${release}` };
+  if (preid !== undefined && release !== "prerelease") {
+    return { ok: false, json: false, message: "bump: --preid is only valid for prerelease" };
+  }
+  if (preid !== undefined) {
+    try {
+      bump("0.0.0", "prerelease", preid);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, json: false, message: `bump: ${message}` };
+    }
+  }
+  return { ok: true, dir, release, dryRun, preid };
+}
+
+interface ParsedBump {
+  ok: true;
+  dir: string;
+  release: Release;
+  dryRun: boolean;
+  preid?: string;
 }
 
 function parseCheckArgs(args: string[]): ParsedCheck | RejectedCheck {

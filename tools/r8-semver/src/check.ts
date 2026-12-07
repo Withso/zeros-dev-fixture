@@ -1,5 +1,6 @@
-import { readdir, readFile, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { listPackageJsonFiles, toPosix } from "./packages.ts";
 import { covers } from "./range.ts";
 
 export const DEP_FIELDS = [
@@ -21,30 +22,11 @@ export interface Violation {
   reason: ViolationReason;
 }
 
-const SKIP_DIRS = new Set(["node_modules", ".git"]);
-
 export class CheckError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CheckError";
   }
-}
-
-function posix(rel: string): string {
-  return rel.split(sep).join("/");
-}
-
-function skipped(rel: string): boolean {
-  return posix(rel).split("/").some((part) => SKIP_DIRS.has(part));
-}
-
-async function packageFiles(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { recursive: true });
-  return entries
-    .map((entry) => entry.toString())
-    .filter((rel) => rel === "package.json" || rel.endsWith(`${sep}package.json`) || rel.endsWith("/package.json"))
-    .filter((rel) => !skipped(rel))
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 async function readPackage(abs: string, rel: string): Promise<Record<string, unknown>> {
@@ -93,8 +75,8 @@ export async function findViolations(dir: string, range: string): Promise<Violat
   }
 
   const violations: Violation[] = [];
-  for (const rel of await packageFiles(dir)) {
-    const file = posix(rel);
+  for (const rel of await listPackageJsonFiles(dir)) {
+    const file = toPosix(rel);
     const pkg = await readPackage(join(dir, rel), file);
     for (const field of DEP_FIELDS) {
       const block = pkg[field];
