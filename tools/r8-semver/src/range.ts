@@ -180,24 +180,93 @@ function expandTilde(
   );
 }
 
+interface Endpoint {
+  major: string;
+  minor?: string;
+  patch?: string;
+  prerelease?: string;
+}
+
+function parseEndpoint(token: string, range: string): Endpoint {
+  let body = token;
+  if (body.startsWith("v") && /[0-9]/.test(body.charAt(1))) body = body.slice(1);
+  const match = VER.exec(body);
+  if (!match) invalid(range);
+  const endpoint = { major: match[1], minor: match[2], patch: match[3], prerelease: match[4] };
+  const partial = isWild(endpoint.major) ||
+    endpoint.minor === undefined ||
+    isWild(endpoint.minor) ||
+    endpoint.patch === undefined ||
+    isWild(endpoint.patch);
+  if (endpoint.prerelease && partial) invalid(range);
+  return endpoint;
+}
+
+/** `1.2.3 - 2.3.4` is `>=1.2.3 <=2.3.4`. A partial end includes the whole component. */
+function expandHyphen(from: string, to: string, range: string): Comparator[] {
+  const start = parseEndpoint(from, range);
+  const end = parseEndpoint(to, range);
+  const comparators: Comparator[] = [];
+  const lower = hyphenLower(start, range);
+  const upper = hyphenUpper(end, range);
+  if (lower) comparators.push({ op: ">=", version: lower });
+  if (upper) comparators.push(upper);
+  return comparators.length > 0 ? comparators : [{ op: "any" }];
+}
+
+function hyphenLower(endpoint: Endpoint, range: string): SemVer | null {
+  if (isWild(endpoint.major)) return null;
+  const major = component(endpoint.major, range);
+  if (endpoint.minor === undefined || isWild(endpoint.minor)) return version(major, 0, 0);
+  const minor = component(endpoint.minor, range);
+  if (endpoint.patch === undefined || isWild(endpoint.patch)) return version(major, minor, 0);
+  return withPrerelease(major, minor, component(endpoint.patch, range), endpoint.prerelease, range);
+}
+
+function hyphenUpper(endpoint: Endpoint, range: string): Comparator | null {
+  if (isWild(endpoint.major)) return null;
+  const major = component(endpoint.major, range);
+  if (endpoint.minor === undefined || isWild(endpoint.minor)) {
+    return { op: "<", version: version(increment(major, range), 0, 0, [0]) };
+  }
+  const minor = component(endpoint.minor, range);
+  if (endpoint.patch === undefined || isWild(endpoint.patch)) {
+    return { op: "<", version: version(major, increment(minor, range), 0, [0]) };
+  }
+  return {
+    op: "<=",
+    version: withPrerelease(major, minor, component(endpoint.patch, range), endpoint.prerelease, range),
+  };
+}
+
+function compileSet(body: string, range: string): Comparator[] {
+  const raw = body.split(/\s+/);
+  const comparators: Comparator[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (/^(>=|<=|>|<|=|\^|~)$/.test(raw[i])) {
+      const following = raw[i + 1];
+      if (!following) invalid(range);
+      comparators.push(...expand(raw[i] + following));
+      i++;
+      continue;
+    }
+    if (raw[i + 1] === "-" && raw[i + 2]) {
+      comparators.push(...expandHyphen(raw[i], raw[i + 2], range));
+      i += 2;
+      continue;
+    }
+    if (raw[i] === "-") invalid(range);
+    comparators.push(...expand(raw[i]));
+  }
+  return comparators;
+}
+
 function compile(range: string): Comparator[][] {
   if (range.trim() === "") invalid("empty");
   return range.split("||").map((set) => {
     const body = set.trim();
     if (!body) invalid(range);
-    const raw = body.split(/\s+/);
-    const tokens: string[] = [];
-    for (let i = 0; i < raw.length; i++) {
-      if (/^(>=|<=|>|<|=|\^|~)$/.test(raw[i])) {
-        const following = raw[i + 1];
-        if (!following) invalid(range);
-        tokens.push(raw[i] + following);
-        i++;
-      } else {
-        tokens.push(raw[i]);
-      }
-    }
-    return tokens.flatMap((token) => expand(token));
+    return compileSet(body, range);
   });
 }
 

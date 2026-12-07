@@ -106,6 +106,34 @@ test("satisfies intersects whitespace and unions ||", () => {
   assert.equal(satisfies("3.0.0", "^1.2 || ^2.0"), false);
 });
 
+test("hyphen ranges include both ends, and a partial end opens that component", () => {
+  assert.equal(satisfies("1.2.3", "1.2.3 - 2.3.4"), true);
+  assert.equal(satisfies("2.0.0", "1.2.3 - 2.3.4"), true);
+  assert.equal(satisfies("2.3.4", "1.2.3 - 2.3.4"), true);
+  assert.equal(satisfies("1.2.2", "1.2.3 - 2.3.4"), false);
+  assert.equal(satisfies("2.3.5", "1.2.3 - 2.3.4"), false);
+  assert.equal(satisfies("2.3.4-rc.1", "1.2.3 - 2.3.4"), false);
+  assert.equal(satisfies("1.2.0", "1.2 - 2.3.4"), true);
+  assert.equal(satisfies("1.1.9", "1.2 - 2.3.4"), false);
+  assert.equal(satisfies("2.3.9", "1.2.3 - 2.3"), true);
+  assert.equal(satisfies("2.4.0", "1.2.3 - 2.3"), false);
+  assert.equal(satisfies("2.9.0", "1.2.3 - 2"), true);
+  assert.equal(satisfies("3.0.0", "1.2.3 - 2"), false);
+  assert.equal(satisfies("1.5.0", "v1.2.3 - v2.0.0"), true);
+  assert.equal(satisfies("1.2.3-alpha.1", "1.2.3-alpha - 1.2.3-beta"), true);
+  assert.equal(satisfies("1.2.3-beta", "1.2.3-alpha - 1.2.3-beta"), true);
+  assert.equal(satisfies("1.2.3-beta.1", "1.2.3-alpha - 1.2.3-beta"), false);
+  assert.equal(satisfies("1.2.3", "1.2.3-alpha - 1.2.3-beta"), false);
+  assert.equal(satisfies("1.4.9", "1.2.x - 1.4.x"), true);
+  assert.equal(satisfies("1.5.0", "1.2.x - 1.4.x"), false);
+  assert.equal(satisfies("4.1.0", "1.2.3 - 2.3.4 || 4.0.0 - 4.2.0"), true);
+  assert.equal(satisfies("3.0.0", "1.2.3 - 2.3.4 || 4.0.0 - 4.2.0"), false);
+  assert.throws(() => satisfies("1.2.3", "1.2.3 -"), /invalid range/);
+  assert.throws(() => satisfies("1.2.3", "1.2.3 - latest"), /invalid range/);
+  assert.equal(satisfies("2.0.0", "1.2.3-2.3.4"), false);
+  assert.equal(satisfies("1.2.3-2.3.4", "1.2.3-2.3.4"), true);
+});
+
 test("partial versions and * match a component range", () => {
   assert.equal(satisfies("1.2.0", "1.2"), true);
   assert.equal(satisfies("1.2.9", "1.2.x"), true);

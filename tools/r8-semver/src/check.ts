@@ -118,3 +118,30 @@ export function formatViolation(violation: Violation, range: string): string {
     : `does not satisfy ${range}`;
   return `${violation.file} [${violation.field}] ${violation.name}: ${violation.spec} ${why}`;
 }
+
+export interface CheckReport {
+  range: string;
+  ok: boolean;
+  violations: Array<{
+    file: string;
+    field: DepField;
+    name: string;
+    spec: string;
+    reason: ViolationReason;
+  }>;
+}
+
+export function formatReport(range: string, violations: readonly Violation[]): string {
+  const report: CheckReport = {
+    range,
+    ok: violations.length === 0,
+    violations: violations.map((violation) => ({
+      file: violation.file,
+      field: violation.field,
+      name: violation.name,
+      spec: violation.spec,
+      reason: violation.reason,
+    })),
+  };
+  return JSON.stringify(report, null, 2);
+}

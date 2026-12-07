@@ -138,7 +138,7 @@ test("a prerelease violates a release range and build metadata does not", async 
 
 test("prints help and rejects bad invocation", async () => {
   assert.equal(await check(), 0);
-  assert.match(out[0], /Usage: r8-semver check <dir> <range>/);
+  assert.match(out[0], /Usage: r8-semver check \[--json\] <dir> <range>/);
   out = [];
   assert.equal(await check("--help"), 0);
   assert.match(out[0], /skipping node_modules/);
@@ -194,6 +194,114 @@ test("an empty tree reports that nothing violates the range", async () => {
   });
   assert.equal(await check("check", dir, "^5.0.0"), 0);
   assert.deepEqual(out, ["No dependencies violate ^5.0.0."]);
+});
+
+test("a hyphen policy reports versions outside 1.2.3 - 2.3.4", async () => {
+  await writePkg("package.json", {
+    dependencies: {
+      hi: "2.3.4",
+      lo: "1.2.2",
+      mid: "2.0.0",
+      partial: "1.2.3 - 2",
+      past: "2.3.5",
+      span: "1.5.0 - 2.0.0",
+      wide: "1.0.0 - 2.0.0",
+    },
+  });
+  assert.equal(await check("check", dir, "1.2.3 - 2.3.4"), 1);
+  assert.deepEqual(out, [
+    "package.json [dependencies] lo: 1.2.2 does not satisfy 1.2.3 - 2.3.4",
+    "package.json [dependencies] partial: 1.2.3 - 2 does not satisfy 1.2.3 - 2.3.4",
+    "package.json [dependencies] past: 2.3.5 does not satisfy 1.2.3 - 2.3.4",
+    "package.json [dependencies] wide: 1.0.0 - 2.0.0 does not satisfy 1.2.3 - 2.3.4",
+  ]);
+});
+
+test("x-range and || policies accept only declarations inside them", async () => {
+  await writePkg("package.json", {
+    dependencies: {
+      any: "*",
+      next: "2.0.0",
+      same: "1.x",
+      star: "1.2.*",
+      patch: "1.2.9",
+    },
+  });
+  assert.equal(await check("check", dir, "1.x"), 1);
+  assert.deepEqual(out, [
+    "package.json [dependencies] any: * does not satisfy 1.x",
+    "package.json [dependencies] next: 2.0.0 does not satisfy 1.x",
+  ]);
+
+  out = [];
+  await writePkg("package.json", {
+    dependencies: {
+      both: "1.4.0 || 3.2.0",
+      mixed: "1.4.0 || 2.0.0",
+      one: "1.4.0",
+      other: "3.1.0",
+      outside: "2.0.0",
+    },
+  });
+  assert.equal(await check("check", dir, "^1.2 || ^3.0"), 1);
+  assert.deepEqual(out, [
+    "package.json [dependencies] mixed: 1.4.0 || 2.0.0 does not satisfy ^1.2 || ^3.0",
+    "package.json [dependencies] outside: 2.0.0 does not satisfy ^1.2 || ^3.0",
+  ]);
+});
+
+test("--json prints one report for violations and for a clean tree", async () => {
+  await writePkg("package.json", {
+    dependencies: { local: "file:../local", marked: "2.0.0", ok: "1.2.4" },
+  });
+  for (const argv of [
+    ["check", "--json", dir, "1.2.*"],
+    ["check", dir, "--json", "1.2.*"],
+    ["check", dir, "1.2.*", "--json"],
+  ]) {
+    out = [];
+    err = [];
+    assert.equal(await check(...argv), 1);
+    assert.deepEqual(err, []);
+    assert.deepEqual(JSON.parse(out[0]), {
+      range: "1.2.*",
+      ok: false,
+      violations: [
+        { file: "package.json", field: "dependencies", name: "local", spec: "file:../local", reason: "not-semver" },
+        { file: "package.json", field: "dependencies", name: "marked", spec: "2.0.0", reason: "outside" },
+      ],
+    });
+  }
+
+  out = [];
+  await writePkg("package.json", { dependencies: { ok: "1.2.3 - 1.2.9" } });
+  assert.equal(await check("check", "--json", dir, "1.2.*"), 0);
+  assert.deepEqual(JSON.parse(out[0]), { range: "1.2.*", ok: true, violations: [] });
+});
+
+test("--json reports usage and range failures as JSON", async () => {
+  assert.equal(await check("check", "--json", dir), 2);
+  assert.deepEqual(JSON.parse(out[0]), { ok: false, error: "check: expected <dir> <range>" });
+  assert.deepEqual(err, []);
+
+  out = [];
+  assert.equal(await check("check", "--json", "--nope"), 2);
+  assert.deepEqual(JSON.parse(out[0]), { ok: false, error: "check: unknown option --nope" });
+
+  out = [];
+  err = [];
+  assert.equal(await check("check", dir, "^1.2", "--yaml"), 2);
+  assert.match(err[0], /unknown option --yaml/);
+  assert.deepEqual(out, []);
+
+  out = [];
+  err = [];
+  assert.equal(await check("check", "--json", dir, "1.2.3 -"), 2);
+  assert.deepEqual(err, []);
+  const body = JSON.parse(out[0]) as { ok: boolean; range: string; error: string };
+  assert.equal(body.ok, false);
+  assert.equal(body.range, "1.2.3 -");
+  assert.match(body.error, /invalid range/);
 });
 
 test("runs as a script and returns the violation status", async () => {
