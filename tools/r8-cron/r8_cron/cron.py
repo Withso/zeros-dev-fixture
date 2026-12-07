@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import heapq
+import json
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -231,11 +232,11 @@ def next_runs(
     timezone-aware.
     """
     if isinstance(count, bool) or not isinstance(count, int):
-        raise CronError("count must be an integer")
+        raise _labeled("count must be an integer", "count")
     if count < 1:
-        raise CronError("count must be >= 1")
+        raise _labeled("count must be >= 1", "count")
     if count > MAX_COUNT:
-        raise CronError(f"count must be <= {MAX_COUNT}")
+        raise _labeled(f"count must be <= {MAX_COUNT}", "count")
 
     schedule = parse(expression)
     zone = _load_zone(tz)
@@ -277,8 +278,9 @@ def next_runs(
         _emit_ready(heap, _earliest_real_instant(limit, zone), moment, inclusive, results, count)
 
     if len(results) < count:
-        raise CronError(
-            f"found {len(results)} run(s) within the search horizon for {schedule.expression!r}"
+        raise _labeled(
+            f"found {len(results)} run(s) within the search horizon for {schedule.expression!r}",
+            "expression",
         )
     return results
 
@@ -304,12 +306,17 @@ def _explain_command(argv: list[str]) -> int:
         "expression",
         help="5-field cron expression (minute hour dom month dow) or @alias",
     )
+    _add_json_option(parser)
     args = parser.parse_args(argv)
     try:
-        print(explain(args.expression))
+        description = explain(args.expression)
     except CronError as exc:
-        print(str(exc), file=sys.stderr)
+        _emit_error(exc, json_output=args.json, payload={"expression": args.expression})
         return 2
+    if args.json:
+        _print_json({"expression": args.expression, "description": description})
+    else:
+        print(description)
     return 0
 
 
@@ -360,15 +367,36 @@ def _validate_command(argv: list[str]) -> int:
         "path",
         help="file of expressions; blank lines and # comments are ignored",
     )
+    _add_json_option(parser)
     args = parser.parse_args(argv)
     try:
         text = Path(args.path).read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
-        print(f"cannot read {args.path}: {exc}", file=sys.stderr)
+        message = f"cannot read {args.path}: {exc}"
+        if args.json:
+            _print_json({"ok": False, "error": message})
+        else:
+            print(message, file=sys.stderr)
         return 2
     issues = validate_text(text)
-    for issue in issues:
-        print(issue.format())
+    if args.json:
+        _print_json(
+            {
+                "ok": not issues,
+                "errors": [
+                    {
+                        "line": issue.line,
+                        "expression": issue.expression,
+                        "field": issue.field,
+                        "reason": issue.reason,
+                    }
+                    for issue in issues
+                ],
+            }
+        )
+    else:
+        for issue in issues:
+            print(issue.format())
     return 1 if issues else 0
 
 
@@ -383,6 +411,7 @@ def _next_command(argv: list[str] | None) -> int:
             "  r8-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r8-cron explain '0 9 * * MON-FRI'\n"
             "  r8-cron validate cron-list.txt\n"
+            "  r8-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -412,6 +441,7 @@ def _next_command(argv: list[str] | None) -> int:
         action="store_true",
         help="include the start instant when it is itself a run time",
     )
+    _add_json_option(parser)
     args = parser.parse_args(argv)
     try:
         zone = _load_zone(args.tz)
@@ -424,11 +454,43 @@ def _next_command(argv: list[str] | None) -> int:
             inclusive=args.inclusive,
         )
     except CronError as exc:
-        print(str(exc), file=sys.stderr)
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz},
+        )
         return 2
-    for run in runs:
-        print(run.isoformat(timespec="seconds"))
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json({"expression": args.expression, "timezone": args.tz, "runs": stamps})
+    else:
+        for stamp in stamps:
+            print(stamp)
     return 0
+
+
+def _add_json_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="print JSON instead of plain text")
+
+
+def _print_json(payload: object) -> None:
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
+def _emit_error(exc: CronError, *, json_output: bool, payload: dict[str, object]) -> None:
+    if not json_output:
+        print(str(exc), file=sys.stderr)
+        return
+    body = dict(payload)
+    body["error"] = {
+        "field": exc.field or "expression",
+        "reason": exc.reason or str(exc),
+    }
+    _print_json(body)
+
+
+def _labeled(message: str, field: str) -> CronError:
+    return CronError(message, field=field, reason=message)
 
 
 def _is_unrestricted(field: str) -> bool:
@@ -579,7 +641,7 @@ def _load_zone(tz: str | ZoneInfo) -> ZoneInfo:
     try:
         return ZoneInfo(tz)
     except ZoneInfoNotFoundError as exc:
-        raise CronError(f"unknown timezone: {tz}") from exc
+        raise _labeled(f"unknown timezone: {tz}", "timezone") from exc
 
 
 def _parse_start(value: str, zone: ZoneInfo) -> datetime:
@@ -591,7 +653,7 @@ def _parse_start(value: str, zone: ZoneInfo) -> datetime:
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError as exc:
-        raise CronError(f"invalid start time: {value!r}") from exc
+        raise _labeled(f"invalid start time: {value!r}", "start") from exc
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=zone)
     return parsed.astimezone(zone)
