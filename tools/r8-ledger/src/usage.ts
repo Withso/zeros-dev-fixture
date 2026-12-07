@@ -13,6 +13,8 @@ Commands:
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]
         Print postings as CSV
+  import <file.csv>
+        Append entries from a CSV file in the export format
   budget set <account> <YYYY-MM> <amount>
         Set one account's spending limit for a month
   budget remove <account> <YYYY-MM>

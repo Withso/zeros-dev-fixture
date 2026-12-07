@@ -6,6 +6,7 @@ import { balanceCommand } from "./commands/balance.ts";
 import { budgetCommand } from "./commands/budget.ts";
 import { exportCommand } from "./commands/export.ts";
 import { helpCommand } from "./commands/help.ts";
+import { importCommand } from "./commands/import.ts";
 import { recurringCommand } from "./commands/recurring.ts";
 import { reportCommand } from "./commands/report.ts";
 import { UsageError } from "./errors.ts";
@@ -35,6 +36,8 @@ export function run(argv: string[], options: PathOptions = {}): RunResult {
         return { code: 0, stdout: reportCommand(args, path), stderr: "" };
       case "export":
         return { code: 0, stdout: exportCommand(args, path), stderr: "" };
+      case "import":
+        return { code: 0, stdout: importCommand(args, path), stderr: "" };
       case "budget":
         return { code: 0, stdout: budgetCommand(args, path), stderr: "" };
       case "recurring":
