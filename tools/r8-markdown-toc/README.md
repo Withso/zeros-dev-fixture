@@ -63,9 +63,11 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 | `--format <name>` | `markdown` (default) or `json`. JSON is printed to standard output and does not edit files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
-| `--max-depth <N>` | Nested list levels to keep, from 1 to 6. The default is 6. |
+| `--min-depth <N>` | Shallowest nested list level to keep, from 1 to 6. The default is 1. |
+| `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
 | `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
 | `--bullet <marker>` | List marker: `-`, `*`, `+`, or `1.`. The default is `-`. |
+| `--numbered` | Number the list. Same as `--bullet 1.`. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
@@ -75,8 +77,10 @@ that starts with a dash. A path of `-` is a file name, not standard input.
 
 The last value wins when an option is repeated, except `--exclude`, which
 adds a pattern. `--min-level` cannot be greater than `--max-level`.
-`--check` cannot be combined with `--stdout`. `--check`, `--stdout`,
-`--skip-title`, and `--stdin` do not take values.
+`--check` cannot be combined with `--stdout`. `--min-depth` cannot be
+greater than `--max-depth`. `--check`, `--stdout`, `--skip-title`,
+`--numbered`, and `--stdin` do not take values. When both `--numbered` and
+`--bullet` are set, the last one wins.
 
 The default markers are:
 
@@ -146,8 +150,8 @@ The fragment is a GitHub-style slug:
   as in `Rock & Roll` → `rock--roll`.
 - The first repeated slug is unchanged. Later copies end in `-1`, `-2`, and
   so on, including a heading whose text already ends in that suffix. A
-  heading omitted by `--skip-title`, `--max-depth`, `--exclude`, or the level
-  range still uses up its slug.
+  heading omitted by `--skip-title`, `--min-depth`, `--max-depth`,
+  `--exclude`, or the level range still uses up its slug.
 
 An empty heading is labeled `(empty)`.
 
@@ -172,10 +176,13 @@ Without `--check` or `--stdout`, files are updated in order. A later error
 leaves earlier updates in place.
 
 Each deeper heading is a nested list item. Depth is counted from the
-shallowest heading that remains after `--min-level`, `--max-level`, and
-`--skip-title`. `--max-depth 1` keeps only that top level. `--max-depth 2`
-adds one nested level. The default, 6, keeps every nested level.
+shallowest heading that remains after `--min-level`, `--max-level`,
+`--skip-title`, and `--exclude`. Level 1 is that top list level.
+`--min-depth 2` drops the top level, and the list is indented again from
+what remains. `--max-depth 2` keeps the top level and one nested level.
+The defaults, 1 and 6, keep every nested level.
 
+`--numbered` prints an ordered list, the same result as `--bullet 1.`.
 Unordered markers are indented two spaces per level. An ordered child is
 indented by the width of each ancestor marker, so the child of `10.` is
 indented four spaces and stays inside that item. Skipping the title does

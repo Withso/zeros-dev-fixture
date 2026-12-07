@@ -113,7 +113,9 @@ describe("argument parsing", () => {
       assert.match(result.stdout, /--format json/);
       assert.match(result.stdout, /--min-level <N>/);
       assert.match(result.stdout, /--max-level <N>/);
+      assert.match(result.stdout, /--min-depth <N>/);
       assert.match(result.stdout, /--max-depth <N>/);
+      assert.match(result.stdout, /--numbered/);
       assert.match(result.stdout, /--exclude <pattern>/);
       assert.match(result.stdout, /--bullet <marker>/);
       assert.match(result.stdout, /joined with spaces/);
@@ -182,6 +184,13 @@ describe("argument parsing", () => {
       [["--max-depth", "0"], /--max-depth expects an integer from 1 to 6, got 0/],
       [["--max-depth", "7"], /--max-depth expects an integer from 1 to 6, got 7/],
       [["--max-depth=1.5"], /--max-depth expects an integer from 1 to 6, got 1.5/],
+      [["--min-depth"], /missing value for --min-depth/],
+      [["--min-depth="], /missing value for --min-depth/],
+      [["--min-depth", "--numbered"], /missing value for --min-depth/],
+      [["--min-depth", "0"], /--min-depth expects an integer from 1 to 6, got 0/],
+      [["--min-depth", "7"], /--min-depth expects an integer from 1 to 6, got 7/],
+      [["--min-depth", "4", "--max-depth", "2"], /--min-depth cannot be greater than --max-depth/],
+      [["--numbered=yes"], /--numbered does not take a value/],
       [["--exclude"], /missing value for --exclude/],
       [["--exclude="], /missing value for --exclude/],
       [["--exclude", "--stdout"], /missing value for --exclude/],
@@ -217,7 +226,13 @@ describe("argument parsing", () => {
       "--max-level=4",
       "--max-depth",
       "1",
-      "--max-depth=3",
+      "--max-depth=4",
+      "--min-depth",
+      "1",
+      "--min-depth=2",
+      "--bullet",
+      "*",
+      "--numbered",
       "--exclude",
       "Draft",
       "--exclude=^Old$",
@@ -247,7 +262,11 @@ describe("argument parsing", () => {
     assert.equal(parsed.skipTitle, true);
     assert.equal(parsed.minLevel, 3);
     assert.equal(parsed.maxLevel, 4);
-    assert.equal(parsed.maxDepth, 3);
+    assert.equal(parsed.minDepth, 2);
+    assert.equal(parsed.maxDepth, 4);
+    assert.equal(parseArgs(["--bullet", "*", "--numbered"]).bullet, "1.");
+    assert.equal(parseArgs(["--numbered", "--bullet", "*"]).bullet, "*");
+    assert.equal(parseArgs(["note.md"]).minDepth, 1);
     assert.deepEqual(parsed.exclude, ["Draft", "^Old$"]);
     assert.equal(parsed.bullet, "+");
     assert.equal(parsed.startMarker, "B");
@@ -491,6 +510,17 @@ describe("updating and checking", () => {
 
   test("passes level, bullet, title, and marker options through to the writer", () => {
     const source = "# Guide\n\n## Guide\n";
+    const numbered = capture(["--numbered", "--min-depth", "2", "--stdout", "a.md"], {
+      "a.md": "# One\n\n## Two\n\n### Three\n",
+    });
+    assert.equal(numbered.code, 0, numbered.stderr);
+    assert.equal(
+      numbered.stdout,
+      updateMarkdown("# One\n\n## Two\n\n### Three\n", { bullet: "1.", minDepth: 2 }).markdown,
+    );
+    assert.match(numbered.stdout, /^1\. \[Two\]\(#two\)/m);
+    assert.doesNotMatch(numbered.stdout, /\[One\]/);
+
     const skipped = capture(["--skip-title", "--bullet", "1.", "--stdout", "a.md"], { "a.md": source });
     assert.equal(skipped.code, 0);
     assert.equal(

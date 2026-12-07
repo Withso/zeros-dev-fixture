@@ -310,6 +310,36 @@ describe("updateMarkdown", () => {
     assert.throws(() => updateMarkdown(input, { maxDepth: 0 }), /maximum list depth/);
   });
 
+  test("numbers the list and can start below the top depth", () => {
+    const input = doc(["# One", "", "## Two", "", "### Three", "", "## Four"]);
+    expectUpdate(
+      input,
+      doc([
+        "# One",
+        "",
+        DEFAULT_START,
+        "1. [Two](#two)",
+        "   1. [Three](#three)",
+        "2. [Four](#four)",
+        DEFAULT_END,
+        "",
+        "## Two",
+        "",
+        "### Three",
+        "",
+        "## Four",
+      ]),
+      { bullet: "1.", minDepth: 2 },
+    );
+    assert.deepEqual(labels(updateMarkdown(input, { minDepth: 2, maxDepth: 2 })), [
+      [2, "Two", "two"],
+      [2, "Four", "four"],
+    ]);
+    assert.deepEqual(labels(updateMarkdown(input, { minDepth: 3 })), [[3, "Three", "three"]]);
+    assert.throws(() => updateMarkdown(input, { minDepth: 3, maxDepth: 2 }), /cannot be greater/);
+    assert.throws(() => updateMarkdown(input, { minDepth: 0 }), /minimum list depth/);
+  });
+
   test("indents an ordered child under a two-digit item", () => {
     const rows = Array.from({ length: 10 }, (_unused, index) => `# Item ${index + 1}`);
     const result = updateMarkdown(doc([...rows, "## Child"]), { bullet: "1." });

@@ -44,9 +44,11 @@ Options:
   --format <name>        Result format: markdown (default) or json
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
-  --max-depth <N>        Nested list levels to include, from 1 to 6 (default: 6)
+  --min-depth <N>        Shallowest nested level to include, from 1 to 6 (default: 1)
+  --max-depth <N>        Deepest nested level to include, from 1 to 6 (default: 6)
   --exclude <pattern>    Omit headings whose text matches this regular expression
   --bullet <marker>      List marker: -, *, +, or 1. (default: -)
+  --numbered             Number the list (same as --bullet 1.)
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
@@ -80,8 +82,8 @@ A comment that starts after other text hides only the rest of that line.
 Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on. Slugs count every heading,
-including headings left out by --skip-title, --max-depth, --exclude, or the
-level range. An empty heading is labeled "(empty)".
+including headings left out by --skip-title, --min-depth, --max-depth,
+--exclude, or the level range. An empty heading is labeled "(empty)".
 
 --exclude drops a heading when its visible text matches the regular
 expression. The pattern is not anchored, so "Draft" also matches "Draft
@@ -98,14 +100,18 @@ With --stdin the source is "stdin". --check with --format json still exits
 1 when a document would change, and the JSON is the only output.
 
 The list is nested. A heading one level deeper than its parent is indented
-under that parent. Unordered markers take two spaces. An ordered child is
-indented by the width of each ancestor marker, so the child of "10." stays
-inside that item. --max-depth counts levels from the shallowest heading
-that remains after the other filters. 1 keeps only that top list level.
-The default, 6, keeps every nested level.
+under that parent. Unordered markers take two spaces. --numbered, or
+--bullet 1., numbers the list. An ordered child is indented by the width
+of each ancestor marker, so the child of "10." stays inside that item.
+When both --numbered and --bullet are set, the last one wins.
+Depth is counted from the shallowest heading that remains after
+--min-level, --max-level, --skip-title, and --exclude. 1 is that top list
+level. --min-depth drops shallower entries and the list is indented again
+from what remains. --max-depth drops deeper entries. The defaults, 1 and 6,
+keep every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except --exclude, which adds a pattern. --check,
---stdout, --skip-title, and --stdin do not take values.
+--stdout, --skip-title, --numbered, and --stdin do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is left unchanged. Pass --
@@ -115,7 +121,8 @@ Examples:
   r8-markdown-toc README.md
   r8-markdown-toc --check docs/guide.md docs/api.md
   r8-markdown-toc --min-level 2 --skip-title README.md
-  r8-markdown-toc --max-depth 2 chapter.md
+  r8-markdown-toc --min-depth 2 --max-depth 3 chapter.md
+  r8-markdown-toc --numbered chapter.md
   r8-markdown-toc --exclude '^Draft' --exclude 'Internal' chapter.md
   r8-markdown-toc --bullet 1. --stdout chapter.md
   r8-markdown-toc --stdin < chapter.md
@@ -147,6 +154,7 @@ export interface CliArgs {
   skipTitle: boolean;
   minLevel: number;
   maxLevel: number;
+  minDepth: number;
   maxDepth: number;
   exclude: string[];
   bullet: Bullet;
@@ -192,6 +200,7 @@ function baseArgs(): CliArgs {
     skipTitle: false,
     minLevel: 1,
     maxLevel: 6,
+    minDepth: 1,
     maxDepth: 6,
     exclude: [],
     bullet: "-",
@@ -359,6 +368,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.maxLevel = parseLevel("--max-level", value);
       continue;
     }
+    if (arg === "--min-depth" || arg.startsWith("--min-depth=")) {
+      const value = readOptionValue("--min-depth", arg, argv, index);
+      if (arg === "--min-depth") {
+        index += 1;
+      }
+      args.minDepth = parseLevel("--min-depth", value);
+      continue;
+    }
     if (arg === "--max-depth" || arg.startsWith("--max-depth=")) {
       const value = readOptionValue("--max-depth", arg, argv, index);
       if (arg === "--max-depth") {
@@ -386,6 +403,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.bullet = value;
       continue;
     }
+    if (arg === "--numbered") {
+      args.bullet = "1.";
+      continue;
+    }
+    rejectValue("--numbered", arg);
     if (arg === "--start" || arg.startsWith("--start=")) {
       const value = readOptionValue("--start", arg, argv, index);
       if (arg === "--start") {
@@ -411,6 +433,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   if (args.minLevel > args.maxLevel) {
     throw new CliError("--min-level cannot be greater than --max-level");
   }
+  if (args.minDepth > args.maxDepth) {
+    throw new CliError("--min-depth cannot be greater than --max-depth");
+  }
   if (args.startMarker === args.endMarker) {
     throw new CliError("--start and --end must be different");
   }
@@ -427,6 +452,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
   return {
     minLevel: args.minLevel,
     maxLevel: args.maxLevel,
+    minDepth: args.minDepth,
     maxDepth: args.maxDepth,
     exclude: args.exclude,
     bullet: args.bullet,
