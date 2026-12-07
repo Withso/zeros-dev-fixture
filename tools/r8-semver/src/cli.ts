@@ -1,9 +1,11 @@
 import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
 import { bump, type Release } from "./bump.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
+import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
 
 const USAGE = `Usage: r8-semver check [--json] <dir> <range>
        r8-semver bump [--dry-run] [--preid <id>] <dir> <major|minor|patch|prerelease>
+       r8-semver outdated [--json] <dir> <latest.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -19,7 +21,11 @@ bump   Rewrite the version field of package.json files under <dir>.
        --dry-run  Print the rewrites without writing files.
        --preid    Prerelease identifier. Only valid when the release is prerelease.
 
-Exit status is 0 on success, 1 when check finds violations, and 2
+outdated  Compare dependency ranges under <dir> with a JSON object of latest
+          versions. Prints major, minor, patch, or prerelease drift for ranges
+          that do not accept the latest version. --json prints one JSON report.
+
+Exit status is 0 on success, 1 when check or outdated finds results, and 2
 when the arguments or a package.json cannot be used.`;
 
 export interface RunOptions {
@@ -37,6 +43,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     return 0;
   }
   if (command === "bump") return runBump(args, out, err);
+  if (command === "outdated") return runOutdated(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -160,6 +167,61 @@ interface ParsedBump {
   release: Release;
   dryRun: boolean;
   preid?: string;
+}
+
+async function runOutdated(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseOutdatedArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const rows = await findOutdated(parsed.dir, parsed.latestFile);
+    if (parsed.json) {
+      out(formatOutdatedReport(rows));
+      return rows.length === 0 ? 0 : 1;
+    }
+    if (rows.length === 0) {
+      out("No outdated dependencies.");
+      return 0;
+    }
+    out(formatOutdatedTable(rows));
+    return 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseOutdatedArgs(args: string[]): ParsedOutdated | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `outdated: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) {
+    return { ok: false, json, message: "outdated: expected <dir> <latest.json>" };
+  }
+  return { ok: true, json, dir: positionals[0], latestFile: positionals[1] };
+}
+
+interface ParsedOutdated {
+  ok: true;
+  json: boolean;
+  dir: string;
+  latestFile: string;
 }
 
 function parseCheckArgs(args: string[]): ParsedCheck | RejectedCheck {
