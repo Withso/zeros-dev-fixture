@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { bumpPackageVersions, formatBump } from "./bump-packages.ts";
 import { bump, type Release } from "./bump.ts";
+import { coerceVersion } from "./coerce.ts";
 import { diffVersions } from "./compare.ts";
 import { findViolations, formatReport, formatViolation } from "./check.ts";
 import { intersectRanges } from "./range.ts";
@@ -14,6 +15,7 @@ const USAGE = `Usage: r8-semver check [--json] [--min-version <version>] <dir> <
        r8-semver sort [--reverse] [--unique] [file]
        r8-semver intersect <range> <range>
        r8-semver diff [--json] <version> <version>
+       r8-semver coerce [--json] <version>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -48,6 +50,9 @@ intersect  Print the versions accepted by both ranges, or "no overlap".
 diff   Compare two versions and print major, minor, patch, prerelease, or none.
        Build metadata does not count as a change. --json prints one report.
 
+coerce  Turn a loose version such as v1, 1.2, 1.2.3.4, or "=1.2.3" into
+        canonical semver. Exits 1 and prints the reason when it cannot.
+
 Exit status is 0 on success, 1 when check, outdated, or intersect finds a
 result, and 2 when the arguments, a version, or a package.json cannot be used.`;
 
@@ -72,6 +77,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "sort") return runSort(args, out, err, opts.input);
   if (command === "intersect") return runIntersect(args, out, err);
   if (command === "diff") return runDiff(args, out, err);
+  if (command === "coerce") return runCoerce(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -104,6 +110,53 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     else err(message);
     return 2;
   }
+}
+
+function runCoerce(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): number {
+  const parsed = parseCoerceArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  const result = coerceVersion(parsed.input);
+  if (parsed.json) {
+    out(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  }
+  if (result.ok) {
+    out(result.version);
+    return 0;
+  }
+  err(`cannot coerce: ${result.reason}`);
+  return 1;
+}
+
+function parseCoerceArgs(args: string[]): ParsedCoerce | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return { ok: false, json, message: `coerce: unknown option ${arg}` };
+    }
+    positionals.push(arg);
+  }
+  if (positionals.length !== 1) return { ok: false, json, message: "coerce: expected <version>" };
+  return { ok: true, json, input: positionals[0] };
+}
+
+interface ParsedCoerce {
+  ok: true;
+  json: boolean;
+  input: string;
 }
 
 function runDiff(
