@@ -251,6 +251,27 @@ Error: Entry #1 is in closed period 2026-01 and cannot be edited.
 
 Close earlier months before later ones. Closing a month that is already closed, or closing an earlier month after a later one is closed, is refused. February 29 is included in a leap year.
 
+## Stats
+
+`stats` totals the postings on each account in a date range. `--from` and `--to` are inclusive, and either one can be omitted. Count is the number of postings. Debit and credit are the gross totals. Average is the mean posting amount, rounded half up to the nearest cent. Largest is the posting with the greatest amount; an equal amount keeps the earliest date, then the lowest id. The command only reads the ledger.
+
+```sh
+node src/cli.ts --file ./year.json stats --from 2026-01-01 --to 2026-01-31
+```
+
+```text
+Account          Count    Debit   Credit  Average  Largest
+---------------  -----  -------  -------  -------  -------------------------------------------
+Assets:Cash          3  5500.50  1200.00  2233.50  #1 Opening balance (2026-01-01, 5000.00 DR)
+Equity:Opening       1     0.00  5000.00  5000.00  #1 Opening balance (2026-01-01, 5000.00 CR)
+Expenses:Rent        1  1200.00     0.00  1200.00  #2 January rent (2026-01-15, 1200.00 DR)
+Income:Services      1     0.00   500.50   500.50  #3 Consulting (2026-01-31, 500.50 CR)
+```
+
+February's coffee is outside that range. A range with no entries prints `No entries from 2026-03-01 to 2026-03-31.` An empty ledger prints `No entries.`
+
+`--json` prints the same figures. Amounts are decimal strings, and `from` and `to` appear only when they were given.
+
 ## Storage
 
 Resolution order:
@@ -259,7 +280,7 @@ Resolution order:
 2. `$R9_LEDGER_FILE`
 3. `~/.r9-ledger.json`
 
-`balance`, `report`, `export`, `reconcile`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, `reconcile`, `stats`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

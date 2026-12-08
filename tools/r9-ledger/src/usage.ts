@@ -19,6 +19,8 @@ Commands:
         Compare one account with a bank statement and list unmatched lines
   close-period <YYYY-MM>
         Lock that month and carry its balances forward
+  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]
+        Show per-account totals, averages, and largest entries for a date range
   budget set <account> <YYYY-MM> <amount>
         Set one account's spending limit for a month
   budget remove <account> <YYYY-MM>
