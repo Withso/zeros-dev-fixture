@@ -1,6 +1,7 @@
 import { findViolations, formatReport, formatViolation, type Violation } from "./check.ts";
 import { findDuplicates, formatDedupeReport, formatDuplicate, type Duplicate } from "./dedupe.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable, type Outdated } from "./outdated.ts";
+import { formatPin, pinRanges } from "./pin.ts";
 import { emitReport, summaryLine, type ReportFormat } from "./report.ts";
 import {
   findSuggestions,
@@ -17,6 +18,7 @@ const USAGE = `Usage: r9-semver check [--json] [--format table|markdown] <dir> <
        r9-semver suggest [--json] [--write] [--format table|markdown] <dir> <range> <versions.json>
        r9-semver dedupe [--json] [--format table|markdown] <dir>
        r9-semver why [--json] <dir> <name> <versions.json>
+       r9-semver pin [--dry-run] <dir> <versions.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -45,6 +47,11 @@ dedupe    Find a dependency declared with different ranges under <dir>.
 why       Explain one dependency: which manifests declare it, which ranges apply,
           and which versions from <versions.json> satisfy every one of those ranges.
           --json prints one JSON report.
+
+pin       Rewrite dependency ranges under <dir> to the highest exact version from
+          <versions.json> that each range already accepts. Specs that are not semver
+          ranges, and packages missing from the file, are left unchanged.
+          --dry-run prints a unified diff and does not write.
 
 --format table|markdown  Print an aligned table or a Markdown table, then a summary
                          line with counts. Not valid together with --json.
@@ -77,6 +84,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "suggest") return runSuggest(args, out, err);
   if (command === "dedupe") return runDedupe(args, out, err);
   if (command === "why") return runWhy(args, out, err);
+  if (command === "pin") return runPin(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -406,6 +414,58 @@ interface ParsedWhy {
   json: boolean;
   dir: string;
   name: string;
+  versionsFile: string;
+}
+
+async function runPin(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parsePinArgs(args);
+  if (!parsed.ok) {
+    err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const plan = await pinRanges(parsed.dir, parsed.versionsFile, parsed.dryRun);
+    if (plan.pins.length === 0) {
+      out("No ranges to pin.");
+      return 0;
+    }
+    if (parsed.dryRun) {
+      for (const diff of plan.diffs) out(diff.trimEnd());
+      return 0;
+    }
+    for (const pin of plan.pins) out(formatPin(pin));
+    return 0;
+  } catch (error) {
+    err(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+}
+
+function parsePinArgs(args: string[]): ParsedPin | RejectedCheck {
+  let dryRun = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json: false, message: `pin: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) {
+    return { ok: false, json: false, message: "pin: expected <dir> <versions.json>" };
+  }
+  return { ok: true, dryRun, dir: positionals[0], versionsFile: positionals[1] };
+}
+
+interface ParsedPin {
+  ok: true;
+  dryRun: boolean;
+  dir: string;
   versionsFile: string;
 }
 

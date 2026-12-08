@@ -4,3 +4,4 @@ export { bump, type Release } from "./bump.ts";
 export { covers, intersectRanges, satisfies, versionDrift, type Drift } from "./range.ts";
 export { suggestRange, type SuggestReason, type Suggestion } from "./suggest.ts";
 export { explainDependency, type Explanation } from "./why.ts";
+export { pinRanges, type Pin } from "./pin.ts";
