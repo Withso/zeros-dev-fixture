@@ -9,13 +9,16 @@ either field matches, which is the usual cron rule.
 ``r9-cron explain`` describes an expression in English. ``r9-cron validate``
 checks a user crontab file and reports errors with line numbers.
 ``r9-cron diff`` lists run times that belong to one expression but not
-another over a date range. Daylight-saving gaps are skipped. When clocks
-fall back, a wall time that occurs twice can produce two runs.
+another over a date range. ``r9-cron next --json`` prints upcoming runs
+as a JSON array. ``r9-cron between`` lists every run in a date range, up
+to ``--limit``. Daylight-saving gaps are skipped. When clocks fall back,
+a wall time that occurs twice can produce two runs.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -25,6 +28,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _HORIZON = timedelta(days=366 * 40)
 _MAX_DIFF = timedelta(days=366)
+_DEFAULT_LIMIT = 100
+_MAX_LIMIT = 100_000
 _ALIASES = {
     "@yearly": "0 0 1 1 *",
     "@annually": "0 0 1 1 *",
@@ -901,18 +906,45 @@ def diff_runs(
     return RunDiff(only_left, only_right)
 
 
+def runs_between(
+    expression: str,
+    *,
+    start: datetime,
+    end: datetime,
+    tz: str | ZoneInfo = "UTC",
+    limit: int = _DEFAULT_LIMIT,
+) -> list[datetime]:
+    """Return runs in the half-open range ``[start, end)``, at most ``limit``.
+
+    The bounds match ``diff_runs``: a run at ``start`` is included and a run
+    at ``end`` is not. A naive bound is read in ``tz``. The range may be at
+    most 366 days.
+    """
+    if type(limit) is not int or limit < 1 or limit > _MAX_LIMIT:
+        raise CronError(f"--limit must be an integer from 1 to {_MAX_LIMIT}")
+    zone = _zone(tz)
+    start_at = _bound(start, zone, "--from")
+    end_at = _bound(end, zone, "--to")
+    if not _is_before(start_at, end_at):
+        raise CronError("--to must be after --from")
+    if _abs_between(end_at, start_at) > _MAX_DIFF:
+        raise CronError("date range must be 366 days or less")
+    return _runs_in_range(expression, start_at, end_at, zone, limit)
+
+
 def _runs_in_range(
     expression: str,
     start: datetime,
     end: datetime,
     zone: ZoneInfo,
+    limit: int | None = None,
 ) -> list[datetime]:
     schedule = parse_cron(expression)
     # next_after is exclusive, so step back one microsecond to keep a run
     # that lands exactly on start.
     cursor = shift(start, timedelta(microseconds=-1))
     found: list[datetime] = []
-    while True:
+    while limit is None or len(found) < limit:
         try:
             nxt = _next_after(schedule, cursor, zone)
         except CronError as exc:
@@ -936,6 +968,13 @@ def _bound(value: datetime, zone: ZoneInfo, flag: str) -> datetime:
     return value.astimezone(zone)
 
 
+def _format_runs(runs: list[datetime], *, as_json: bool) -> str:
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if as_json:
+        return json.dumps(stamps) + "\n"
+    return "".join(f"{stamp}\n" for stamp in stamps)
+
+
 def _format_diff(result: RunDiff) -> str:
     lines = ["only left:"]
     lines.extend(item.isoformat(timespec="seconds") for item in result.only_left)
@@ -946,26 +985,40 @@ def _format_diff(result: RunDiff) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "next":
+        return _next_main(args[1:])
     if args and args[0] == "explain":
         return _explain_main(args[1:])
     if args and args[0] == "validate":
         return _validate_main(args[1:])
     if args and args[0] == "diff":
         return _diff_main(args[1:])
+    if args and args[0] == "between":
+        return _between_main(args[1:])
     return _schedule_main(args)
 
 
 def _schedule_main(argv: list[str]) -> int:
+    return _upcoming_main(argv, prog="r9-cron")
+
+
+def _next_main(argv: list[str]) -> int:
+    return _upcoming_main(argv, prog="r9-cron next")
+
+
+def _upcoming_main(argv: list[str], *, prog: str) -> int:
     parser = argparse.ArgumentParser(
-        prog="r9-cron",
+        prog=prog,
         description=(
             "Print the next N times a cron expression runs. "
             "Times are interpreted and printed in --tz. "
-            "Use explain, validate, or diff for the other commands."
+            "Use explain, validate, diff, or between for the other commands."
         ),
         epilog=(
             "examples:\n"
             "  r9-cron '*/15 9-17 * * 1-5' -n 5 --tz America/New_York\n"
+            "  r9-cron next '0 12 * * *' -n 2 --from 2026-03-15T10:30:00 --json\n"
+            "  r9-cron between '0 0 * * *' --from 2026-03-15T00:00:00 --to 2026-03-18T00:00:00 --limit 10\n"
             "  r9-cron explain '0 9 * * MON-FRI'\n"
             "  r9-cron validate crontab\n"
             "  r9-cron diff '0 9 * * 1-5' '0 9 * * *' --from 2026-03-14T00:00:00 --to 2026-03-21T00:00:00 --tz UTC\n"
@@ -996,6 +1049,11 @@ def _schedule_main(argv: list[str]) -> int:
         default=None,
         help="exclusive ISO-8601 start. Naive values are read in --tz. Default: now",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print a JSON array of ISO-8601 times",
+    )
     args = parser.parse_args(argv)
     expression = " ".join(args.expression)
     try:
@@ -1005,8 +1063,60 @@ def _schedule_main(argv: list[str]) -> int:
     except CronError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    for run in runs:
-        print(run.isoformat(timespec="seconds"))
+    sys.stdout.write(_format_runs(runs, as_json=args.json))
+    return 0
+
+
+def _between_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r9-cron between",
+        description=(
+            "List run times in the half-open range [from, to). "
+            "Stops after --limit runs."
+        ),
+    )
+    parser.add_argument(
+        "expression",
+        nargs="+",
+        help="5-field cron expression, or @hourly @daily @weekly @monthly @yearly",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        required=True,
+        help="inclusive ISO-8601 start. Naive values are read in --tz",
+    )
+    parser.add_argument(
+        "--to",
+        dest="end",
+        required=True,
+        help="exclusive ISO-8601 end. Naive values are read in --tz",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression is evaluated in (default: UTC)",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=_DEFAULT_LIMIT,
+        help=f"maximum number of runs to print (default: {_DEFAULT_LIMIT})",
+    )
+    args = parser.parse_args(argv)
+    try:
+        zone = _zone(args.tz)
+        runs = runs_between(
+            " ".join(args.expression),
+            start=_parse_cli_time(args.start, zone),
+            end=_parse_cli_time(args.end, zone),
+            tz=zone,
+            limit=args.limit,
+        )
+    except CronError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    sys.stdout.write(_format_runs(runs, as_json=False))
     return 0
 
 

@@ -7,6 +7,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ from cron import (
     next_runs,
     occurs_at,
     parse_cron,
+    runs_between,
     validate_crontab,
 )
 
@@ -925,6 +927,155 @@ BAD-NAME=x
         )
         self.assertEqual(same.returncode, 0, same.stderr)
         self.assertEqual(same.stdout, "only left:\nonly right:\n")
+
+    def test_runs_between_lists_the_range_and_honors_limit(self) -> None:
+        start = datetime(2026, 3, 15, tzinfo=timezone.utc)
+        end = datetime(2026, 3, 18, tzinfo=timezone.utc)
+        runs = runs_between("0 0 * * *", start=start, end=end, tz="UTC")
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in runs],
+            [
+                "2026-03-15T00:00:00+00:00",
+                "2026-03-16T00:00:00+00:00",
+                "2026-03-17T00:00:00+00:00",
+            ],
+        )
+        limited = runs_between("0 0 * * *", start=start, end=end, tz="UTC", limit=2)
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in limited],
+            ["2026-03-15T00:00:00+00:00", "2026-03-16T00:00:00+00:00"],
+        )
+        repeated = runs_between(
+            "30 1 * * *",
+            start=datetime(2026, 11, 1, tzinfo=ZoneInfo(NY)),
+            end=datetime(2026, 11, 2, tzinfo=ZoneInfo(NY)),
+            tz=NY,
+        )
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in repeated],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+        self.assertEqual(
+            runs_between(
+                "0 0 31 2 *",
+                start=datetime(2026, 3, 1, tzinfo=timezone.utc),
+                end=datetime(2026, 4, 1, tzinfo=timezone.utc),
+                tz="UTC",
+            ),
+            [],
+        )
+        with self.assertRaises(CronError):
+            runs_between("@daily", start=start, end=start, tz="UTC")
+        with self.assertRaises(CronError):
+            runs_between("@daily", start=start, end=end, tz="UTC", limit=0)
+
+    def test_next_json_and_between_cli(self) -> None:
+        script = Path(__file__).resolve().parent / "cron.py"
+        as_json = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "next",
+                "--json",
+                "0",
+                "12",
+                "*",
+                "*",
+                "*",
+                "-n",
+                "2",
+                "--tz",
+                "UTC",
+                "--from",
+                "2026-03-15T10:30:00",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(as_json.returncode, 0, as_json.stderr)
+        self.assertEqual(
+            json.loads(as_json.stdout),
+            ["2026-03-15T12:00:00+00:00", "2026-03-16T12:00:00+00:00"],
+        )
+        self.assertEqual(
+            as_json.stdout,
+            '["2026-03-15T12:00:00+00:00", "2026-03-16T12:00:00+00:00"]\n',
+        )
+
+        plain = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "next",
+                "0 12 * * *",
+                "-n",
+                "2",
+                "--tz",
+                "UTC",
+                "--from",
+                "2026-03-15T10:30:00",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(
+            plain.stdout,
+            "2026-03-15T12:00:00+00:00\n2026-03-16T12:00:00+00:00\n",
+        )
+
+        between = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "between",
+                "0 0 * * *",
+                "--from",
+                "2026-03-15T00:00:00",
+                "--to",
+                "2026-03-18T00:00:00",
+                "--limit",
+                "2",
+                "--tz",
+                "UTC",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(between.returncode, 0, between.stderr)
+        self.assertEqual(
+            between.stdout,
+            "2026-03-15T00:00:00+00:00\n2026-03-16T00:00:00+00:00\n",
+        )
+
+        capped = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "between",
+                "@hourly",
+                "--from",
+                "2026-03-15T10:00:00",
+                "--to",
+                "2026-03-15T14:00:00",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(capped.returncode, 0, capped.stderr)
+        self.assertEqual(
+            capped.stdout.splitlines(),
+            [
+                "2026-03-15T10:00:00+00:00",
+                "2026-03-15T11:00:00+00:00",
+                "2026-03-15T12:00:00+00:00",
+                "2026-03-15T13:00:00+00:00",
+            ],
+        )
 
     def test_cli_prints_runs_and_rejects_bad_input(self) -> None:
         script = Path(__file__).resolve().parent / "cron.py"
