@@ -207,6 +207,16 @@ Error: january.csv: line 3: Debits (10.00) must equal credits (9.00).
 
 A header-only file imports nothing and does not create a missing ledger. A missing path exits 2. A row that fails validation exits 1. `recurringId` is not part of the CSV.
 
+## Reconcile
+
+`reconcile <account> <statement.csv>` compares that account with a bank statement. The statement is a CSV with the header `date,description,amount`. A positive amount is a debit to the account (money in). A negative amount is a credit (money out). A ledger posting matches a statement row when the date and the signed amount are the same. The description does not have to match. Each line matches at most once, so two identical amounts on the same day stay distinct.
+
+```sh
+node src/cli.ts --file ./year.json reconcile Assets:Cash ./bank.csv --from 2026-01-01 --to 2026-01-31
+```
+
+Lines inside the optional date window that do not match are printed under `Unmatched ledger` and `Unmatched statement`. A clean window prints `Reconciled N lines. No unmatched entries.` The command only reads the ledger. A bad statement row names the file and line number and does not change the ledger.
+
 ## Storage
 
 Resolution order:
@@ -215,7 +225,7 @@ Resolution order:
 2. `$R9_LEDGER_FILE`
 3. `~/.r9-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, `reconcile`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

@@ -15,6 +15,8 @@ Commands:
         Print postings as CSV
   import <file.csv>
         Append entries from a CSV file in the export format
+  reconcile <account> <statement.csv> [--from <date>] [--to <date>]
+        Compare one account with a bank statement and list unmatched lines
   budget set <account> <YYYY-MM> <amount>
         Set one account's spending limit for a month
   budget remove <account> <YYYY-MM>

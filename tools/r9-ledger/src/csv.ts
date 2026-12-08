@@ -31,7 +31,7 @@ export function postingsToCsv(entries: Entry[]): string {
   return formatCsv(rows);
 }
 
-interface CsvRecord {
+export interface CsvRecord {
   line: number;
   fields: string[];
 }
@@ -59,7 +59,7 @@ function csvAmount(raw: string): number {
   return cents;
 }
 
-function parseCsvRecords(input: string, filename: string): CsvRecord[] {
+export function parseCsvRecords(input: string, filename: string): CsvRecord[] {
   const text = input.startsWith("\ufeff") ? input.slice(1) : input;
   const records: CsvRecord[] = [];
   let fields: string[] = [];
