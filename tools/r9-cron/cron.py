@@ -8,8 +8,9 @@ either field matches, which is the usual cron rule.
 
 ``r9-cron explain`` describes an expression in English. ``r9-cron validate``
 checks a user crontab file and reports errors with line numbers.
-Daylight-saving gaps are skipped. When clocks fall back, a wall time that
-occurs twice can produce two runs.
+``r9-cron diff`` lists run times that belong to one expression but not
+another over a date range. Daylight-saving gaps are skipped. When clocks
+fall back, a wall time that occurs twice can produce two runs.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _HORIZON = timedelta(days=366 * 40)
+_MAX_DIFF = timedelta(days=366)
 _ALIASES = {
     "@yearly": "0 0 1 1 *",
     "@annually": "0 0 1 1 *",
@@ -852,12 +854,104 @@ def _validate_scheduled_job(line: str) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class RunDiff:
+    """Run times present in one schedule but not the other, in order."""
+
+    only_left: tuple[datetime, ...]
+    only_right: tuple[datetime, ...]
+
+
+def diff_runs(
+    left: str,
+    right: str,
+    *,
+    start: datetime,
+    end: datetime,
+    tz: str | ZoneInfo = "UTC",
+) -> RunDiff:
+    """Compare two expressions over the half-open range ``[start, end)``.
+
+    Both schedules are evaluated in ``tz``. A naive bound is read in that
+    zone. The range may be at most 366 days, and ``end`` must be after
+    ``start``. A run at exactly ``start`` is included. A run at exactly
+    ``end`` is not.
+    """
+    zone = _zone(tz)
+    start_at = _bound(start, zone, "--from")
+    end_at = _bound(end, zone, "--to")
+    if not _is_before(start_at, end_at):
+        raise CronError("--to must be after --from")
+    if _abs_between(end_at, start_at) > _MAX_DIFF:
+        raise CronError("date range must be 366 days or less")
+    left_runs = _runs_in_range(left, start_at, end_at, zone)
+    right_runs = _runs_in_range(right, start_at, end_at, zone)
+    left_by_time = {item.timestamp(): item for item in left_runs}
+    right_by_time = {item.timestamp(): item for item in right_runs}
+    only_left = tuple(
+        left_by_time[stamp]
+        for stamp in sorted(left_by_time)
+        if stamp not in right_by_time
+    )
+    only_right = tuple(
+        right_by_time[stamp]
+        for stamp in sorted(right_by_time)
+        if stamp not in left_by_time
+    )
+    return RunDiff(only_left, only_right)
+
+
+def _runs_in_range(
+    expression: str,
+    start: datetime,
+    end: datetime,
+    zone: ZoneInfo,
+) -> list[datetime]:
+    schedule = parse_cron(expression)
+    # next_after is exclusive, so step back one microsecond to keep a run
+    # that lands exactly on start.
+    cursor = shift(start, timedelta(microseconds=-1))
+    found: list[datetime] = []
+    while True:
+        try:
+            nxt = _next_after(schedule, cursor, zone)
+        except CronError as exc:
+            if "within 40 years" not in str(exc):
+                raise
+            break
+        if not _is_after(nxt, cursor):
+            raise CronError(f"internal error searching {expression!r}")
+        if not _is_before(nxt, end):
+            break
+        found.append(nxt)
+        cursor = nxt
+    return found
+
+
+def _bound(value: datetime, zone: ZoneInfo, flag: str) -> datetime:
+    if not isinstance(value, datetime):
+        raise CronError(f"{flag} must be a datetime")
+    if value.tzinfo is None:
+        return value.replace(tzinfo=zone)
+    return value.astimezone(zone)
+
+
+def _format_diff(result: RunDiff) -> str:
+    lines = ["only left:"]
+    lines.extend(item.isoformat(timespec="seconds") for item in result.only_left)
+    lines.append("only right:")
+    lines.extend(item.isoformat(timespec="seconds") for item in result.only_right)
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "explain":
         return _explain_main(args[1:])
     if args and args[0] == "validate":
         return _validate_main(args[1:])
+    if args and args[0] == "diff":
+        return _diff_main(args[1:])
     return _schedule_main(args)
 
 
@@ -867,13 +961,14 @@ def _schedule_main(argv: list[str]) -> int:
         description=(
             "Print the next N times a cron expression runs. "
             "Times are interpreted and printed in --tz. "
-            "Use explain to describe an expression, or validate to check a crontab."
+            "Use explain, validate, or diff for the other commands."
         ),
         epilog=(
             "examples:\n"
             "  r9-cron '*/15 9-17 * * 1-5' -n 5 --tz America/New_York\n"
             "  r9-cron explain '0 9 * * MON-FRI'\n"
             "  r9-cron validate crontab\n"
+            "  r9-cron diff '0 9 * * 1-5' '0 9 * * *' --from 2026-03-14T00:00:00 --to 2026-03-21T00:00:00 --tz UTC\n"
             "  r9-cron @daily -n 3 --tz UTC --from 2026-03-15T10:30:00\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -913,6 +1008,51 @@ def _schedule_main(argv: list[str]) -> int:
     for run in runs:
         print(run.isoformat(timespec="seconds"))
     return 0
+
+
+def _diff_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r9-cron diff",
+        description=(
+            "Compare two cron expressions over a half-open range [from, to). "
+            "Prints run times that occur in one expression but not the other. "
+            "Exits 1 when they differ."
+        ),
+    )
+    parser.add_argument("left", help="first cron expression")
+    parser.add_argument("right", help="second cron expression")
+    parser.add_argument(
+        "--from",
+        dest="start",
+        required=True,
+        help="inclusive ISO-8601 start. Naive values are read in --tz",
+    )
+    parser.add_argument(
+        "--to",
+        dest="end",
+        required=True,
+        help="exclusive ISO-8601 end. Naive values are read in --tz",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone both expressions are evaluated in (default: UTC)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        zone = _zone(args.tz)
+        result = diff_runs(
+            args.left,
+            args.right,
+            start=_parse_cli_time(args.start, zone),
+            end=_parse_cli_time(args.end, zone),
+            tz=zone,
+        )
+    except CronError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    sys.stdout.write(_format_diff(result))
+    return 1 if result.only_left or result.only_right else 0
 
 
 def _validate_main(argv: list[str]) -> int:

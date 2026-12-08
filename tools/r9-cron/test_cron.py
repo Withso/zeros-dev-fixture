@@ -17,7 +17,15 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cron import CronError, explain, next_runs, occurs_at, parse_cron, validate_crontab
+from cron import (
+    CronError,
+    diff_runs,
+    explain,
+    next_runs,
+    occurs_at,
+    parse_cron,
+    validate_crontab,
+)
 
 NY = "America/New_York"
 
@@ -776,6 +784,147 @@ BAD-NAME=x
         )
         self.assertEqual(stdin.returncode, 1)
         self.assertEqual(stdin.stdout, "line 1: missing command\n")
+
+    def test_diff_lists_runs_unique_to_each_expression(self) -> None:
+        start = datetime(2026, 3, 14, tzinfo=timezone.utc)
+        end = datetime(2026, 3, 21, tzinfo=timezone.utc)
+        result = diff_runs("0 9 * * 1-5", "0 9 * * *", start=start, end=end, tz="UTC")
+        self.assertEqual(result.only_left, ())
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in result.only_right],
+            ["2026-03-14T09:00:00+00:00", "2026-03-15T09:00:00+00:00"],
+        )
+
+        hours = diff_runs(
+            "0 * * * *",
+            "0 */2 * * *",
+            start=datetime(2026, 3, 15, 10, tzinfo=timezone.utc),
+            end=datetime(2026, 3, 15, 14, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in hours.only_left],
+            ["2026-03-15T11:00:00+00:00", "2026-03-15T13:00:00+00:00"],
+        )
+        self.assertEqual(hours.only_right, ())
+
+    def test_diff_range_includes_start_and_excludes_end(self) -> None:
+        included = diff_runs(
+            "0 0 * * *",
+            "0 0 * * 1",
+            start=datetime(2026, 3, 16, tzinfo=timezone.utc),
+            end=datetime(2026, 3, 17, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertEqual(included.only_left, ())
+        self.assertEqual(included.only_right, ())
+
+        excluded = diff_runs(
+            "0 0 * * *",
+            "0 0 * * 1",
+            start=datetime(2026, 3, 15, tzinfo=timezone.utc),
+            end=datetime(2026, 3, 16, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in excluded.only_left],
+            ["2026-03-15T00:00:00+00:00"],
+        )
+        self.assertEqual(excluded.only_right, ())
+
+    def test_diff_keeps_both_instants_of_a_repeated_hour(self) -> None:
+        result = diff_runs(
+            "30 1 * * *",
+            "30 2 * * *",
+            start=datetime(2026, 11, 1, tzinfo=ZoneInfo(NY)),
+            end=datetime(2026, 11, 2, tzinfo=ZoneInfo(NY)),
+            tz=NY,
+        )
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in result.only_left],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+        self.assertEqual(
+            [item.isoformat(timespec="seconds") for item in result.only_right],
+            ["2026-11-01T02:30:00-05:00"],
+        )
+
+    def test_diff_rejects_bad_ranges_and_expressions(self) -> None:
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with self.assertRaises(CronError):
+            diff_runs("@daily", "@hourly", start=start, end=start, tz="UTC")
+        with self.assertRaises(CronError):
+            diff_runs(
+                "@daily",
+                "@hourly",
+                start=start,
+                end=start + timedelta(days=366, seconds=1),
+                tz="UTC",
+            )
+        with self.assertRaises(CronError):
+            diff_runs("nope", "@daily", start=start, end=start + timedelta(days=1), tz="UTC")
+        same = diff_runs(
+            "@daily",
+            "0 0 * * *",
+            start=start,
+            end=start + timedelta(days=3),
+            tz="UTC",
+        )
+        self.assertEqual(same.only_left, ())
+        self.assertEqual(same.only_right, ())
+
+    def test_diff_cli_prints_unique_runs(self) -> None:
+        script = Path(__file__).resolve().parent / "cron.py"
+        different = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "diff",
+                "0 * * * *",
+                "0 */2 * * *",
+                "--from",
+                "2026-03-15T10:00:00",
+                "--to",
+                "2026-03-15T14:00:00",
+                "--tz",
+                "UTC",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(different.returncode, 1, different.stderr)
+        self.assertEqual(
+            different.stdout,
+            "\n".join(
+                [
+                    "only left:",
+                    "2026-03-15T11:00:00+00:00",
+                    "2026-03-15T13:00:00+00:00",
+                    "only right:",
+                    "",
+                ]
+            ),
+        )
+
+        same = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "diff",
+                "@daily",
+                "@midnight",
+                "--from",
+                "2026-03-15T00:00:00Z",
+                "--to",
+                "2026-03-17T00:00:00Z",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(same.returncode, 0, same.stderr)
+        self.assertEqual(same.stdout, "only left:\nonly right:\n")
 
     def test_cli_prints_runs_and_rejects_bad_input(self) -> None:
         script = Path(__file__).resolve().parent / "cron.py"
