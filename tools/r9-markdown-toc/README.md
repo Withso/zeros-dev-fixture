@@ -39,6 +39,13 @@ places a new table of contents after the first matching line. A line inside
 fenced code or an HTML comment is not a match. An existing table-of-contents
 region is updated where it already stands.
 
+`--links-only` writes a standalone index instead of editing the Markdown
+files. A directory adds the `.md` files in that folder, sorted by name, and
+does not search subfolders. Each file is a link, and its other headings are
+nested under that link. `--title` sets the index heading. `--output` is the
+index file. `--check` exits 1 when that file is missing or different.
+`--dry-run` prints the index diff.
+
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
@@ -60,6 +67,9 @@ It never writes.
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
 | `--insert-after <text>` | Insert a new table of contents after the first line equal to `<text>`. |
+| `--links-only` | Write one index of links for a directory or a list of Markdown files. Do not edit those files. |
+| `--title <text>` | Heading of the `--links-only` index. The default is `Index`. |
+| `--output <file>` | File that receives the `--links-only` index. |
 | `--version` | Print `r9-markdown-toc <version>` and exit. |
 | `-h`, `--help` | Show help. |
 

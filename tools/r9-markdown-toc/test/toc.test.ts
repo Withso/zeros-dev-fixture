@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DEFAULT_END, DEFAULT_START, headingPlainText, slugify, unifiedDiff, updateMarkdown } from "../src/toc.ts";
+import {
+  DEFAULT_END,
+  DEFAULT_START,
+  headingPlainText,
+  renderFolderIndex,
+  slugify,
+  unifiedDiff,
+  updateMarkdown,
+} from "../src/toc.ts";
 
 const fixtures = fileURLToPath(new URL("../fixtures/", import.meta.url));
 
@@ -213,6 +221,42 @@ describe("headings", () => {
       ["--- notes.md", "+++ notes.md", "@@ -1,3 +1,3 @@", " # Title", " ", "-### Jump", "+## Jump", ""].join("\n"),
     );
     assert.equal(unifiedDiff("notes.md", "# Title\n", "# Title\n"), "");
+  });
+
+  test("builds a standalone index of file and heading links", () => {
+    const sources = [
+      { href: "api.md", fallbackLabel: "api", markdown: "# API\n\n## Functions\n" },
+      { href: "guide.md", fallbackLabel: "guide", markdown: "# Guide\n\n## Install\n\n### Flags\n" },
+    ];
+    assert.equal(
+      renderFolderIndex(sources, "Docs"),
+      [
+        "# Docs",
+        "",
+        "- [API](api.md)",
+        "  - [Functions](api.md#functions)",
+        "- [Guide](guide.md)",
+        "  - [Install](guide.md#install)",
+        "    - [Flags](guide.md#flags)",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(
+      renderFolderIndex(sources, "Docs", { tocStyle: "numbers", exclude: ["^Flags$"], maxDepth: 2 }),
+      [
+        "# Docs",
+        "",
+        "1. [API](api.md)",
+        "   1. [Functions](api.md#functions)",
+        "2. [Guide](guide.md)",
+        "   1. [Install](guide.md#install)",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(
+      renderFolderIndex([{ href: "notes.md", fallbackLabel: "notes", markdown: "No headings.\n" }], "Index"),
+      "# Index\n\n- [notes](notes.md)\n",
+    );
   });
 
   test("can skip the title and limit levels", () => {
