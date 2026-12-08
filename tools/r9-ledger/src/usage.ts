@@ -1,0 +1,25 @@
+export const USAGE = `Usage: r9-ledger [--file <path>] <command> [args]
+
+Double-entry ledger stored as JSON. Every entry's debits equal its credits.
+
+Commands:
+  add <date> <description> <debit-account> <credit-account> <amount>
+        Record one debit and one credit for the same amount
+  add --date <YYYY-MM-DD> --desc <text> (--debit|--credit) <account> <amount> ...
+        Record a balanced entry with two or more postings (--description is an alias of --desc)
+  balance [--as-of <YYYY-MM-DD>]
+        Show the trial balance
+  report <YYYY-MM>
+        Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
+  export [--month <YYYY-MM>]
+        Print postings as CSV
+  help
+        Show this help (also: -h, --help)
+
+Options:
+  --file <path>   Ledger file (also --file=<path>). Overrides $R9_LEDGER_FILE.
+                  Default: ~/.r9-ledger.json
+  --              Stop parsing --file and treat later arguments as the command
+
+Amounts are positive numbers with at most two decimal places. Dates are calendar
+dates (YYYY-MM-DD). An entry has from 2 to 20 postings. JSON stores amounts as integer cents.`;
