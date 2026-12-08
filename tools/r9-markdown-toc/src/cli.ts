@@ -11,9 +11,12 @@ import {
   compileExclude,
   isTocStyle,
   renderFolderIndex,
+  formatLintJson,
+  lintDocuments,
   unifiedDiff,
   updateMarkdown,
   type IndexSource,
+  type LintSource,
   type TocOptions,
   type TocStyle,
 } from "./toc.ts";
@@ -41,6 +44,8 @@ Insert or update a table of contents in Markdown files.
 
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
+  --lint                 Report skipped levels, empty headings, and duplicate titles. Do not write
+  --json                 Print --lint results as JSON on standard output
   --dry-run              Print a unified diff and do not write files
   --stdout               Print updated Markdown instead of editing files
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
@@ -87,6 +92,16 @@ index is missing or different. --dry-run prints a diff against --output.
 --title and --output require --links-only. --links-only cannot be combined
 with --insert-after.
 
+--lint reports heading problems and does not write. Each line on standard
+error is "<file>:<line>: <message>". It exits 1 when it finds any. An empty
+heading has no visible text. A heading skips a level when it is more than
+one level deeper than the heading before it. The first heading does not
+skip. A duplicate title is the same level-1 text in more than one file.
+--json prints those results as JSON instead. A directory contributes its
+Markdown files, sorted by name, and does not look in subfolders. --lint
+cannot be combined with --check, --stdout, --dry-run, --links-only, or
+--insert-after. --json requires --lint.
+
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
 final newline is preserved. An empty file is given one.
@@ -116,8 +131,8 @@ its parent. Depth 1 is the shallowest heading that remains after the other
 filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
 The default, 6, keeps every nested level. --min-level cannot be greater
 than --max-level. The last value wins when an option is repeated, except
---exclude, which adds a pattern. --check, --stdout, and --skip-title do not
-take values.
+--exclude, which adds a pattern. --check, --lint, --json, --stdout, and
+--skip-title do not take values.
 
 Paths are relative to the current working directory. A file that contains a
 null byte is binary and is left unchanged. Pass -- before a path that starts
@@ -131,6 +146,8 @@ Examples:
   r9-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r9-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r9-markdown-toc --dry-run chapter.md
+  r9-markdown-toc --lint docs/
+  r9-markdown-toc --lint --json chapter.md
   r9-markdown-toc --links-only --title Docs --output index.md docs/
   r9-markdown-toc --stdout chapter.md
 `;
@@ -146,6 +163,8 @@ export interface CliArgs {
   help: boolean;
   version: boolean;
   check: boolean;
+  lint: boolean;
+  json: boolean;
   dryRun: boolean;
   stdout: boolean;
   linksOnly: boolean;
@@ -190,6 +209,8 @@ function baseArgs(): CliArgs {
     help: false,
     version: false,
     check: false,
+    lint: false,
+    json: false,
     dryRun: false,
     stdout: false,
     linksOnly: false,
@@ -314,6 +335,16 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--check", arg);
+    if (arg === "--lint") {
+      args.lint = true;
+      continue;
+    }
+    rejectValue("--lint", arg);
+    if (arg === "--json") {
+      args.json = true;
+      continue;
+    }
+    rejectValue("--json", arg);
     if (arg === "--stdout") {
       args.stdout = true;
       continue;
@@ -430,6 +461,24 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.startMarker === args.endMarker) {
     throw new CliError("--start and --end must be different");
+  }
+  if (args.lint && args.check) {
+    throw new CliError("--lint cannot be combined with --check");
+  }
+  if (args.lint && args.stdout) {
+    throw new CliError("--lint cannot be combined with --stdout");
+  }
+  if (args.lint && args.dryRun) {
+    throw new CliError("--lint cannot be combined with --dry-run");
+  }
+  if (args.lint && args.linksOnly) {
+    throw new CliError("--lint cannot be combined with --links-only");
+  }
+  if (args.lint && args.insertAfter !== undefined) {
+    throw new CliError("--insert-after cannot be combined with --lint");
+  }
+  if (args.json && !args.lint) {
+    throw new CliError("--json requires --lint");
   }
   if (args.check && args.stdout) {
     throw new CliError("--check cannot be combined with --stdout");
@@ -604,6 +653,34 @@ function writeLinksIndex(args: CliArgs, options: TocOptions, io: CliIo): number 
   return 0;
 }
 
+function lintInputs(paths: readonly string[]): string[] {
+  const files: string[] = [];
+  for (const filePath of paths) {
+    if (isDirectory(filePath)) {
+      files.push(...listMarkdown(filePath));
+    } else {
+      files.push(filePath);
+    }
+  }
+  return files;
+}
+
+function lintFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
+  const sources: LintSource[] = lintInputs(args.files).map((filePath) => ({
+    file: filePath,
+    markdown: readTextFile(io, filePath),
+  }));
+  const issues = lintDocuments(sources, options);
+  if (args.json) {
+    io.writeStdout(formatLintJson(issues));
+  } else {
+    for (const issue of issues) {
+      io.writeStderr(`${issue.file}:${issue.line}: ${issue.message}\n`);
+    }
+  }
+  return issues.length === 0 ? 0 : 1;
+}
+
 function readTextFile(io: CliIo, filePath: string): string {
   try {
     const text = io.readFile(filePath);
@@ -647,6 +724,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       return 1;
     }
     const options = optionsFromArgs(args);
+    if (args.lint) {
+      return lintFiles(args, options, io);
+    }
     if (args.linksOnly) {
       return writeLinksIndex(args, options, io);
     }
