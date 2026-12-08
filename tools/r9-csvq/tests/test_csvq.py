@@ -1856,5 +1856,60 @@ class OrderAndHeaderlessTests(unittest.TestCase):
         self.assertIn("LIMIT", help_result.stdout)
 
 
+class WhereClauseTests(unittest.TestCase):
+    def query(self, sql, *files, **kwargs):
+        kwargs.setdefault("cwd", FIXTURES)
+        return csvq.execute(sql, files, **kwargs)
+
+    def test_and_or_not_like_and_in_with_parentheses(self):
+        # AND binds tighter than OR, so the IN term is grouped with the age test.
+        self.assertEqual(
+            self.query(
+                "SELECT name WHERE city LIKE 'New%' "
+                "OR name IN ('Ada', 'Grace') AND age < 40",
+                "people.csv",
+            ).rows,
+            (("Ada",), ("Grace",), ("Barbara",)),
+        )
+        self.assertEqual(
+            self.query(
+                "SELECT name WHERE (city LIKE 'New%' OR name IN ('Ada', 'Grace')) "
+                "AND age < 40",
+                "people.csv",
+            ).rows,
+            (("Ada",), ("Barbara",)),
+        )
+        self.assertEqual(
+            self.query(
+                "SELECT name WHERE NOT (city LIKE 'New%' OR name IN ('Ada', 'Alan'))",
+                "people.csv",
+            ).rows,
+            (("Edsger",),),
+        )
+        self.assertEqual(
+            self.query(
+                "SELECT name WHERE NOT name IN ('Ada', 'Grace') AND city LIKE '%n'",
+                "people.csv",
+            ).rows,
+            (("Edsger",),),
+        )
+        self.assertEqual(
+            self.query(
+                "SELECT name WHERE (city) LIKE 'New%' AND name NOT IN ('Grace')",
+                "people.csv",
+            ).rows,
+            (("Barbara",),),
+        )
+        cli = run_cli(
+            "--format", "csv",
+            "SELECT name WHERE NOT (city LIKE 'New%' OR name IN ('Ada', 'Alan')) "
+            "ORDER BY name",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(cli.stdout, "name\nEdsger\n")
+
+
 if __name__ == "__main__":
     unittest.main()
