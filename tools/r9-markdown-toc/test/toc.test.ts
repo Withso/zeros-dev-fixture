@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { DEFAULT_END, DEFAULT_START, headingPlainText, slugify, updateMarkdown } from "../src/toc.ts";
+
+const fixtures = fileURLToPath(new URL("../fixtures/", import.meta.url));
+
+function doc(rows: readonly string[]): string {
+  return `${rows.join("\n")}\n`;
+}
+
+function expectUpdate(input: string, output: string): void {
+  const result = updateMarkdown(input);
+  assert.equal(result.markdown, output);
+  assert.equal(result.changed, input !== output);
+  const again = updateMarkdown(result.markdown);
+  assert.equal(again.markdown, output);
+  assert.equal(again.changed, false);
+}
+
+describe("headings", () => {
+  test("strips inline markup and builds slugs", () => {
+    assert.equal(headingPlainText("**Bold** and *emphasis*"), "Bold and emphasis");
+    assert.equal(headingPlainText("Using `npm test`"), "Using npm test");
+    assert.equal(headingPlainText("[docs](https://example.com)"), "docs");
+    assert.equal(headingPlainText("Rock &amp; Roll"), "Rock & Roll");
+    assert.equal(slugify("Hello, World!"), "hello-world");
+    assert.equal(slugify("Café"), "café");
+  });
+
+  test("inserts a nested table of contents after the title", () => {
+    expectUpdate(
+      doc(["# Title", "", "## Section", "", "### Detail"]),
+      doc([
+        "# Title",
+        "",
+        DEFAULT_START,
+        "- [Title](#title)",
+        "  - [Section](#section)",
+        "    - [Detail](#detail)",
+        DEFAULT_END,
+        "",
+        "## Section",
+        "",
+        "### Detail",
+      ]),
+    );
+  });
+
+  test("replaces a stale region and keeps duplicate anchors", () => {
+    expectUpdate(
+      doc(["# Notes", "", DEFAULT_START, "- [Old](#old)", DEFAULT_END, "", "## Notes"]),
+      doc([
+        "# Notes",
+        "",
+        DEFAULT_START,
+        "- [Notes](#notes)",
+        "  - [Notes](#notes-1)",
+        DEFAULT_END,
+        "",
+        "## Notes",
+      ]),
+    );
+  });
+
+  test("joins setext lines and ignores fenced headings", () => {
+    expectUpdate(
+      doc(["First line", "second line", "===", "", "```", "## Hidden", "```", "", "## Shown"]),
+      doc([
+        "First line",
+        "second line",
+        "===",
+        "",
+        DEFAULT_START,
+        "- [First line second line](#first-line-second-line)",
+        "  - [Shown](#shown)",
+        DEFAULT_END,
+        "",
+        "```",
+        "## Hidden",
+        "```",
+        "",
+        "## Shown",
+      ]),
+    );
+  });
+
+  test("does not treat front matter as a heading", () => {
+    const result = updateMarkdown(doc(["---", "title: # nope", "---", "", "# Notes", "", "## First"]));
+    assert.deepEqual(
+      result.headings.map((heading) => [heading.level, heading.text, heading.slug]),
+      [
+        [1, "Notes", "notes"],
+        [2, "First", "first"],
+      ],
+    );
+  });
+
+  test("nests duplicate anchors and stops at --max-depth", () => {
+    const input = doc(["# Notes", "", "## Notes", "", "### Notes", "", "# foo", "# foo-1", "# foo"]);
+    const full = updateMarkdown(input);
+    assert.equal(
+      full.markdown,
+      doc([
+        "# Notes",
+        "",
+        DEFAULT_START,
+        "- [Notes](#notes)",
+        "  - [Notes](#notes-1)",
+        "    - [Notes](#notes-2)",
+        "- [foo](#foo)",
+        "- [foo-1](#foo-1)",
+        "- [foo](#foo-2)",
+        DEFAULT_END,
+        "",
+        "## Notes",
+        "",
+        "### Notes",
+        "",
+        "# foo",
+        "# foo-1",
+        "# foo",
+      ]),
+    );
+    const limited = updateMarkdown(input, { maxDepth: 2 });
+    assert.deepEqual(
+      limited.headings.map((heading) => heading.slug),
+      ["notes", "notes-1", "foo", "foo-1", "foo-2"],
+    );
+    assert.match(limited.markdown, /  - \[Notes\]\(#notes-1\)/);
+    assert.doesNotMatch(limited.markdown, /#notes-2/);
+    assert.deepEqual(
+      updateMarkdown(input, { maxDepth: 1 }).headings.map((heading) => heading.slug),
+      ["notes", "foo", "foo-1", "foo-2"],
+    );
+    assert.throws(() => updateMarkdown(input, { maxDepth: 0 }), /maximum list depth/);
+  });
+
+  test("can skip the title and limit levels", () => {
+    const input = doc(["# Guide", "", "## Install", "", "### Flags"]);
+    const skipped = updateMarkdown(input, { skipTitle: true, maxLevel: 2 });
+    assert.deepEqual(
+      skipped.headings.map((heading) => heading.text),
+      ["Install"],
+    );
+    assert.match(skipped.markdown, /- \[Install\]\(#install\)/);
+    assert.doesNotMatch(skipped.markdown, /\[Guide\]/);
+    assert.doesNotMatch(skipped.markdown, /\[Flags\]/);
+  });
+});
+
+describe("fixtures", () => {
+  test("each fixture selects the expected headings", () => {
+    const cases: Record<string, Array<[number, string, string]>> = {
+      "guide.md": [
+        [1, "Guide", "guide"],
+        [2, "Install", "install"],
+        [2, "Usage", "usage"],
+        [3, "Flags", "flags"],
+        [2, "See also", "see-also"],
+      ],
+      "setext.md": [
+        [1, "Setext title continues here", "setext-title-continues-here"],
+        [2, "Section two", "section-two"],
+      ],
+      "duplicates.md": [
+        [1, "Duplicate", "duplicate"],
+        [2, "Alpha", "alpha"],
+        [2, "Beta", "beta"],
+        [2, "Alpha", "alpha-1"],
+        [2, "Alpha-1", "alpha-1-1"],
+      ],
+      "fenced.md": [
+        [1, "Fenced", "fenced"],
+        [2, "Real", "real"],
+        [2, "After comment", "after-comment"],
+      ],
+      "nested.md": [
+        [1, "One", "one"],
+        [2, "Two", "two"],
+        [3, "Three", "three"],
+        [4, "Four", "four"],
+        [2, "Two again", "two-again"],
+      ],
+      "no-headings.md": [],
+      "front-matter.md": [
+        [1, "Notes", "notes"],
+        [2, "First", "first"],
+      ],
+    };
+    for (const [name, expected] of Object.entries(cases)) {
+      const result = updateMarkdown(readFileSync(join(fixtures, name), "utf8"));
+      assert.deepEqual(
+        result.headings.map((heading) => [heading.level, heading.text, heading.slug]),
+        expected,
+        name,
+      );
+      assert.equal(updateMarkdown(result.markdown).changed, false, name);
+    }
+  });
+});
