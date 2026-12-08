@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cron import CronError, explain, next_runs, occurs_at, parse_cron
+from cron import CronError, explain, next_runs, occurs_at, parse_cron, validate_crontab
 
 NY = "America/New_York"
 
@@ -659,6 +660,122 @@ class CronTests(unittest.TestCase):
         )
         self.assertEqual(bad.returncode, 2)
         self.assertIn("error:", bad.stderr)
+
+    def test_validate_accepts_a_user_crontab(self) -> None:
+        source = """\
+# nightly jobs
+SHELL=/bin/sh
+PATH = /usr/bin:/bin
+
+MAILTO=
+MAILTO=ops@example.com
+
+0 2 * * * /usr/bin/backup --full
+0 0 * * MON /usr/bin/weekly
+@daily /usr/bin/report
+@reboot /usr/local/bin/start-agent
+@Reboot /usr/local/bin/start-agent
+"""
+        self.assertEqual(validate_crontab(source), [])
+
+    def test_validate_reports_errors_with_line_numbers(self) -> None:
+        source = """\
+# header
+
+0 2 * * * /usr/bin/backup
+60 1 * * * /bin/bad-minute
+0 9 * * *
+@reboot
+not a job
+@hourly /bin/ok
+
+7 * * * echo hi
+@nope /bin/true
+BAD-NAME=x
+"""
+        problems = validate_crontab(source)
+        self.assertEqual(
+            [(item.line, item.message) for item in problems],
+            [
+                (4, "minute value 60 is outside 0-59"),
+                (5, "missing command"),
+                (6, "missing command"),
+                (
+                    7,
+                    "expected 5 fields (minute hour day-of-month month day-of-week), "
+                    "got 3 in 'not a job'",
+                ),
+                (10, "invalid day-of-week value 'ECHO'"),
+                (11, "unknown alias '@nope'"),
+                (12, "invalid environment variable name 'BAD-NAME'"),
+            ],
+        )
+        self.assertEqual(
+            [str(item) for item in problems],
+            [f"line {line}: {message}" for line, message in (
+                (4, "minute value 60 is outside 0-59"),
+                (5, "missing command"),
+                (6, "missing command"),
+                (
+                    7,
+                    "expected 5 fields (minute hour day-of-month month day-of-week), "
+                    "got 3 in 'not a job'",
+                ),
+                (10, "invalid day-of-week value 'ECHO'"),
+                (11, "unknown alias '@nope'"),
+                (12, "invalid environment variable name 'BAD-NAME'"),
+            )],
+        )
+
+    def test_validate_cli_reports_line_numbers(self) -> None:
+        script = Path(__file__).resolve().parent / "cron.py"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crontab"
+            path.write_text(
+                "0 0 * * * /bin/ok\n70 * * * * /bin/bad\n@daily\n",
+                encoding="utf-8",
+            )
+            bad = subprocess.run(
+                [sys.executable, str(script), "validate", str(path)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad.returncode, 1, bad.stderr)
+            self.assertEqual(
+                bad.stdout,
+                "line 2: minute value 70 is outside 0-59\nline 3: missing command\n",
+            )
+            self.assertEqual(bad.stderr, "")
+
+            path.write_text("# ok\n\n@hourly /bin/true\n", encoding="utf-8")
+            good = subprocess.run(
+                [sys.executable, str(script), "validate", str(path)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(good.stdout, "")
+
+        missing = subprocess.run(
+            [sys.executable, str(script), "validate", "no-such-crontab"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("error: cannot read", missing.stderr)
+
+        stdin = subprocess.run(
+            [sys.executable, str(script), "validate", "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+            input="0 0 * * *\n",
+        )
+        self.assertEqual(stdin.returncode, 1)
+        self.assertEqual(stdin.stdout, "line 1: missing command\n")
 
     def test_cli_prints_runs_and_rejects_bad_input(self) -> None:
         script = Path(__file__).resolve().parent / "cron.py"

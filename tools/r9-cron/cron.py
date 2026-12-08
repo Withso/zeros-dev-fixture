@@ -6,9 +6,10 @@ second 0. The start time is exclusive. When both day-of-month and
 day-of-week are restricted (anything other than *), a date matches if
 either field matches, which is the usual cron rule.
 
-``r9-cron explain`` describes an expression in English. Daylight-saving
-gaps are skipped. When clocks fall back, a wall time that occurs twice
-can produce two runs.
+``r9-cron explain`` describes an expression in English. ``r9-cron validate``
+checks a user crontab file and reports errors with line numbers.
+Daylight-saving gaps are skipped. When clocks fall back, a wall time that
+occurs twice can produce two runs.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import re
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _HORIZON = timedelta(days=366 * 40)
@@ -67,6 +69,7 @@ _DOW_NAMES = (
     "Friday",
     "Saturday",
 )
+_ENV_LINE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*.*$")
 _MONTH_NAMES = (
     "",
     "January",
@@ -86,6 +89,17 @@ _MONTH_NAMES = (
 
 class CronError(ValueError):
     """The expression, timezone, or requested schedule cannot be evaluated."""
+
+
+@dataclass(frozen=True)
+class CrontabProblem:
+    """One invalid line in a user crontab. ``line`` is 1-based."""
+
+    line: int
+    message: str
+
+    def __str__(self) -> str:
+        return f"line {self.line}: {self.message}"
 
 
 @dataclass(frozen=True)
@@ -777,10 +791,73 @@ def _parse_cli_time(text: str, zone: ZoneInfo) -> datetime:
     return parsed
 
 
+def validate_crontab(source: str) -> list[CrontabProblem]:
+    """Check a user crontab and return every invalid line.
+
+    Blank lines and ``#`` comments are ignored. ``NAME=value`` assignments
+    are accepted. Each job is a 5-field schedule or a ``@alias``, including
+    ``@reboot``, followed by a command. This is the user crontab layout,
+    with no username column.
+    """
+    if not isinstance(source, str):
+        raise CronError("crontab source must be a string")
+    problems: list[CrontabProblem] = []
+    for number, raw in enumerate(source.splitlines(), start=1):
+        message = _validate_crontab_line(raw)
+        if message is not None:
+            problems.append(CrontabProblem(number, message))
+    return problems
+
+
+def _validate_crontab_line(raw: str) -> str | None:
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        return None
+    if _ENV_LINE.fullmatch(line):
+        return None
+    token = line.split(None, 1)[0]
+    if "=" in token:
+        name = token.split("=", 1)[0]
+        if name:
+            return f"invalid environment variable name {name!r}"
+        return "invalid environment assignment"
+    if token.startswith("@"):
+        return _validate_alias_job(line)
+    return _validate_scheduled_job(line)
+
+
+def _validate_alias_job(line: str) -> str | None:
+    pieces = line.split(None, 1)
+    alias = pieces[0]
+    command = pieces[1].strip() if len(pieces) > 1 else ""
+    if alias.lower() != "@reboot":
+        try:
+            parse_cron(alias)
+        except CronError as exc:
+            return str(exc)
+    if not command:
+        return "missing command"
+    return None
+
+
+def _validate_scheduled_job(line: str) -> str | None:
+    parts = line.split()
+    schedule = " ".join(parts[:5]) if len(parts) >= 5 else line
+    try:
+        parse_cron(schedule)
+    except CronError as exc:
+        return str(exc)
+    if len(parts) < 6:
+        return "missing command"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "explain":
         return _explain_main(args[1:])
+    if args and args[0] == "validate":
+        return _validate_main(args[1:])
     return _schedule_main(args)
 
 
@@ -790,12 +867,13 @@ def _schedule_main(argv: list[str]) -> int:
         description=(
             "Print the next N times a cron expression runs. "
             "Times are interpreted and printed in --tz. "
-            "Use the explain command to describe an expression in English."
+            "Use explain to describe an expression, or validate to check a crontab."
         ),
         epilog=(
             "examples:\n"
             "  r9-cron '*/15 9-17 * * 1-5' -n 5 --tz America/New_York\n"
             "  r9-cron explain '0 9 * * MON-FRI'\n"
+            "  r9-cron validate crontab\n"
             "  r9-cron @daily -n 3 --tz UTC --from 2026-03-15T10:30:00\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -835,6 +913,34 @@ def _schedule_main(argv: list[str]) -> int:
     for run in runs:
         print(run.isoformat(timespec="seconds"))
     return 0
+
+
+def _validate_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r9-cron validate",
+        description=(
+            "Check a user crontab line by line. "
+            "Prints 'line N: message' for each problem and exits 1 when any are found."
+        ),
+    )
+    parser.add_argument("file", help="crontab path, or - to read stdin")
+    args = parser.parse_args(argv)
+    try:
+        if args.file == "-":
+            source = sys.stdin.read()
+        else:
+            source = Path(args.file).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        print(f"error: cannot read {args.file}: {exc}", file=sys.stderr)
+        return 2
+    try:
+        problems = validate_crontab(source)
+    except CronError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for problem in problems:
+        print(problem)
+    return 1 if problems else 0
 
 
 def _explain_main(argv: list[str]) -> int:
