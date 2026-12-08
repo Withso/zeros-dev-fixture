@@ -279,9 +279,11 @@ Numeric rules:
 
 ### ORDER BY
 
-Sorting is stable. Within the rows being sorted, a column sorts numerically when
-every non-blank value is a plain integer or decimal (a leading sign is allowed).
-Otherwise it sorts as case-sensitive Unicode code points, not as locale text.
+Sorting is stable, and several keys are allowed. The last key is the tie break.
+`ASC` is the default. Within the rows being sorted, a column sorts numerically
+when every non-blank value is a plain integer or decimal (a leading sign is
+allowed). Otherwise it sorts as case-sensitive Unicode code points, not as
+locale text.
 Blanks sort after every value for `ASC` and before every value for `DESC`.
 Equal numeric values, including `01` and `1`, keep their previous order.
 
@@ -292,10 +294,13 @@ values are all numeric, so they sort as `1`, `2`, `10`.
 ## CSV input
 
 The first non-empty record is the header. Header cells are stripped; data cells
-are not. Names must be non-empty and unique ignoring case. Every record must
-have the same number of fields. Blank lines are skipped. Encoding is UTF-8, and
-a leading BOM is ignored. Quoted fields follow normal CSV rules, including
-embedded commas, quotes, and newlines. The whole file is loaded into memory.
+are not. Names must be non-empty and unique ignoring case. Pass `--header-less`
+when the file has no header: every row is data, and the columns are named `c1`,
+`c2`, and so on. Rename them in the query with `AS`. The flag applies to every
+input file in the query. Every record must have the same number of fields.
+Blank lines are skipped. Encoding is UTF-8, and a leading BOM is ignored.
+Quoted fields follow normal CSV rules, including embedded commas, quotes, and
+newlines. The whole file is loaded into memory.
 
 `--delimiter` is one character and is used for both reading and writing. `"` and
 newlines are not delimiters. A whitespace-only cell is text, not NULL.
@@ -327,7 +332,7 @@ before the query is parsed.
 
 ## Library
 
-`csvq.execute(query, files=(), delimiter=",", cwd=None)` returns a `QueryResult`
+`csvq.execute(query, files=(), delimiter=",", cwd=None, header=True)` returns a `QueryResult`
 of column names, rows of original strings, and a `numeric` flag for each
 aggregate column. `render_csv`, `render_json`, and `render_table` format that
 result. `QueryError` is the expected failure.

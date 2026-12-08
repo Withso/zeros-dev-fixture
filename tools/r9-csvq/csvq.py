@@ -60,7 +60,7 @@ _EPILOG = """
 examples:
   csvq.py "SELECT name, age FROM people.csv WHERE age >= 40 ORDER BY age DESC LIMIT 10"
   csvq.py --format json "SELECT city, count(*) AS n FROM people.csv GROUP BY city HAVING n > 1"
-  csvq.py --format table "SELECT name, age + 1 AS next FROM people.csv ORDER BY next"
+  csvq.py --header-less "SELECT c1 AS name, c2 AS age FROM data.csv ORDER BY age DESC, name LIMIT 10"
 
 Blank fields are NULL. Comparisons with NULL are unknown and do not match.
 ORDER BY is numeric when every non-blank sorted value is a plain number.
@@ -884,13 +884,14 @@ def parse_query(sql):
     return Parser(tokenize(sql)).parse_query()
 
 
-def execute(query, files=(), delimiter=",", cwd=None):
+def execute(query, files=(), delimiter=",", cwd=None, header=True):
     """Run ``query`` against one or two CSV files and return original cell text.
 
     ``files`` is one path or an iterable of paths. Relative paths and an unquoted
     ``FROM`` or ``JOIN`` name are resolved against ``cwd`` (the process working
     directory by default). Blank fields are NULL while the predicate runs and
-    empty strings in the returned rows.
+    empty strings in the returned rows. When ``header`` is false, every row is
+    data and the columns are named ``c1``, ``c2``, and so on.
     """
     if files is None:
         files = ()
@@ -904,12 +905,12 @@ def execute(query, files=(), delimiter=",", cwd=None):
     if parsed.join is not None and parsed.source is None:
         raise QueryError("JOIN requires a FROM clause")
     path = resolve_source(parsed.source, files, base)
-    headers, rows = load_csv(path, delimiter)
+    headers, rows = load_csv(path, delimiter, header=header)
     table = _table_name(parsed.source_alias, path)
     columns = tuple(Bound(table, name, name) for name in headers)
     if parsed.join is not None:
         right_path = resolve_source(parsed.join.source, files, base)
-        right_headers, right_rows = load_csv(right_path, delimiter)
+        right_headers, right_rows = load_csv(right_path, delimiter, header=header)
         columns, rows = _equijoin(
             parsed.join, columns, rows, right_headers, right_rows,
             _table_name(parsed.join.alias, right_path),
@@ -1061,7 +1062,7 @@ def _ensure_file(path):
     return path
 
 
-def load_csv(path, delimiter):
+def load_csv(path, delimiter, header=True):
     try:
         handle = path.open(newline="", encoding="utf-8-sig")
     except OSError as exc:
@@ -1076,8 +1077,10 @@ def load_csv(path, delimiter):
                 if row == []:
                     continue
                 if headers is None:
-                    headers = _headers(row, path, reader.line_num)
-                    continue
+                    if header:
+                        headers = _headers(row, path, reader.line_num)
+                        continue
+                    headers = [f"c{index}" for index in range(1, len(row) + 1)]
                 if len(row) != len(headers):
                     raise QueryError(
                         f"{path}:{reader.line_num}: expected {len(headers)} fields, "
@@ -2050,6 +2053,11 @@ def build_parser():
         help="write JSON; same as --format json",
     )
     parser.add_argument(
+        "--header-less",
+        action="store_true",
+        help="treat every input row as data and name columns c1, c2, ...",
+    )
+    parser.add_argument(
         "--delimiter",
         default=",",
         help="input and output delimiter (default: comma; \\t is a tab)",
@@ -2068,7 +2076,12 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     try:
-        result = execute(args.query, args.files, delimiter=args.delimiter)
+        result = execute(
+            args.query,
+            args.files,
+            delimiter=args.delimiter,
+            header=not args.header_less,
+        )
         if args.format and args.json and args.format != "json":
             raise QueryError("--json conflicts with --format " + args.format)
         output_format = args.format or ("json" if args.json else "csv")

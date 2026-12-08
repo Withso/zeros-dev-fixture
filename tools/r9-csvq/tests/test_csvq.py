@@ -1767,5 +1767,94 @@ class ExpressionTests(unittest.TestCase):
             self.assertEqual(rendered.stdout.count("\n"), 3)
 
 
+class OrderAndHeaderlessTests(unittest.TestCase):
+    def test_several_sort_keys_choose_numeric_or_text(self):
+        ranked = csvq.execute(
+            "SELECT id, score ORDER BY score DESC, id ASC LIMIT 2 OFFSET 1",
+            FIXTURES / "scores.csv",
+        )
+        self.assertEqual(ranked.rows, (("3", "10"), ("10", "10")))
+        text = csvq.execute(
+            "SELECT value ORDER BY value ASC",
+            FIXTURES / "mixed.csv",
+        )
+        self.assertEqual(text.rows, (("1",), ("10",), ("2",), ("a",)))
+        numeric = csvq.execute(
+            "SELECT value WHERE value != 'a' ORDER BY value DESC",
+            FIXTURES / "mixed.csv",
+        )
+        self.assertEqual(numeric.rows, (("10",), ("2",), ("1",)))
+        signed = csvq.execute(
+            "SELECT city ORDER BY temp ASC, city DESC",
+            FIXTURES / "temps.csv",
+        )
+        self.assertEqual(signed.rows, (("Oslo",), ("Reykjavik",), ("Cairo",)))
+
+    def test_header_less_keeps_the_first_row_and_sorts_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data.csv"
+            data.write_text("10,b\n2,a\n10,a\n1,c\n", encoding="utf-8")
+            result = csvq.execute(
+                "SELECT c1 AS id, c2 AS tag ORDER BY c1 DESC, tag ASC LIMIT 2 OFFSET 1",
+                data,
+                header=False,
+            )
+            self.assertEqual(result.columns, ("id", "tag"))
+            self.assertEqual(result.rows, (("10", "b"), ("2", "a")))
+            star = csvq.execute("SELECT * LIMIT 1", data, header=False)
+            self.assertEqual(star.columns, ("c1", "c2"))
+            self.assertEqual(star.rows, (("10", "b"),))
+            spaced = root / "spaced.csv"
+            spaced.write_text("  Ada  ,36\n", encoding="utf-8")
+            kept = csvq.execute("SELECT c1 WHERE c1 = '  Ada  '", spaced, header=False)
+            self.assertEqual(kept.rows, (("  Ada  ",),))
+            ragged = root / "ragged.csv"
+            ragged.write_text("Ada,36\nGrace\n", encoding="utf-8")
+            with self.assertRaisesRegex(csvq.QueryError, "ragged.csv:2: expected 2 fields, found 1"):
+                csvq.execute("SELECT c1", ragged, header=False)
+
+    def test_header_less_join_and_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            people = root / "plain.csv"
+            jobs = root / "jobs.csv"
+            people.write_text(
+                "Ada,36,London\nGrace,45,New York\nAlan,41,Manchester\n",
+                encoding="utf-8",
+            )
+            jobs.write_text("London,engineer\n", encoding="utf-8")
+            result = csvq.execute(
+                "SELECT plain.c1 AS name, plain.c2 AS age, jobs.c2 AS job "
+                "FROM plain LEFT JOIN jobs ON plain.c3 = jobs.c1 "
+                "ORDER BY age DESC",
+                header=False,
+                cwd=root,
+            )
+            self.assertEqual(result.columns, ("name", "age", "job"))
+            self.assertEqual(result.rows, (
+                ("Grace", "45", ""),
+                ("Alan", "41", ""),
+                ("Ada", "36", "engineer"),
+            ))
+            cli = run_cli(
+                "--header-less", "--format", "json",
+                'SELECT c1 AS name, c2 AS "home city" ORDER BY name LIMIT 1',
+                people,
+            )
+            self.assertEqual(cli.returncode, 0, cli.stderr)
+            self.assertEqual(json.loads(cli.stdout), [{"name": "Ada", "home city": "36"}])
+            empty = root / "empty.csv"
+            empty.write_text("", encoding="utf-8")
+            failed = run_cli("--header-less", "SELECT c1", empty)
+            self.assertEqual(failed.returncode, 2)
+            self.assertEqual(failed.stdout, "")
+            self.assertIn("empty.csv is empty", failed.stderr)
+        help_result = run_cli("--help")
+        self.assertIn("--header-less", help_result.stdout)
+        self.assertIn("ORDER BY", help_result.stdout)
+        self.assertIn("LIMIT", help_result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
