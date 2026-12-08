@@ -190,6 +190,23 @@ id,date,description,account,debit,credit
 
 Amounts always have two decimal places, and the side that is zero is `0.00`. Fields that contain a comma, a quote, or a line break are quoted, and a quote inside a field is doubled. Rows use LF separators and follow date, then id. A ledger with no postings prints the header only. `export` does not create a missing file.
 
+## CSV import
+
+`import <file.csv>` reads that same CSV back into the ledger. The `id` column groups consecutive rows into one journal entry and those ids are kept, so exporting an imported file produces the same CSV. Existing ids are not overwritten.
+
+```sh
+node src/cli.ts --file ./copy.json import ./january.csv
+# Imported 3 entries.
+```
+
+Every row is checked before the ledger is written. An entry whose debits do not equal its credits is rejected with the file and the line of its last row, and the ledger is left unchanged:
+
+```text
+Error: january.csv: line 3: Debits (10.00) must equal credits (9.00).
+```
+
+A header-only file imports nothing and does not create a missing ledger. A missing path exits 2. A row that fails validation exits 1. `recurringId` is not part of the CSV.
+
 ## Storage
 
 Resolution order:

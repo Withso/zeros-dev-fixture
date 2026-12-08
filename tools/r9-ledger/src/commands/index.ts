@@ -2,6 +2,7 @@ import { addCommand } from "./add.ts";
 import { balanceCommand } from "./balance.ts";
 import { budgetCommand } from "./budget.ts";
 import { exportCommand } from "./export.ts";
+import { importCommand } from "./import.ts";
 import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 
@@ -10,6 +11,7 @@ export const ledgerCommands = {
   balance: balanceCommand,
   report: reportCommand,
   export: exportCommand,
+  import: importCommand,
   budget: budgetCommand,
   recurring: recurringCommand,
 } as const;
