@@ -1,6 +1,7 @@
 import { compareEntries } from "./ledger.ts";
 import { addCents, formatAmount } from "./money.ts";
 import { renderTable } from "./format.ts";
+import { tagPhrase } from "./tags.ts";
 import type { Entry } from "./types.ts";
 
 export interface LargestEntry {
@@ -78,11 +79,12 @@ export function accountStats(entries: Entry[], from?: string, to?: string): Acco
     .sort((left, right) => (left.account < right.account ? -1 : left.account > right.account ? 1 : 0));
 }
 
-function emptyMessage(from?: string, to?: string): string {
-  if (from !== undefined && to !== undefined) return `No entries from ${from} to ${to}.`;
-  if (from !== undefined) return `No entries on or after ${from}.`;
-  if (to !== undefined) return `No entries on or before ${to}.`;
-  return "No entries.";
+function emptyMessage(from?: string, to?: string, tags: string[] = []): string {
+  const tagged = tagPhrase(tags);
+  if (from !== undefined && to !== undefined) return `No entries${tagged} from ${from} to ${to}.`;
+  if (from !== undefined) return `No entries${tagged} on or after ${from}.`;
+  if (to !== undefined) return `No entries${tagged} on or before ${to}.`;
+  return `No entries${tagged}.`;
 }
 
 function largestText(largest: LargestEntry): string {
@@ -90,8 +92,8 @@ function largestText(largest: LargestEntry): string {
   return `#${largest.id} ${largest.description} (${largest.date}, ${formatAmount(largest.amount)} ${side})`;
 }
 
-export function formatStats(rows: AccountStats[], from?: string, to?: string): string {
-  if (rows.length === 0) return emptyMessage(from, to);
+export function formatStats(rows: AccountStats[], from?: string, to?: string, tags: string[] = []): string {
+  if (rows.length === 0) return emptyMessage(from, to, tags);
   return renderTable(
     ["Account", "Count", "Debit", "Credit", "Average", "Largest"],
     rows.map((row) => [
@@ -106,7 +108,7 @@ export function formatStats(rows: AccountStats[], from?: string, to?: string): s
   );
 }
 
-export function formatStatsJson(rows: AccountStats[], from?: string, to?: string): string {
+export function formatStatsJson(rows: AccountStats[], from?: string, to?: string, tags: string[] = []): string {
   const accounts = rows.map((row) => ({
     account: row.account,
     count: row.count,
@@ -123,6 +125,7 @@ export function formatStatsJson(rows: AccountStats[], from?: string, to?: string
   }));
   return JSON.stringify(
     {
+      ...(tags.length > 0 ? { tags } : {}),
       ...(from !== undefined ? { from } : {}),
       ...(to !== undefined ? { to } : {}),
       accounts,

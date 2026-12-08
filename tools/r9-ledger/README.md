@@ -307,6 +307,43 @@ Total           50.00   50.00
 
 `report 2026-01 --rates ./rates.json` uses the same conversion and titles the month `Month 2026-01 in USD (2 entries)`. A foreign entry without `--rates` exits 1 and names the entry. `close-period --rates ./rates.json` stores the carried balances in the base currency.
 
+## Tags
+
+`--tag` on `add` stores one or more labels on the entry. Repeat the flag, or separate tags with a comma. Tags are case-sensitive, and each one must contain a letter or digit. An entry can have at most 20 tags.
+
+```sh
+node src/cli.ts --file ./book.json add 2026-01-15 "January rent" Expenses:Rent Assets:Cash 40 --tag client,rent
+# Added #1: January rent (2026-01-15, 40.00) [client, rent]
+node src/cli.ts --file ./book.json add 2026-01-20 "Coffee" Expenses:Meals Assets:Cash 3 --tag rent
+node src/cli.ts --file ./book.json tags
+```
+
+```text
+Tag     Entries
+------  -------
+client        1
+rent          2
+```
+
+`balance`, `report`, and `stats` accept `--tag`. An entry is included only when it has every listed tag. Other entries stay out, including balances carried forward from a closed period.
+
+```sh
+node src/cli.ts --file ./book.json balance --tag rent
+```
+
+```text
+Tagged rent
+Account         Debit  Credit
+--------------  -----  ------
+Assets:Cash             43.00
+Expenses:Meals   3.00
+Expenses:Rent   40.00
+--------------  -----  ------
+Total           43.00   43.00
+```
+
+That balance is the rent-tagged rent and coffee entries, not the untagged opening. `--tag rent --tag client` keeps only entries that have both. A month with no match prints `No entries tagged client in 2026-02.` `stats --tag rent --json` includes `"tags": ["rent"]`. `tags` on an empty ledger prints `No tags.` and does not create a file.
+
 ## Storage
 
 Resolution order:

@@ -4,21 +4,26 @@ import { UsageError } from "../errors.ts";
 import { formatReport } from "../format.ts";
 import { entriesInMonth } from "../ledger.ts";
 import { load } from "../store.ts";
+import { hasTags, takeTags } from "../tags.ts";
 import { parseMonth } from "../dates.ts";
 
 export function reportCommand(args: string[], path: string): string {
-  const ratesArg = takeOption(args, "--rates", "--rates requires a path.");
+  const tagged = takeTags(args);
+  const ratesArg = takeOption(tagged.rest, "--rates", "--rates requires a path.");
   const month = parseReportMonth(ratesArg.rest);
   const rates = ratesFromArg(ratesArg.value);
   const data = load(path);
-  const selected = entriesInMonth(data.entries, month);
+  const pool = tagged.tags.length === 0
+    ? data.entries
+    : data.entries.filter((entry) => hasTags(entry, tagged.tags));
+  const selected = entriesInMonth(pool, month);
   assertNativeOrRates(selected, rates);
   const entries = rates === undefined
-    ? data.entries
-    : data.entries.map((entry) => (
+    ? pool
+    : pool.map((entry) => (
       entry.date.slice(0, 7) === month ? { ...entry, postings: postingsInBase(entry, rates) } : entry
     ));
-  return formatReport(month, entries, selected.length > 0 ? rates?.base : undefined);
+  return formatReport(month, entries, selected.length > 0 ? rates?.base : undefined, tagged.tags);
 }
 
 function parseReportMonth(args: string[]): string {

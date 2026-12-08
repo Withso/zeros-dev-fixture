@@ -8,6 +8,7 @@ import { load, save } from "../store.ts";
 import type { Entry } from "../types.ts";
 import { parseDate } from "../dates.ts";
 import { assertPeriodOpen } from "../periods.ts";
+import { takeTags } from "../tags.ts";
 import { parseDescription } from "../text.ts";
 
 export function parseAddArgs(args: string[]): { date: string; description: string; postings: ReturnType<typeof buildPostings> } {
@@ -77,7 +78,8 @@ export function parseAddArgs(args: string[]): { date: string; description: strin
 }
 
 export function addCommand(args: string[], path: string): string {
-  const currencyArg = takeOption(args, "--currency", "--currency requires a three-letter code.");
+  const tagged = takeTags(args);
+  const currencyArg = takeOption(tagged.rest, "--currency", "--currency requires a three-letter code.");
   const input = parseAddArgs(currencyArg.rest);
   const currency = currencyArg.value === undefined ? undefined : parseCurrency(currencyArg.value);
   const data = load(path);
@@ -93,11 +95,13 @@ export function addCommand(args: string[], path: string): string {
     postings: input.postings,
   };
   if (currency !== undefined) entry.currency = currency;
+  if (tagged.tags.length > 0) entry.tags = tagged.tags;
   data.entries.push(entry);
   data.nextId = nextId;
   save(path, data);
   const amount = formatMoney(formatAmount(entryTotal(entry.postings)), entry.currency);
-  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${amount})`;
+  const labels = entry.tags === undefined ? "" : ` [${entry.tags.join(", ")}]`;
+  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${amount})${labels}`;
   const alerts = entryAlertText(data.entries, data.budgets, entry);
   return alerts === "" ? summary : `${summary}\n${alerts}`;
 }

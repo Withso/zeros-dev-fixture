@@ -2,9 +2,12 @@ import { optionValue } from "../args.ts";
 import { UsageError } from "../errors.ts";
 import { parseDate } from "../dates.ts";
 import { accountStats, formatStats, formatStatsJson } from "../stats.ts";
+import { hasTags, takeTags } from "../tags.ts";
 import { load } from "../store.ts";
 
 export function statsCommand(args: string[], path: string): string {
+  const tagged = takeTags(args);
+  args = tagged.rest;
   let from: string | undefined;
   let to: string | undefined;
   let json = false;
@@ -30,6 +33,9 @@ export function statsCommand(args: string[], path: string): string {
   if (from !== undefined && to !== undefined && from > to) {
     throw new UsageError("--from cannot be after --to.");
   }
-  const rows = accountStats(load(path).entries, from, to);
-  return json ? formatStatsJson(rows, from, to) : formatStats(rows, from, to);
+  const entries = load(path).entries.filter((entry) => hasTags(entry, tagged.tags));
+  const rows = accountStats(entries, from, to);
+  const body = json ? formatStatsJson(rows, from, to, tagged.tags) : formatStats(rows, from, to, tagged.tags);
+  if (json || tagged.tags.length === 0 || body.startsWith("No entries")) return body;
+  return `Tagged ${tagged.tags.join(" and ")}\n${body}`;
 }

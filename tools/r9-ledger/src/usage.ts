@@ -5,11 +5,11 @@ Double-entry ledger stored as JSON. Every entry's debits equal its credits.
 Commands:
   add <date> <description> <debit-account> <credit-account> <amount>
         Record one debit and one credit for the same amount
-  add --date <YYYY-MM-DD> --desc <text> (--debit|--credit) <account> <amount> ... [--currency <CODE>]
+  add --date <YYYY-MM-DD> --desc <text> (--debit|--credit) <account> <amount> ... [--currency <CODE>] [--tag <tag>]
         Record a balanced entry with two or more postings (--description is an alias of --desc)
-  balance [--as-of <YYYY-MM-DD>] [--rates <file>]
+  balance [--as-of <YYYY-MM-DD>] [--rates <file>] [--tag <tag>]
         Show the trial balance, in the base currency when --rates is set
-  report <YYYY-MM> [--rates <file>]
+  report <YYYY-MM> [--rates <file>] [--tag <tag>]
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]
         Print postings as CSV
@@ -19,8 +19,10 @@ Commands:
         Compare one account with a bank statement and list unmatched lines
   close-period <YYYY-MM> [--rates <file>]
         Lock that month and carry its balances forward
-  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]
+  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json] [--tag <tag>]
         Show per-account totals, averages, and largest entries for a date range
+  tags
+        List every tag and how many entries use it
   budget set <account> <YYYY-MM> <amount>
         Set one account's spending limit for a month
   budget remove <account> <YYYY-MM>
@@ -51,4 +53,5 @@ Amounts are positive numbers with at most two decimal places. Dates are calendar
 dates (YYYY-MM-DD). An entry has from 2 to 20 postings. JSON stores amounts as integer cents.
 --currency sets the entry's currency. A rates file is JSON, {"base":"USD","rates":{"EUR":"1.10"}},
 where one unit of the foreign currency equals that many units of the base. Entries with no
-currency are already in the base currency.`;
+currency are already in the base currency. --tag may be repeated, and a comma separates
+tags in one --tag. balance, report, and stats keep an entry only when it has every listed tag.`;

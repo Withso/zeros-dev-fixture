@@ -8,6 +8,7 @@ import { reconcileCommand } from "./reconcile.ts";
 import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 import { statsCommand } from "./stats.ts";
+import { tagsCommand } from "./tags.ts";
 
 export const ledgerCommands = {
   add: addCommand,
@@ -20,6 +21,7 @@ export const ledgerCommands = {
   reconcile: reconcileCommand,
   "close-period": closePeriodCommand,
   stats: statsCommand,
+  tags: tagsCommand,
 } as const;
 
 export type LedgerCommandName = keyof typeof ledgerCommands;

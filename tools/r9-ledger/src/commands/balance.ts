@@ -4,10 +4,12 @@ import { UsageError } from "../errors.ts";
 import { formatBalance } from "../format.ts";
 import { entriesInTrial, trialBalance } from "../ledger.ts";
 import { load } from "../store.ts";
+import { hasTags, tagPhrase, takeTags } from "../tags.ts";
 import { parseDate } from "../dates.ts";
 
 export function balanceCommand(args: string[], path: string): string {
-  const ratesArg = takeOption(args, "--rates", "--rates requires a path.");
+  const tagged = takeTags(args);
+  const ratesArg = takeOption(tagged.rest, "--rates", "--rates requires a path.");
   let asOf: string | undefined;
   for (let i = 0; i < ratesArg.rest.length; i++) {
     const arg = ratesArg.rest[i];
@@ -22,10 +24,19 @@ export function balanceCommand(args: string[], path: string): string {
   }
   const rates = ratesFromArg(ratesArg.value);
   const data = load(path);
-  assertNativeOrRates(entriesInTrial(data.entries, asOf, data.closedPeriods), rates);
-  const trial = trialBalance(data.entries, asOf, data.closedPeriods, rates);
-  const empty = asOf === undefined ? "No entries." : `No entries on or before ${asOf}.`;
+  const taggedEntries = tagged.tags.length === 0
+    ? data.entries
+    : data.entries.filter((entry) => hasTags(entry, tagged.tags));
+  const closed = tagged.tags.length === 0 ? data.closedPeriods : undefined;
+  assertNativeOrRates(entriesInTrial(taggedEntries, asOf, closed), rates);
+  const trial = trialBalance(taggedEntries, asOf, closed, rates);
+  const phrase = tagPhrase(tagged.tags);
+  const empty = asOf === undefined ? `No entries${phrase}.` : `No entries${phrase} on or before ${asOf}.`;
   const body = formatBalance(trial, empty);
-  if (rates === undefined || body.startsWith("No entries")) return body;
-  return `Balance in ${rates.base}\n${body}`;
+  if (body.startsWith("No entries")) return body;
+  const heading = [
+    rates === undefined ? undefined : `Balance in ${rates.base}`,
+    tagged.tags.length === 0 ? undefined : `Tagged ${tagged.tags.join(" and ")}`,
+  ].filter((line) => line !== undefined);
+  return heading.length === 0 ? body : `${heading.join("\n")}\n${body}`;
 }
