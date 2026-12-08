@@ -38,6 +38,7 @@ describe("command line", () => {
       writeStdout(text: string): void {
         assert.match(text, /Usage: r9-markdown-toc/);
         assert.match(text, /--check/);
+        assert.match(text, /--format <name>/);
         assert.match(text, /--lint/);
         assert.match(text, /--json/);
         assert.match(text, /--dry-run/);
@@ -113,6 +114,9 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--lint", "--stdout", "a.md"]), /--lint cannot be combined with --stdout/);
     assert.throws(() => parseArgs(["--lint", "--dry-run", "a.md"]), /--lint cannot be combined with --dry-run/);
     assert.throws(() => parseArgs(["--lint", "--links-only", "docs"]), /--lint cannot be combined with --links-only/);
+    assert.throws(() => parseArgs(["--format", "json", "a.md"]), /--format requires --check/);
+    assert.throws(() => parseArgs(["--format", "yaml", "a.md"]), /--format expects json or markdown, got yaml/);
+    assert.equal(parseArgs(["--check", "--format", "markdown", "--format=json", "a.md"]).format, "json");
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
     let bad = "";
@@ -372,6 +376,59 @@ describe("command line", () => {
       const clean = runCli(["--lint", "--json", beta]);
       assert.equal(clean.status, 0, clean.stderr);
       assert.equal(clean.stdout, "[]\n");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("--check --format reports which files are out of date and why", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r9-markdown-toc-"));
+    try {
+      const notes = join(directory, "notes.md");
+      const original = "# Title\n\n## Section\n";
+      writeFileSync(notes, original);
+      const stalePath = join(fixturesDir, "stale.md");
+      const staleBefore = readFileSync(stalePath, "utf8");
+      const currentPath = join(fixturesDir, "current.md");
+      const json = runCli(["--check", "--format", "json", currentPath, notes, stalePath]);
+      assert.equal(json.status, 1);
+      assert.equal(json.stderr, "");
+      const reports = JSON.parse(json.stdout) as Array<{ file: string; reason: string; message: string; details: string[] }>;
+      assert.deepEqual(
+        reports.map((report) => report.file),
+        [notes, stalePath],
+      );
+      assert.equal(reports[0]?.reason, "missing");
+      assert.equal(reports[0]?.message, "table of contents is missing");
+      assert.deepEqual(reports[0]?.details, ["missing entry: - [Title](#title)", "missing entry:   - [Section](#section)"]);
+      assert.equal(reports[1]?.reason, "mismatch");
+      assert.equal(reports[1]?.message, "table of contents does not match the headings");
+      assert.ok(reports[1]?.details.includes("unexpected entry: - [Missing](#missing)"));
+      assert.ok(reports[1]?.details.includes("missing entry: - [Guide](#guide)"));
+      assert.equal(readFileSync(notes, "utf8"), original);
+      assert.equal(readFileSync(stalePath, "utf8"), staleBefore);
+
+      const markdown = runCli(["--check", "--format", "markdown", notes]);
+      assert.equal(markdown.status, 1);
+      assert.equal(markdown.stderr, "");
+      assert.match(markdown.stdout, new RegExp(`^## ${notes.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n`));
+      assert.match(markdown.stdout, /table of contents is missing/);
+      assert.match(markdown.stdout, /missing entry: - \[Title\]\(#title\)/);
+      const current = runCli(["--check", "--format", "json", currentPath]);
+      assert.equal(current.status, 0, current.stderr);
+      assert.equal(current.stdout, "[]\n");
+
+      const index = join(directory, "index.md");
+      writeFileSync(index, "stale\n");
+      const indexReport = runCli(["--links-only", "--check", "--format", "json", "--title", "Docs", "--output", index, notes]);
+      assert.equal(indexReport.status, 1);
+      assert.equal(indexReport.stderr, "");
+      const indexJson = JSON.parse(indexReport.stdout) as Array<{ file: string; message: string; details: string[] }>;
+      assert.equal(indexJson[0]?.file, index);
+      assert.equal(indexJson[0]?.message, "index does not match");
+      assert.ok(indexJson[0]?.details.includes("unexpected line: stale"));
+      assert.equal(readFileSync(notes, "utf8"), original);
+      assert.equal(readFileSync(index, "utf8"), "stale\n");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
