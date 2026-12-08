@@ -13,6 +13,14 @@ Commands:
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]
         Print postings as CSV
+  budget set <account> <YYYY-MM> <amount>
+        Set one account's spending limit for a month
+  budget remove <account> <YYYY-MM>
+        Remove that monthly limit
+  budget list [--month <YYYY-MM>]
+        Show limits, spending, and status (also: budget)
+  budget alerts [--month <YYYY-MM>]
+        Show accounts that are near, at, or over their monthly limit
   help
         Show this help (also: -h, --help)
 

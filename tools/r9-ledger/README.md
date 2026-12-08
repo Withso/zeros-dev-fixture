@@ -134,6 +134,28 @@ Total            6700.50  6700.50
 
 January 1 and January 31 are included. February is not. A month with no entries prints `No entries in 2026-03.` One entry uses the word `entry`; more than one uses `entries`. Activity totals count every posting in the month. They match, because each entry balances.
 
+## Monthly budgets
+
+`budget set` stores a spending limit for one account in one month. Spending is that month's debits minus credits for the account, and it never goes below zero. A credit in the same month, such as a refund, lowers the amount spent. The limit is kept in the same JSON file, in integer cents.
+
+```sh
+node src/cli.ts --file ./year.json budget set Expenses:Meals 2026-02 50
+# Set Expenses:Meals for 2026-02 to 50.00.
+node src/cli.ts --file ./year.json budget list --month 2026-02
+node src/cli.ts --file ./year.json budget alerts
+node src/cli.ts --file ./year.json budget remove Expenses:Meals 2026-02
+```
+
+`budget` with no subcommand lists every limit. `list` and `alerts` accept `--month YYYY-MM`. They do not create a missing file.
+
+Status is `under`, `near`, `at`, or `over`. `near` means spending has reached 80 percent of the limit and is still below it. `at` means spending equals the limit. `over` means spending is above it, and the remaining column is `0.00`. `alerts` prints the near, at, and over rows:
+
+```text
+Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
+```
+
+`add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. Accounts the entry does not touch stay quiet.
+
 ## CSV export
 
 `export` prints every posting to stdout. `export --month 2026-01` limits the rows to that month. Redirect it to a file:
@@ -192,6 +214,20 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 ```
 
 Ids start at 1 and increase. The file is pretty-printed with a trailing newline. A missing or too-small `nextId` is raised to one past the highest id.
+
+A monthly limit is stored only while one is set:
+
+```json
+"budgets": [
+  {
+    "account": "Expenses:Meals",
+    "month": "2026-02",
+    "limit": 5000
+  }
+]
+```
+
+`limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
 
 ## Validation and exit codes
 
