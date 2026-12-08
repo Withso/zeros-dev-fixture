@@ -1,6 +1,8 @@
 import { findViolations, formatReport, formatViolation } from "./check.ts";
+import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
 
 const USAGE = `Usage: r9-semver check [--json] <dir> <range>
+       r9-semver outdated [--json] <dir> <versions.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -9,8 +11,16 @@ check  Report package.json dependency declarations under <dir> that violate <ran
        Git, file, link, and tag specs are violations too. Quote a range that contains spaces.
        --json  Print one JSON report on stdout instead of text lines.
 
-Exit status is 0 when every dependency is inside the range, 1 when any violate it,
-and 2 when the arguments, the range, or a package.json cannot be used.`;
+outdated  Compare each dependency under <dir> with a JSON object mapping a package
+          name to the versions available for it, such as { "lodash": ["1.2.3", "1.5.0"] }.
+          The highest version is latest. Prints a table of major, minor, patch, or
+          prerelease drift when the declared range does not accept that latest.
+          Packages missing from the file, and specs that are not semver ranges, are skipped.
+          --json prints one JSON report.
+
+Exit status is 0 when every dependency is inside the range, 1 when any violate it
+or a newer version is available, and 2 when the arguments, the range, or a package.json
+cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -26,6 +36,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     out(USAGE);
     return 0;
   }
+  if (command === "outdated") return runOutdated(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -57,6 +68,61 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     else err(message);
     return 2;
   }
+}
+
+async function runOutdated(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseOutdatedArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const rows = await findOutdated(parsed.dir, parsed.versionsFile);
+    if (parsed.json) {
+      out(formatOutdatedReport(rows));
+      return rows.length === 0 ? 0 : 1;
+    }
+    if (rows.length === 0) {
+      out("No outdated dependencies.");
+      return 0;
+    }
+    out(formatOutdatedTable(rows));
+    return 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseOutdatedArgs(args: string[]): ParsedOutdated | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `outdated: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) {
+    return { ok: false, json, message: "outdated: expected <dir> <versions.json>" };
+  }
+  return { ok: true, json, dir: positionals[0], versionsFile: positionals[1] };
+}
+
+interface ParsedOutdated {
+  ok: true;
+  json: boolean;
+  dir: string;
+  versionsFile: string;
 }
 
 interface ParsedCheck {

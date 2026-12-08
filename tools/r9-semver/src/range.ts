@@ -465,3 +465,62 @@ export function covers(allowed: string, spec: string): boolean {
   const declared = compile(spec);
   return declared.every((specClause) => policy.some((allowedClause) => clauseSubset(specClause, allowedClause)));
 }
+
+export type Drift = "major" | "minor" | "patch" | "prerelease";
+
+const DRIFT_SEVERITY: Record<Drift, number> = {
+  prerelease: 0,
+  patch: 1,
+  minor: 2,
+  major: 3,
+};
+
+function componentDrift(baseline: SemVer, latest: SemVer): Drift | null {
+  if (compare(latest, baseline) <= 0) return null;
+  if (latest.major !== baseline.major) return "major";
+  if (latest.minor !== baseline.minor) return "minor";
+  if (latest.patch !== baseline.patch) return "patch";
+  return "prerelease";
+}
+
+/** Last release still inside an exclusive upper bound such as `<1.3.0-0`. */
+function predecessor(upper: SemVer): SemVer {
+  const numericCut = upper.prerelease.length === 0 ||
+    (upper.prerelease.length === 1 && upper.prerelease[0] === 0);
+  if (!numericCut) return upper;
+  if (upper.patch > 0) return semver(upper.major, upper.minor, upper.patch - 1);
+  if (upper.minor > 0) return semver(upper.major, upper.minor - 1, 0);
+  if (upper.major > 0) return semver(upper.major - 1, 0, 0);
+  return semver(0, 0, 0);
+}
+
+function clauseDrift(set: readonly Comparator[], latest: SemVer): Drift | null {
+  if (isEmpty(set) || isAny(set) || matchesSet(set, latest)) return null;
+  const exact = exactVersion(set);
+  if (exact) return componentDrift(exact, latest);
+  const { lower, upper } = boundPair(set);
+  if (upper) {
+    const baseline = upper.inclusive ? upper.version : predecessor(upper.version);
+    return componentDrift(baseline, latest);
+  }
+  if (lower) return componentDrift(lower.version, latest);
+  return null;
+}
+
+/**
+ * How far `latest` sits outside `spec`.
+ * Returns null when `latest` satisfies the range, or is not newer than it.
+ * A `||` union uses the smallest drift among the clauses it misses.
+ */
+export function versionDrift(spec: string, latest: string | SemVer): Drift | null {
+  const version = typeof latest === "string" ? parse(latest) : latest;
+  if (!version) throw new Error(`invalid semver: ${String(latest)}`);
+  const sets = compile(spec);
+  if (sets.some((set) => matchesSet(set, version))) return null;
+  let best: Drift | null = null;
+  for (const set of sets) {
+    const found = clauseDrift(set, version);
+    if (found && (best === null || DRIFT_SEVERITY[found] < DRIFT_SEVERITY[best])) best = found;
+  }
+  return best;
+}
