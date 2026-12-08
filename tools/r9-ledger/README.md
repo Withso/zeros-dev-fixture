@@ -344,6 +344,25 @@ Total           43.00   43.00
 
 That balance is the rent-tagged rent and coffee entries, not the untagged opening. `--tag rent --tag client` keeps only entries that have both. A month with no match prints `No entries tagged client in 2026-02.` `stats --tag rent --json` includes `"tags": ["rent"]`. `tags` on an empty ledger prints `No tags.` and does not create a file.
 
+## Audit
+
+`audit` reads the ledger file and does not change it. A file produced by this CLI prints `No issues.` and exits 0. `--json` prints `{ "issues": [] }`.
+
+It reports four kinds of problems, and exits 1 when it finds any. Issues are printed on stdout.
+
+- An entry is **unbalanced** when its debit and credit totals differ.
+- A repeated entry id is a **duplicate id**. The first copy is kept for the other checks.
+- An entry **date in a closed period** is reported when that period's carried balances no longer match the entries, or when the entry itself is not a valid balanced entry. A period closed by `close-period` still matches, so its dates are not issues.
+- An **unknown account** is a posting account that is not a valid account name, or an account named in a closed snapshot that no entry uses.
+
+```text
+Entry #1 posting 1 has unknown account "???".
+Entry #1 debits (10.00) must equal credits (9.00).
+Duplicate entry id 1.
+```
+
+`--json` uses the same messages. Each issue has a `code` of `unbalanced`, `duplicate-id`, `closed-period`, or `unknown-account`. A missing ledger prints no issues and does not create a file.
+
 ## Storage
 
 Resolution order:
@@ -352,7 +371,7 @@ Resolution order:
 2. `$R9_LEDGER_FILE`
 3. `~/.r9-ledger.json`
 
-`balance`, `report`, `export`, `reconcile`, `stats`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, `reconcile`, `stats`, `tags`, `audit`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

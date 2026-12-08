@@ -1,4 +1,5 @@
 import { addCommand } from "./add.ts";
+import { auditCommand } from "./audit.ts";
 import { balanceCommand } from "./balance.ts";
 import { budgetCommand } from "./budget.ts";
 import { closePeriodCommand } from "./close-period.ts";
@@ -22,6 +23,7 @@ export const ledgerCommands = {
   "close-period": closePeriodCommand,
   stats: statsCommand,
   tags: tagsCommand,
+  audit: auditCommand,
 } as const;
 
 export type LedgerCommandName = keyof typeof ledgerCommands;

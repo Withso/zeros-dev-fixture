@@ -23,6 +23,8 @@ Commands:
         Show per-account totals, averages, and largest entries for a date range
   tags
         List every tag and how many entries use it
+  audit [--json]
+        Check for unbalanced entries, duplicate ids, closed-period dates, and unknown accounts
   budget set <account> <YYYY-MM> <amount>
         Set one account's spending limit for a month
   budget remove <account> <YYYY-MM>

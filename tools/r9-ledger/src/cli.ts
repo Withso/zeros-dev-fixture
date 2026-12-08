@@ -26,7 +26,9 @@ export function run(argv: string[], options: PathOptions = {}): RunResult {
     }
     if (command in ledgerCommands) {
       const handler = ledgerCommands[command as keyof typeof ledgerCommands];
-      return { code: 0, stdout: handler(args, path), stderr: "" };
+      const output = handler(args, path);
+      if (typeof output === "string") return { code: 0, stdout: output, stderr: "" };
+      return { code: output.code, stdout: output.stdout, stderr: "" };
     }
     throw new UsageError(`Unknown command "${command}".`);
   } catch (error) {
