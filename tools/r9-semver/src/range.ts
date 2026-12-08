@@ -466,6 +466,46 @@ export function covers(allowed: string, spec: string): boolean {
   return declared.every((specClause) => policy.some((allowedClause) => clauseSubset(specClause, allowedClause)));
 }
 
+function clauseMaxMajor(set: readonly Comparator[]): number | null {
+  if (isAny(set)) return null;
+  const exact = exactVersion(set);
+  if (exact) return exact.major;
+  const { upper } = boundPair(set);
+  if (!upper) return null;
+  if (!upper.inclusive && upper.version.minor === 0 && upper.version.patch === 0) {
+    return Math.max(0, upper.version.major - 1);
+  }
+  return upper.version.major;
+}
+
+/** Highest major a range can select, or null when a major is unbounded. */
+export function maxMajor(range: string): number | null {
+  let max: number | null = null;
+  for (const set of compile(range)) {
+    const clause = clauseMaxMajor(set);
+    if (clause === null) return null;
+    if (max === null || clause > max) max = clause;
+  }
+  return max;
+}
+
+function clauseFloor(set: readonly Comparator[]): SemVer | null {
+  if (isAny(set)) return semver(0, 0, 0);
+  const exact = exactVersion(set);
+  if (exact) return exact;
+  return boundPair(set).lower?.version ?? null;
+}
+
+/** Inclusive floor of each `||` clause, when the clause has one. */
+export function lowerBounds(range: string): SemVer[] {
+  const floors: SemVer[] = [];
+  for (const set of compile(range)) {
+    const floor = clauseFloor(set);
+    if (floor) floors.push(floor);
+  }
+  return floors;
+}
+
 export type Drift = "major" | "minor" | "patch" | "prerelease";
 
 const DRIFT_SEVERITY: Record<Drift, number> = {

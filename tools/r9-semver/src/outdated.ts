@@ -37,23 +37,30 @@ async function readPackage(abs: string, rel: string): Promise<Record<string, unk
   }
 }
 
-function highest(name: string, value: unknown): string {
+function parsedVersions(name: string, value: unknown): SemVer[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new CheckError(`invalid versions for ${name}`);
   }
-  let best: SemVer | null = null;
+  const versions: SemVer[] = [];
   for (const entry of value) {
     if (typeof entry !== "string") throw new CheckError(`invalid versions for ${name}`);
     const parsed = parse(entry.trim());
     if (!parsed) throw new CheckError(`invalid versions for ${name}`);
-    if (!best || compare(parsed, best) > 0) best = parsed;
+    versions.push(parsed);
   }
-  if (!best) throw new CheckError(`invalid versions for ${name}`);
-  return format(best);
+  return versions;
 }
 
-/** Package name to the highest version in its available-version list. */
-async function loadVersions(file: string): Promise<Map<string, string>> {
+export function highestVersion(versions: readonly SemVer[]): SemVer {
+  let best = versions[0];
+  for (const version of versions) {
+    if (compare(version, best) > 0) best = version;
+  }
+  return best;
+}
+
+/** Package name to every available version, highest not required to be first. */
+export async function loadCatalog(file: string): Promise<Map<string, SemVer[]>> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
@@ -70,9 +77,9 @@ async function loadVersions(file: string): Promise<Map<string, string>> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new CheckError(`expected an object in ${file}`);
   }
-  const catalog = new Map<string, string>();
+  const catalog = new Map<string, SemVer[]>();
   for (const [name, versions] of Object.entries(value)) {
-    catalog.set(name, highest(name, versions));
+    catalog.set(name, parsedVersions(name, versions));
   }
   return catalog;
 }
@@ -84,7 +91,7 @@ async function loadVersions(file: string): Promise<Map<string, string>> {
 export async function findOutdated(dir: string, versionsFile: string): Promise<Outdated[]> {
   const info = await stat(dir).catch(() => null);
   if (!info?.isDirectory()) throw new CheckError(`not a directory: ${dir}`);
-  const catalog = await loadVersions(versionsFile);
+  const catalog = await loadCatalog(versionsFile);
   const outdated: Outdated[] = [];
 
   for (const rel of await listPackageJsonFiles(dir)) {
@@ -96,8 +103,9 @@ export async function findOutdated(dir: string, versionsFile: string): Promise<O
       const names = Object.keys(block).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       for (const name of names) {
         const raw = (block as Record<string, unknown>)[name];
-        const latest = catalog.get(name);
-        if (typeof raw !== "string" || latest === undefined) continue;
+        const available = catalog.get(name);
+        if (typeof raw !== "string" || available === undefined) continue;
+        const latest = format(highestVersion(available));
         let drift: Drift | null;
         try {
           drift = versionDrift(raw.trim(), latest);

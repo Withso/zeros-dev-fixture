@@ -1,8 +1,10 @@
 import { findViolations, formatReport, formatViolation } from "./check.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
+import { findSuggestions, formatSuggestReport, formatSuggestion, writeSuggestions } from "./suggest.ts";
 
 const USAGE = `Usage: r9-semver check [--json] <dir> <range>
        r9-semver outdated [--json] <dir> <versions.json>
+       r9-semver suggest [--json] [--write] <dir> <range> <versions.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -18,9 +20,14 @@ outdated  Compare each dependency under <dir> with a JSON object mapping a packa
           Packages missing from the file, and specs that are not semver ranges, are skipped.
           --json prints one JSON report.
 
-Exit status is 0 when every dependency is inside the range, 1 when any violate it
-or a newer version is available, and 2 when the arguments, the range, or a package.json
-cannot be used.`;
+suggest   For each dependency that violates <range>, or does not accept the newest
+          available version inside the major it already allows, propose the narrowest
+          ^, ~, or exact range that admits that version. A higher major is not introduced.
+          --write updates those package.json entries. --json prints one JSON report.
+
+Exit status is 0 when every dependency is inside the range, 1 when any violate it,
+a newer version is available, or suggest proposes a change, and 2 when the arguments,
+the range, or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -37,6 +44,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     return 0;
   }
   if (command === "outdated") return runOutdated(args, out, err);
+  if (command === "suggest") return runSuggest(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -116,6 +124,69 @@ function parseOutdatedArgs(args: string[]): ParsedOutdated | RejectedCheck {
     return { ok: false, json, message: "outdated: expected <dir> <versions.json>" };
   }
   return { ok: true, json, dir: positionals[0], versionsFile: positionals[1] };
+}
+
+async function runSuggest(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseSuggestArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const suggestions = await findSuggestions(parsed.dir, parsed.range, parsed.versionsFile);
+    if (parsed.write) await writeSuggestions(parsed.dir, suggestions);
+    if (parsed.json) {
+      out(formatSuggestReport(suggestions));
+      return suggestions.length === 0 ? 0 : 1;
+    }
+    if (suggestions.length === 0) {
+      out("No suggestions.");
+      return 0;
+    }
+    for (const suggestion of suggestions) out(formatSuggestion(suggestion));
+    return 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, range: parsed.range, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseSuggestArgs(args: string[]): ParsedSuggest | RejectedCheck {
+  let json = false;
+  let write = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg === "--write") {
+      write = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `suggest: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 3) {
+    return { ok: false, json, message: "suggest: expected <dir> <range> <versions.json>" };
+  }
+  return { ok: true, json, write, dir: positionals[0], range: positionals[1], versionsFile: positionals[2] };
+}
+
+interface ParsedSuggest {
+  ok: true;
+  json: boolean;
+  write: boolean;
+  dir: string;
+  range: string;
+  versionsFile: string;
 }
 
 interface ParsedOutdated {
