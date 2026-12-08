@@ -7,8 +7,11 @@ import {
   DEFAULT_END,
   DEFAULT_START,
   TocError,
+  compileExclude,
+  isTocStyle,
   updateMarkdown,
   type TocOptions,
+  type TocStyle,
 } from "./toc.ts";
 
 function readPackageVersion(): string {
@@ -38,6 +41,8 @@ Options:
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
   --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
+  --toc-style <name>     List style: bullets (default) or numbers
+  --exclude <pattern>    Omit headings whose text matches this regular expression
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
@@ -69,15 +74,23 @@ Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on, including a heading whose
 text already ends in that suffix. Slugs count every heading, including
-headings left out by --skip-title, --max-depth, or the level range. An
-empty heading is labeled "(empty)".
+headings left out by --skip-title, --max-depth, --exclude, or the level
+range. An empty heading is labeled "(empty)".
 
-The list is nested. Each deeper heading is indented two spaces per level,
-relative to the shallowest heading that remains after the other filters.
-Depth 1 is that top level. --max-depth 1 keeps only it. --max-depth 2 adds
-one nested level. The default, 6, keeps every nested level. --min-level
-cannot be greater than --max-level. The last value wins when an option is
-repeated. --check, --stdout, and --skip-title do not take values.
+--exclude drops a heading when its visible text matches the regular
+expression. The pattern is not anchored, so "Draft" also matches "Draft
+notes". Use ^ and $ to match the whole heading. Repeat --exclude to combine
+patterns. A heading is omitted when any pattern matches. Matching is
+case-sensitive.
+
+The list is nested. --toc-style bullets, the default, uses "-". --toc-style
+numbers uses "1.", "2.", and so on. Each deeper heading is indented under
+its parent. Depth 1 is the shallowest heading that remains after the other
+filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
+The default, 6, keeps every nested level. --min-level cannot be greater
+than --max-level. The last value wins when an option is repeated, except
+--exclude, which adds a pattern. --check, --stdout, and --skip-title do not
+take values.
 
 Paths are relative to the current working directory. A file that contains a
 null byte is binary and is left unchanged. Pass -- before a path that starts
@@ -88,6 +101,7 @@ Examples:
   r9-markdown-toc --check docs/guide.md docs/api.md
   r9-markdown-toc --min-level 2 --skip-title README.md
   r9-markdown-toc --max-depth 2 chapter.md
+  r9-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r9-markdown-toc --stdout chapter.md
 `;
 
@@ -107,6 +121,8 @@ export interface CliArgs {
   minLevel: number;
   maxLevel: number;
   maxDepth: number;
+  tocStyle: TocStyle;
+  exclude: string[];
   startMarker: string;
   endMarker: string;
   files: string[];
@@ -144,6 +160,8 @@ function baseArgs(): CliArgs {
     minLevel: 1,
     maxLevel: 6,
     maxDepth: 6,
+    tocStyle: "bullets",
+    exclude: [],
     startMarker: DEFAULT_START,
     endMarker: DEFAULT_END,
     files: [],
@@ -195,6 +213,25 @@ function parseLevel(flag: string, value: string): number {
     throw new CliError(`${flag} expects an integer from 1 to 6, got ${value}`);
   }
   return Number(value);
+}
+
+function parseStyle(value: string): TocStyle {
+  if (isTocStyle(value)) {
+    return value;
+  }
+  throw new CliError(`--toc-style expects bullets or numbers, got ${value}`);
+}
+
+function parseExclude(value: string): string {
+  try {
+    compileExclude([value]);
+  } catch (error) {
+    if (error instanceof TocError) {
+      throw new CliError(error.message);
+    }
+    throw error;
+  }
+  return value;
 }
 
 function parseMarker(flag: string, value: string): string {
@@ -273,6 +310,22 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.maxDepth = parseLevel("--max-depth", value);
       continue;
     }
+    if (arg === "--toc-style" || arg.startsWith("--toc-style=")) {
+      const value = readOptionValue("--toc-style", arg, argv, index);
+      if (arg === "--toc-style") {
+        index += 1;
+      }
+      args.tocStyle = parseStyle(value);
+      continue;
+    }
+    if (arg === "--exclude" || arg.startsWith("--exclude=")) {
+      const value = readOptionValue("--exclude", arg, argv, index);
+      if (arg === "--exclude") {
+        index += 1;
+      }
+      args.exclude.push(parseExclude(value));
+      continue;
+    }
     if (arg === "--start" || arg.startsWith("--start=")) {
       const value = readOptionValue("--start", arg, argv, index);
       if (arg === "--start") {
@@ -311,6 +364,8 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     minLevel: args.minLevel,
     maxLevel: args.maxLevel,
     maxDepth: args.maxDepth,
+    tocStyle: args.tocStyle,
+    exclude: args.exclude,
     skipTitle: args.skipTitle,
     startMarker: args.startMarker,
     endMarker: args.endMarker,

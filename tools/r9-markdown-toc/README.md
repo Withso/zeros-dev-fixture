@@ -48,6 +48,8 @@ It never writes.
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
 | `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
+| `--toc-style <name>` | `bullets` (default) or `numbers`. |
+| `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
@@ -69,15 +71,21 @@ that paragraph are joined with a space. Headings inside fenced code,
 indented code, block quotes, lists, and HTML comments are ignored. A leading
 YAML front matter block, opened and closed by `---`, is not scanned.
 
-The list is nested. Each deeper heading is indented two spaces. Depth is
-counted from the shallowest heading that remains after `--min-level`,
-`--max-level`, and `--skip-title`. `--max-depth 1` keeps only that top
-level. `--max-depth 2` adds one nested level. The default, 6, keeps every
-level.
+The list is nested. `--toc-style bullets`, the default, uses `-`.
+`--toc-style numbers` uses `1.`, `2.`, and so on. Each deeper heading is
+indented under its parent. Depth is counted from the shallowest heading
+that remains after `--min-level`, `--max-level`, `--skip-title`, and
+`--exclude`. `--max-depth 1` keeps only that top level. `--max-depth 2`
+adds one nested level. The default, 6, keeps every level.
+
+`--exclude '^Draft'` drops every heading whose text matches that regular
+expression. Patterns are unanchored and case-sensitive, so `Draft` also
+matches `Draft notes`. Repeated `--exclude` options are combined. An
+excluded heading stays in the document and still uses its anchor.
 
 Repeated heading text gets unique anchors: the first is unchanged, and later
-copies end in `-1`, `-2`, and so on. A heading omitted by `--max-depth` still
-uses its anchor. An empty heading is labeled `(empty)`.
+copies end in `-1`, `-2`, and so on. A heading omitted by `--max-depth` or
+`--exclude` still uses its anchor. An empty heading is labeled `(empty)`.
 
 ## Fixtures
 
