@@ -213,7 +213,7 @@ test("suggest rejects bad arguments", async () => {
 
 test("help mentions the suggest command", async () => {
   assert.equal(await suggest(), 0);
-  assert.match(out[0], /r9-semver suggest \[--json\] \[--write\] <dir> <range> <versions\.json>/);
+  assert.match(out[0], /r9-semver suggest \[--json\] \[--write\] \[--format table\|markdown\] <dir> <range> <versions\.json>/);
   assert.match(out[0], /narrowest/);
   assert.match(out[0], /higher major is not introduced/);
 });

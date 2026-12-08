@@ -4,6 +4,7 @@ import { CheckError, DEP_FIELDS, type DepField } from "./check.ts";
 import { compare } from "./compare.ts";
 import { listPackageJsonFiles, toPosix } from "./packages.ts";
 import { versionDrift, type Drift } from "./range.ts";
+import { alignTable } from "./report.ts";
 import { format, parse, type SemVer } from "./version.ts";
 
 export interface Outdated {
@@ -122,12 +123,10 @@ export async function findOutdated(dir: string, versionsFile: string): Promise<O
 }
 
 export function formatOutdatedTable(rows: readonly Outdated[]): string {
-  const body = rows.map((row) => [row.name, row.range, row.latest, row.drift, row.field, row.file]);
-  const widths = HEADERS.map((header, index) =>
-    Math.max(header.length, ...body.map((cells) => cells[index].length)),
+  return alignTable(
+    HEADERS,
+    rows.map((row) => [row.name, row.range, row.latest, row.drift, row.field, row.file]),
   );
-  const line = (cells: string[]) => cells.map((cell, index) => cell.padEnd(widths[index])).join("  ").trimEnd();
-  return [line(HEADERS), line(widths.map((width) => "-".repeat(width))), ...body.map(line)].join("\n");
 }
 
 export function formatOutdatedReport(rows: readonly Outdated[]): string {

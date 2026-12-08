@@ -215,7 +215,7 @@ test("outdated rejects bad arguments", async () => {
 
 test("help mentions the outdated command", async () => {
   assert.equal(await outdated(), 0);
-  assert.match(out[0], /r9-semver outdated \[--json\] <dir> <versions\.json>/);
+  assert.match(out[0], /r9-semver outdated \[--json\] \[--format table\|markdown\] <dir> <versions\.json>/);
   assert.match(out[0], /highest version is latest/);
   assert.match(out[0], /skipping node_modules/);
 });

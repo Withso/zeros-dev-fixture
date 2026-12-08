@@ -177,7 +177,7 @@ test("dedupe rejects bad arguments", async () => {
 
 test("help mentions the dedupe command", async () => {
   assert.equal(await dedupe(), 0);
-  assert.match(out[0], /r9-semver dedupe \[--json\] <dir>/);
+  assert.match(out[0], /r9-semver dedupe \[--json\] \[--format table\|markdown\] <dir>/);
   assert.match(out[0], /intersection/);
   assert.match(out[0], /conflict/);
 });
