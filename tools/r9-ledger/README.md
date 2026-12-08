@@ -272,6 +272,41 @@ February's coffee is outside that range. A range with no entries prints `No entr
 
 `--json` prints the same figures. Amounts are decimal strings, and `from` and `to` appear only when they were given.
 
+## Currency
+
+An entry can name its currency with `--currency EUR`. The code is three uppercase letters. Omit it when the amount is already in the base currency. The cents stored in the JSON file stay in that entry's currency. `export`, `stats`, and `reconcile` keep those original amounts.
+
+`balance`, `report`, and `close-period` take `--rates <file>` and convert into the base currency. The file is fixed JSON. One unit of the foreign currency equals the rate in base units. A rate has at most six decimal places. Conversion rounds half up to the cent, and any rounding difference is added to the entry's last posting on the short side so the entry still balances.
+
+```json
+{
+  "base": "USD",
+  "rates": {
+    "EUR": "1.08"
+  }
+}
+```
+
+```sh
+node src/cli.ts --file ./book.json add 2026-01-15 "January rent" Expenses:Rent Assets:Cash 10 --currency EUR
+node src/cli.ts --file ./book.json balance --rates ./rates.json
+```
+
+With a 50.00 opening entry already in USD, 10.00 EUR at 1.08 is 10.80 USD:
+
+```text
+Balance in USD
+Account         Debit  Credit
+--------------  -----  ------
+Assets:Cash     39.20
+Equity:Opening          50.00
+Expenses:Rent   10.80
+--------------  -----  ------
+Total           50.00   50.00
+```
+
+`report 2026-01 --rates ./rates.json` uses the same conversion and titles the month `Month 2026-01 in USD (2 entries)`. A foreign entry without `--rates` exits 1 and names the entry. `close-period --rates ./rates.json` stores the carried balances in the base currency.
+
 ## Storage
 
 Resolution order:

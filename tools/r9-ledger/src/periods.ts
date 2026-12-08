@@ -1,3 +1,4 @@
+import type { RateTable } from "./currency.ts";
 import { monthEnd, nextMonthStart } from "./dates.ts";
 import { renderTable } from "./format.ts";
 import { trialBalance } from "./ledger.ts";
@@ -34,16 +35,17 @@ export function earliestUnclosedMonth(entries: Entry[], closed: ClosedPeriod[], 
   return earliest;
 }
 
-export function carryBalances(entries: Entry[], month: string): CarriedBalance[] {
-  return trialBalance(entries, monthEnd(month)).rows.map((row) => ({
+export function carryBalances(entries: Entry[], month: string, rates?: RateTable): CarriedBalance[] {
+  return trialBalance(entries, monthEnd(month), undefined, rates).rows.map((row) => ({
     account: row.account,
     debit: row.debit,
     credit: row.credit,
   }));
 }
 
-export function formatClose(month: string, balances: CarriedBalance[]): string {
-  if (balances.length === 0) return `Closed ${month}. No balances to carry forward.`;
+export function formatClose(month: string, balances: CarriedBalance[], base?: string): string {
+  const closed = base === undefined ? `Closed ${month}.` : `Closed ${month} in ${base}.`;
+  if (balances.length === 0) return `${closed} No balances to carry forward.`;
   const noun = balances.length === 1 ? "account" : "accounts";
   const table = renderTable(
     ["Account", "Debit", "Credit"],
@@ -54,5 +56,5 @@ export function formatClose(month: string, balances: CarriedBalance[]): string {
     ]),
     ["left", "right", "right"],
   );
-  return `Closed ${month}. Carried ${balances.length} ${noun} forward to ${nextMonthStart(month)}.\n${table}`;
+  return `${closed} Carried ${balances.length} ${noun} forward to ${nextMonthStart(month)}.\n${table}`;
 }

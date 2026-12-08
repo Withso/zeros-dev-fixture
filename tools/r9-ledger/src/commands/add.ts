@@ -1,5 +1,6 @@
 import { splitFlag } from "../args.ts";
 import { entryAlertText } from "../budget.ts";
+import { formatMoney, parseCurrency, takeOption } from "../currency.ts";
 import { UsageError } from "../errors.ts";
 import { buildPostings, entryTotal, type PostingInput } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
@@ -76,7 +77,9 @@ export function parseAddArgs(args: string[]): { date: string; description: strin
 }
 
 export function addCommand(args: string[], path: string): string {
-  const input = parseAddArgs(args);
+  const currencyArg = takeOption(args, "--currency", "--currency requires a three-letter code.");
+  const input = parseAddArgs(currencyArg.rest);
+  const currency = currencyArg.value === undefined ? undefined : parseCurrency(currencyArg.value);
   const data = load(path);
   assertPeriodOpen(data.closedPeriods, input.date);
   const nextId = data.nextId + 1;
@@ -89,10 +92,12 @@ export function addCommand(args: string[], path: string): string {
     description: input.description,
     postings: input.postings,
   };
+  if (currency !== undefined) entry.currency = currency;
   data.entries.push(entry);
   data.nextId = nextId;
   save(path, data);
-  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  const amount = formatMoney(formatAmount(entryTotal(entry.postings)), entry.currency);
+  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${amount})`;
   const alerts = entryAlertText(data.entries, data.budgets, entry);
   return alerts === "" ? summary : `${summary}\n${alerts}`;
 }

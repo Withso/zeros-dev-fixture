@@ -1,5 +1,6 @@
 import { splitFlag } from "../args.ts";
 import { entryAlertText } from "../budget.ts";
+import { formatMoney, parseCurrency, takeOption } from "../currency.ts";
 import { UsageError } from "../errors.ts";
 import { renderTable } from "../format.ts";
 import { buildPostings, entryTotal, type PostingInput } from "../ledger.ts";
@@ -132,7 +133,9 @@ function formatRecurring(items: Recurring[]): string {
 }
 
 function addRecurring(args: string[], path: string): string {
-  const input = parseRecurringAdd(args);
+  const currencyArg = takeOption(args, "--currency", "--currency requires a three-letter code.");
+  const input = parseRecurringAdd(currencyArg.rest);
+  const currency = currencyArg.value === undefined ? undefined : parseCurrency(currencyArg.value);
   const data = load(path);
   const id = data.nextRecurringId ?? 1;
   const nextRecurringId = id + 1;
@@ -146,10 +149,12 @@ function addRecurring(args: string[], path: string): string {
     description: input.description,
     postings: input.postings,
   };
+  if (currency !== undefined) item.currency = currency;
   data.recurring = [...(data.recurring ?? []), item];
   data.nextRecurringId = nextRecurringId;
   save(path, data);
-  return `Added recurring #${item.id}: ${item.description} (${item.frequency} from ${item.start}, ${formatAmount(entryTotal(item.postings))})`;
+  const amount = formatMoney(formatAmount(entryTotal(item.postings)), item.currency);
+  return `Added recurring #${item.id}: ${item.description} (${item.frequency} from ${item.start}, ${amount})`;
 }
 
 function removeRecurring(args: string[], path: string): string {
@@ -225,11 +230,13 @@ function applyRecurring(args: string[], path: string): string {
       postings: item.template.postings.map((posting) => ({ ...posting })),
       recurringId: item.template.id,
     };
+    if (item.template.currency !== undefined) entry.currency = item.template.currency;
     data.entries.push(entry);
     data.nextId = nextId;
     changed = true;
+    const amount = formatMoney(formatAmount(entryTotal(entry.postings)), entry.currency);
     lines.push(
-      `Applied #${entry.id} from recurring #${item.template.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`,
+      `Applied #${entry.id} from recurring #${item.template.id}: ${entry.description} (${entry.date}, ${amount})`,
     );
     const alerts = entryAlertText(data.entries, data.budgets, entry);
     if (alerts !== "") lines.push(alerts);

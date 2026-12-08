@@ -1,12 +1,24 @@
 import { optionValue } from "../args.ts";
+import { assertNativeOrRates, postingsInBase, ratesFromArg, takeOption } from "../currency.ts";
 import { UsageError } from "../errors.ts";
 import { formatReport } from "../format.ts";
+import { entriesInMonth } from "../ledger.ts";
 import { load } from "../store.ts";
 import { parseMonth } from "../dates.ts";
 
 export function reportCommand(args: string[], path: string): string {
-  const month = parseReportMonth(args);
-  return formatReport(month, load(path).entries);
+  const ratesArg = takeOption(args, "--rates", "--rates requires a path.");
+  const month = parseReportMonth(ratesArg.rest);
+  const rates = ratesFromArg(ratesArg.value);
+  const data = load(path);
+  const selected = entriesInMonth(data.entries, month);
+  assertNativeOrRates(selected, rates);
+  const entries = rates === undefined
+    ? data.entries
+    : data.entries.map((entry) => (
+      entry.date.slice(0, 7) === month ? { ...entry, postings: postingsInBase(entry, rates) } : entry
+    ));
+  return formatReport(month, entries, selected.length > 0 ? rates?.base : undefined);
 }
 
 function parseReportMonth(args: string[]): string {

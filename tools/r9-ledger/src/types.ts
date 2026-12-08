@@ -9,6 +9,7 @@ export interface Entry {
   id: number;
   date: string;
   description: string;
+  currency?: string;
   postings: Posting[];
   recurringId?: number;
 }
@@ -18,6 +19,7 @@ export interface Recurring {
   frequency: "monthly" | "weekly";
   start: string;
   description: string;
+  currency?: string;
   postings: Posting[];
 }
 

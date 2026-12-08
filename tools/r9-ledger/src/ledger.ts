@@ -1,3 +1,4 @@
+import { postingsInBase, type RateTable } from "./currency.ts";
 import { monthEnd } from "./dates.ts";
 import { UsageError } from "./errors.ts";
 import { addCents, formatAmount, parseAmount, subtractCents } from "./money.ts";
@@ -69,7 +70,22 @@ function latestClose(closed: ClosedPeriod[] | undefined, asOf?: string): ClosedP
   return best;
 }
 
-export function trialBalance(entries: Entry[], asOf?: string, closed?: ClosedPeriod[]): TrialBalance {
+export function entriesInTrial(entries: Entry[], asOf?: string, closed?: ClosedPeriod[]): Entry[] {
+  const snapshot = latestClose(closed, asOf);
+  const end = snapshot === undefined ? undefined : monthEnd(snapshot.month);
+  return entries.filter((entry) => {
+    if (asOf !== undefined && entry.date > asOf) return false;
+    if (end !== undefined && entry.date <= end) return false;
+    return true;
+  });
+}
+
+export function trialBalance(
+  entries: Entry[],
+  asOf?: string,
+  closed?: ClosedPeriod[],
+  rates?: RateTable,
+): TrialBalance {
   const snapshot = latestClose(closed, asOf);
   const end = snapshot === undefined ? undefined : monthEnd(snapshot.month);
   const nets = new Map<string, number>();
@@ -91,7 +107,8 @@ export function trialBalance(entries: Entry[], asOf?: string, closed?: ClosedPer
       continue;
     }
     considered += 1;
-    for (const posting of entry.postings) {
+    const postings = rates === undefined ? entry.postings : postingsInBase(entry, rates);
+    for (const posting of postings) {
       movementDebit = addCents(movementDebit, posting.debit);
       movementCredit = addCents(movementCredit, posting.credit);
       const current = nets.get(posting.account) ?? 0;

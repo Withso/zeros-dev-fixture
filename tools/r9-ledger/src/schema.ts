@@ -66,6 +66,7 @@ function readEntry(path: string, value: unknown, index: number, seen: Set<number
     fail(path, `${where} debits (${formatAmount(debit)}) must equal credits (${formatAmount(credit)})`);
   }
   const entry: Entry = { id: value.id, date: value.date, description: value.description as string, postings };
+  if (value.currency !== undefined) entry.currency = readCurrency(path, value.currency, `${where}.currency`);
   if (value.recurringId !== undefined) {
     if (!isSafeInt(value.recurringId) || value.recurringId < 1) {
       fail(path, `${where}.recurringId must be a positive integer`);
@@ -111,13 +112,22 @@ function readRecurring(path: string, value: unknown, index: number, seen: Set<nu
   if (debit !== credit) {
     fail(path, `${where} debits (${formatAmount(debit)}) must equal credits (${formatAmount(credit)})`);
   }
-  return {
+  const recurring: Recurring = {
     id: value.id,
     frequency: value.frequency,
     start: value.start,
     description: value.description as string,
     postings,
   };
+  if (value.currency !== undefined) recurring.currency = readCurrency(path, value.currency, `${where}.currency`);
+  return recurring;
+}
+
+function readCurrency(path: string, value: unknown, where: string): string {
+  if (typeof value !== "string" || !/^[A-Z]{3}$/.test(value)) {
+    fail(path, `${where} must be a three-letter code`);
+  }
+  return value;
 }
 
 function readBudget(path: string, value: unknown, index: number, seen: Set<string>): Budget {
