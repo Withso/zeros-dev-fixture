@@ -10,11 +10,13 @@ import {
   type SuggestReason,
   type Suggestion,
 } from "./suggest.ts";
+import { explainDependency, formatExplanation, formatWhyReport } from "./why.ts";
 
 const USAGE = `Usage: r9-semver check [--json] [--format table|markdown] <dir> <range>
        r9-semver outdated [--json] [--format table|markdown] <dir> <versions.json>
        r9-semver suggest [--json] [--write] [--format table|markdown] <dir> <range> <versions.json>
        r9-semver dedupe [--json] [--format table|markdown] <dir>
+       r9-semver why [--json] <dir> <name> <versions.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -40,12 +42,17 @@ dedupe    Find a dependency declared with different ranges under <dir>.
           satisfies every declaration. Identical ranges are not reported.
           --json prints one JSON report.
 
+why       Explain one dependency: which manifests declare it, which ranges apply,
+          and which versions from <versions.json> satisfy every one of those ranges.
+          --json prints one JSON report.
+
 --format table|markdown  Print an aligned table or a Markdown table, then a summary
                          line with counts. Not valid together with --json.
 
 Exit status is 0 when every dependency is inside the range, 1 when any violate it,
-a newer version is available, suggest proposes a change, or dedupe finds different
-ranges, and 2 when the arguments, the range, or a package.json cannot be used.`;
+a newer version is available, suggest proposes a change, dedupe finds different
+ranges, or why finds no version that satisfies every range, and 2 when the
+arguments, the range, or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -69,6 +76,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "outdated") return runOutdated(args, out, err);
   if (command === "suggest") return runSuggest(args, out, err);
   if (command === "dedupe") return runDedupe(args, out, err);
+  if (command === "why") return runWhy(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -350,6 +358,55 @@ function dedupeSummary(duplicates: readonly Duplicate[]): string {
     ["overlap", overlap],
     ["conflict", duplicates.length - overlap],
   ]);
+}
+
+async function runWhy(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseWhyArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const explanation = await explainDependency(parsed.dir, parsed.name, parsed.versionsFile);
+    if (parsed.json) out(formatWhyReport(explanation));
+    else for (const line of formatExplanation(explanation)) out(line);
+    return explanation.satisfies.length > 0 ? 0 : 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseWhyArgs(args: string[]): ParsedWhy | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `why: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 3) {
+    return { ok: false, json, message: "why: expected <dir> <name> <versions.json>" };
+  }
+  return { ok: true, json, dir: positionals[0], name: positionals[1], versionsFile: positionals[2] };
+}
+
+interface ParsedWhy {
+  ok: true;
+  json: boolean;
+  dir: string;
+  name: string;
+  versionsFile: string;
 }
 
 function parseDedupeArgs(args: string[]): ParsedDedupe | RejectedCheck {
