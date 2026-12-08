@@ -1,5 +1,6 @@
 import { findViolations, formatReport, formatViolation, type Violation } from "./check.ts";
 import { findDuplicates, formatDedupeReport, formatDuplicate, type Duplicate } from "./dedupe.ts";
+import { findLicenses, formatLicense, formatLicensesReport } from "./licenses.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable, type Outdated } from "./outdated.ts";
 import { formatPin, pinRanges } from "./pin.ts";
 import { emitReport, summaryLine, type ReportFormat } from "./report.ts";
@@ -19,6 +20,7 @@ const USAGE = `Usage: r9-semver check [--json] [--format table|markdown] <dir> <
        r9-semver dedupe [--json] [--format table|markdown] <dir>
        r9-semver why [--json] <dir> <name> <versions.json>
        r9-semver pin [--dry-run] <dir> <versions.json>
+       r9-semver licenses [--json] [--deny <license>] <dir> <licenses.json>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -53,13 +55,19 @@ pin       Rewrite dependency ranges under <dir> to the highest exact version fro
           ranges, and packages missing from the file, are left unchanged.
           --dry-run prints a unified diff and does not write.
 
+licenses  List each dependency under <dir> with its license from <licenses.json>.
+          The file is a JSON object of package name to an SPDX license.
+          --deny flags that license id, including inside an OR or AND expression.
+          Repeat --deny, or separate ids with commas. --json prints one report.
+
 --format table|markdown  Print an aligned table or a Markdown table, then a summary
                          line with counts. Not valid together with --json.
 
 Exit status is 0 when every dependency is inside the range, 1 when any violate it,
 a newer version is available, suggest proposes a change, dedupe finds different
-ranges, or why finds no version that satisfies every range, and 2 when the
-arguments, the range, or a package.json cannot be used.`;
+ranges, why finds no version that satisfies every range, or licenses finds a
+denied license, and 2 when the arguments, the range, or a package.json cannot
+be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -85,6 +93,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   if (command === "dedupe") return runDedupe(args, out, err);
   if (command === "why") return runWhy(args, out, err);
   if (command === "pin") return runPin(args, out, err);
+  if (command === "licenses") return runLicenses(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -467,6 +476,79 @@ interface ParsedPin {
   dryRun: boolean;
   dir: string;
   versionsFile: string;
+}
+
+async function runLicenses(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseLicensesArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const rows = await findLicenses(parsed.dir, parsed.licensesFile, parsed.deny);
+    if (parsed.json) {
+      out(formatLicensesReport(rows, parsed.deny));
+      return rows.some((row) => row.status === "denied") ? 1 : 0;
+    }
+    if (rows.length === 0) {
+      out("No dependencies.");
+      return 0;
+    }
+    for (const row of rows) out(formatLicense(row));
+    return rows.some((row) => row.status === "denied") ? 1 : 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseLicensesArgs(args: string[]): ParsedLicenses | RejectedCheck {
+  let json = false;
+  const deny: string[] = [];
+  const positionals: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg === "--deny" || arg.startsWith("--deny=")) {
+      const value = arg === "--deny" ? args[++i] : arg.slice("--deny=".length);
+      if (!value || value.startsWith("-")) {
+        return { ok: false, json, message: "licenses: --deny requires a license" };
+      }
+      let added = false;
+      for (const part of value.split(",")) {
+        const license = part.trim();
+        if (!license) continue;
+        if (!deny.includes(license)) deny.push(license);
+        added = true;
+      }
+      if (!added) return { ok: false, json, message: "licenses: --deny requires a license" };
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `licenses: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 2) {
+    return { ok: false, json, message: "licenses: expected <dir> <licenses.json>" };
+  }
+  return { ok: true, json, deny, dir: positionals[0], licensesFile: positionals[1] };
+}
+
+interface ParsedLicenses {
+  ok: true;
+  json: boolean;
+  deny: string[];
+  dir: string;
+  licensesFile: string;
 }
 
 function parseDedupeArgs(args: string[]): ParsedDedupe | RejectedCheck {
