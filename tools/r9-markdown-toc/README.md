@@ -34,6 +34,11 @@ node src/cli.ts --stdout chapter.md
 node src/cli.ts --check fixtures/current.md fixtures/stale.md
 ```
 
+`--dry-run` prints a unified diff and does not edit the file. `--insert-after`
+places a new table of contents after the first matching line. A line inside
+fenced code or an HTML comment is not a match. An existing table-of-contents
+region is updated where it already stands.
+
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
@@ -44,6 +49,7 @@ It never writes.
 | Option | Meaning |
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
+| `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
@@ -53,6 +59,7 @@ It never writes.
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
+| `--insert-after <text>` | Insert a new table of contents after the first line equal to `<text>`. |
 | `--version` | Print `r9-markdown-toc <version>` and exit. |
 | `-h`, `--help` | Show help. |
 
