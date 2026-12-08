@@ -506,6 +506,51 @@ export function lowerBounds(range: string): SemVer[] {
   return floors;
 }
 
+function mergeClauses(left: readonly Comparator[], right: readonly Comparator[]): Comparator[] | null {
+  const combined = [...left, ...right];
+  if (combined.every((comparator) => comparator.op === "any")) return [{ op: "any" }];
+  if (isEmpty(combined)) return null;
+  const exact = exactVersion(combined);
+  if (exact) return [{ op: "=", version: exact }];
+  const { lower, upper } = boundPair(combined);
+  const merged: Comparator[] = [];
+  if (lower) merged.push({ op: lower.inclusive ? ">=" : ">", version: lower.version });
+  if (upper) merged.push({ op: upper.inclusive ? "<=" : "<", version: upper.version });
+  return merged.length > 0 ? merged : null;
+}
+
+function formatClause(set: readonly Comparator[]): string {
+  if (isAny(set)) return "*";
+  const exact = exactVersion(set);
+  if (exact) return format(exact);
+  const { lower, upper } = boundPair(set);
+  const parts: string[] = [];
+  if (lower) parts.push(`${lower.inclusive ? ">=" : ">"}${format(lower.version)}`);
+  if (upper) parts.push(`${upper.inclusive ? "<=" : "<"}${format(upper.version)}`);
+  return parts.join(" ");
+}
+
+/**
+ * Versions accepted by both ranges, written as comparators.
+ * Returns null when no version satisfies both.
+ * `^1.2` ∩ `~1.5.1` is `>=1.5.1 <1.6.0-0`.
+ */
+export function intersectRanges(left: string, right: string): string | null {
+  const clauses: string[] = [];
+  const seen = new Set<string>();
+  for (const leftClause of compile(left)) {
+    for (const rightClause of compile(right)) {
+      const merged = mergeClauses(leftClause, rightClause);
+      if (!merged) continue;
+      const text = formatClause(merged);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      clauses.push(text);
+    }
+  }
+  return clauses.length === 0 ? null : clauses.join(" || ");
+}
+
 export type Drift = "major" | "minor" | "patch" | "prerelease";
 
 const DRIFT_SEVERITY: Record<Drift, number> = {

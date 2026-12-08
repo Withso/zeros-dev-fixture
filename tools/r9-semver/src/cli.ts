@@ -1,10 +1,12 @@
 import { findViolations, formatReport, formatViolation } from "./check.ts";
+import { findDuplicates, formatDedupeReport, formatDuplicate } from "./dedupe.ts";
 import { findOutdated, formatOutdatedReport, formatOutdatedTable } from "./outdated.ts";
 import { findSuggestions, formatSuggestReport, formatSuggestion, writeSuggestions } from "./suggest.ts";
 
 const USAGE = `Usage: r9-semver check [--json] <dir> <range>
        r9-semver outdated [--json] <dir> <versions.json>
        r9-semver suggest [--json] [--write] <dir> <range> <versions.json>
+       r9-semver dedupe [--json] <dir>
 
 check  Report package.json dependency declarations under <dir> that violate <range>.
        Scans nested package.json files, skipping node_modules and .git.
@@ -25,9 +27,14 @@ suggest   For each dependency that violates <range>, or does not accept the newe
           ^, ~, or exact range that admits that version. A higher major is not introduced.
           --write updates those package.json entries. --json prints one JSON report.
 
+dedupe    Find a dependency declared with different ranges under <dir>.
+          Prints the intersection of those ranges, or conflict when no version
+          satisfies every declaration. Identical ranges are not reported.
+          --json prints one JSON report.
+
 Exit status is 0 when every dependency is inside the range, 1 when any violate it,
-a newer version is available, or suggest proposes a change, and 2 when the arguments,
-the range, or a package.json cannot be used.`;
+a newer version is available, suggest proposes a change, or dedupe finds different
+ranges, and 2 when the arguments, the range, or a package.json cannot be used.`;
 
 export interface RunOptions {
   out?: (line: string) => void;
@@ -45,6 +52,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
   if (command === "outdated") return runOutdated(args, out, err);
   if (command === "suggest") return runSuggest(args, out, err);
+  if (command === "dedupe") return runDedupe(args, out, err);
   if (command !== "check") {
     err(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -178,6 +186,62 @@ function parseSuggestArgs(args: string[]): ParsedSuggest | RejectedCheck {
     return { ok: false, json, message: "suggest: expected <dir> <range> <versions.json>" };
   }
   return { ok: true, json, write, dir: positionals[0], range: positionals[1], versionsFile: positionals[2] };
+}
+
+async function runDedupe(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const parsed = parseDedupeArgs(args);
+  if (!parsed.ok) {
+    if (parsed.json) out(JSON.stringify({ ok: false, error: parsed.message }, null, 2));
+    else err(`${parsed.message}\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const duplicates = await findDuplicates(parsed.dir);
+    if (parsed.json) {
+      out(formatDedupeReport(duplicates));
+      return duplicates.length === 0 ? 0 : 1;
+    }
+    if (duplicates.length === 0) {
+      out("No duplicate dependency ranges.");
+      return 0;
+    }
+    for (const duplicate of duplicates) {
+      for (const line of formatDuplicate(duplicate)) out(line);
+    }
+    return 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (parsed.json) out(JSON.stringify({ ok: false, error: message }, null, 2));
+    else err(message);
+    return 2;
+  }
+}
+
+function parseDedupeArgs(args: string[]): ParsedDedupe | RejectedCheck {
+  let json = false;
+  const positionals: string[] = [];
+  for (const arg of args) {
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg.startsWith("-")) return { ok: false, json, message: `dedupe: unknown option ${arg}` };
+    positionals.push(arg);
+  }
+  if (positionals.length !== 1) {
+    return { ok: false, json, message: "dedupe: expected <dir>" };
+  }
+  return { ok: true, json, dir: positionals[0] };
+}
+
+interface ParsedDedupe {
+  ok: true;
+  json: boolean;
+  dir: string;
 }
 
 interface ParsedSuggest {
