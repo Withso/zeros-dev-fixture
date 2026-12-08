@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { parseImportedEntries } from "../csv.ts";
 import { UsageError } from "../errors.ts";
+import { assertPeriodOpen, blockingMonth } from "../periods.ts";
 import { load, save } from "../store.ts";
 import { parseStorePath } from "../paths.ts";
 
@@ -20,10 +21,19 @@ export function importCommand(args: string[], ledgerPath: string): string {
   const imported = parseImportedEntries(text, csvPath);
   if (imported.length === 0) return "Imported 0 entries.";
   const data = load(ledgerPath);
-  const existing = new Set(data.entries.map((entry) => entry.id));
+  const existing = new Map(data.entries.map((entry) => [entry.id, entry]));
   for (const entry of imported) {
-    if (existing.has(entry.id)) throw new Error(`Entry id ${entry.id} already exists.`);
-    existing.add(entry.id);
+    const previous = existing.get(entry.id);
+    if (previous !== undefined) {
+      const locked = blockingMonth(data.closedPeriods, previous.date);
+      if (locked === previous.date.slice(0, 7)) {
+        throw new Error(`Entry #${previous.id} is in closed period ${locked} and cannot be edited.`);
+      }
+      if (locked !== undefined) throw new Error(`Period ${locked} is already closed.`);
+      throw new Error(`Entry id ${entry.id} already exists.`);
+    }
+    assertPeriodOpen(data.closedPeriods, entry.date);
+    existing.set(entry.id, entry);
   }
   let nextId = data.nextId;
   for (const entry of imported) {

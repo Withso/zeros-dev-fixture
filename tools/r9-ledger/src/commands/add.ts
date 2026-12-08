@@ -6,6 +6,7 @@ import { formatAmount } from "../money.ts";
 import { load, save } from "../store.ts";
 import type { Entry } from "../types.ts";
 import { parseDate } from "../dates.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { parseDescription } from "../text.ts";
 
 export function parseAddArgs(args: string[]): { date: string; description: string; postings: ReturnType<typeof buildPostings> } {
@@ -77,6 +78,7 @@ export function parseAddArgs(args: string[]): { date: string; description: strin
 export function addCommand(args: string[], path: string): string {
   const input = parseAddArgs(args);
   const data = load(path);
+  assertPeriodOpen(data.closedPeriods, input.date);
   const nextId = data.nextId + 1;
   if (!Number.isSafeInteger(data.nextId) || data.nextId < 1 || !Number.isSafeInteger(nextId)) {
     throw new Error("The next entry id is too large.");

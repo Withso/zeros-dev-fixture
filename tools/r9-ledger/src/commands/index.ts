@@ -1,6 +1,7 @@
 import { addCommand } from "./add.ts";
 import { balanceCommand } from "./balance.ts";
 import { budgetCommand } from "./budget.ts";
+import { closePeriodCommand } from "./close-period.ts";
 import { exportCommand } from "./export.ts";
 import { importCommand } from "./import.ts";
 import { reconcileCommand } from "./reconcile.ts";
@@ -16,6 +17,7 @@ export const ledgerCommands = {
   budget: budgetCommand,
   recurring: recurringCommand,
   reconcile: reconcileCommand,
+  "close-period": closePeriodCommand,
 } as const;
 
 export type LedgerCommandName = keyof typeof ledgerCommands;

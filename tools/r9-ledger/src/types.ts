@@ -27,10 +27,22 @@ export interface Budget {
   limit: number;
 }
 
+export interface CarriedBalance {
+  account: string;
+  debit: number;
+  credit: number;
+}
+
+export interface ClosedPeriod {
+  month: string;
+  balances: CarriedBalance[];
+}
+
 export interface LedgerData {
   nextId: number;
   entries: Entry[];
   budgets?: Budget[];
   recurring?: Recurring[];
   nextRecurringId?: number;
+  closedPeriods?: ClosedPeriod[];
 }

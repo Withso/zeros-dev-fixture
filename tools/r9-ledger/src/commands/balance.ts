@@ -18,7 +18,8 @@ export function balanceCommand(args: string[], path: string): string {
       throw new UsageError(`Unexpected argument "${arg}".`);
     }
   }
-  const trial = trialBalance(load(path).entries, asOf);
+  const data = load(path);
+  const trial = trialBalance(data.entries, asOf, data.closedPeriods);
   const empty = asOf === undefined ? "No entries." : `No entries on or before ${asOf}.`;
   return formatBalance(trial, empty);
 }

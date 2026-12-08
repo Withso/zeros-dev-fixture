@@ -27,3 +27,20 @@ export function parseMonth(raw: string): string {
   if (!isRealMonth(raw)) throw new UsageError(`Invalid month "${raw}". Use YYYY-MM.`);
   return raw;
 }
+
+export function monthEnd(month: string): string {
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const day = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return `${month}-${String(day).padStart(2, "0")}`;
+}
+
+export function nextMonthStart(month: string): string {
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const next = new Date(Date.UTC(year, monthNumber, 1));
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(next.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}

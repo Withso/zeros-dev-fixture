@@ -1,6 +1,7 @@
+import { monthEnd } from "./dates.ts";
 import { UsageError } from "./errors.ts";
 import { addCents, formatAmount, parseAmount, subtractCents } from "./money.ts";
-import type { Entry, Posting } from "./types.ts";
+import type { ClosedPeriod, Entry, Posting } from "./types.ts";
 import { assertPostingCount } from "./limits.ts";
 import { parseAccount } from "./text.ts";
 
@@ -58,13 +59,37 @@ export function entryTotal(postings: Posting[]): number {
   return postings.reduce((sum, posting) => addCents(sum, posting.debit), 0);
 }
 
-export function trialBalance(entries: Entry[], asOf?: string): TrialBalance {
+function latestClose(closed: ClosedPeriod[] | undefined, asOf?: string): ClosedPeriod | undefined {
+  if (closed === undefined) return undefined;
+  let best: ClosedPeriod | undefined;
+  for (const period of closed) {
+    if (asOf !== undefined && monthEnd(period.month) > asOf) continue;
+    if (best === undefined || period.month > best.month) best = period;
+  }
+  return best;
+}
+
+export function trialBalance(entries: Entry[], asOf?: string, closed?: ClosedPeriod[]): TrialBalance {
+  const snapshot = latestClose(closed, asOf);
+  const end = snapshot === undefined ? undefined : monthEnd(snapshot.month);
   const nets = new Map<string, number>();
   let considered = 0;
   let movementDebit = 0;
   let movementCredit = 0;
+  let folded = false;
+  if (snapshot !== undefined) {
+    for (const row of snapshot.balances) {
+      movementDebit = addCents(movementDebit, row.debit);
+      movementCredit = addCents(movementCredit, row.credit);
+      nets.set(row.account, subtractCents(row.debit, row.credit));
+    }
+  }
   for (const entry of entries) {
     if (asOf !== undefined && entry.date > asOf) continue;
+    if (end !== undefined && entry.date <= end) {
+      folded = true;
+      continue;
+    }
     considered += 1;
     for (const posting of entry.postings) {
       movementDebit = addCents(movementDebit, posting.debit);
@@ -73,6 +98,7 @@ export function trialBalance(entries: Entry[], asOf?: string): TrialBalance {
       nets.set(posting.account, addCents(current, subtractCents(posting.debit, posting.credit)));
     }
   }
+  if (snapshot !== undefined && (snapshot.balances.length > 0 || folded)) considered += 1;
   if (movementDebit !== movementCredit) throw new Error("Trial balance does not balance.");
   const rows: TrialRow[] = [];
   for (const [account, net] of nets) {

@@ -4,6 +4,7 @@ import { UsageError } from "../errors.ts";
 import { renderTable } from "../format.ts";
 import { buildPostings, entryTotal, type PostingInput } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { occurrences } from "../recurring.ts";
 import { load, save } from "../store.ts";
 import type { Entry, Recurring } from "../types.ts";
@@ -203,6 +204,9 @@ function applyRecurring(args: string[], path: string): string {
     return left.template.id - right.template.id;
   });
   if (due.length === 0) return `No recurring entries to apply through ${until}.`;
+  for (const item of due) {
+    if (!item.posted) assertPeriodOpen(data.closedPeriods, item.date);
+  }
   const lines: string[] = [];
   let changed = false;
   for (const item of due) {

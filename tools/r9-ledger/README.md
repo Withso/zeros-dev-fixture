@@ -217,6 +217,40 @@ node src/cli.ts --file ./year.json reconcile Assets:Cash ./bank.csv --from 2026-
 
 Lines inside the optional date window that do not match are printed under `Unmatched ledger` and `Unmatched statement`. A clean window prints `Reconciled N lines. No unmatched entries.` The command only reads the ledger. A bad statement row names the file and line number and does not change the ledger.
 
+## Close a period
+
+`close-period <YYYY-MM>` locks that month and records the trial balance as of its last day. Later balances start from those carried amounts and then add only newer entries. The journal entries stay in the file, so `report` and `export` still show them.
+
+```sh
+node src/cli.ts --file ./year.json close-period 2026-01
+```
+
+```text
+Closed 2026-01. Carried 4 accounts forward to 2026-02-01.
+Account            Debit   Credit
+---------------  -------  -------
+Assets:Cash      4300.50
+Equity:Opening            5000.00
+Expenses:Rent    1200.00
+Income:Services            500.50
+```
+
+February's coffee is still included in `balance`, on top of the January amounts. A month with nothing to carry prints `Closed 2026-06. No balances to carry forward.`
+
+`add`, `import`, and `recurring apply` refuse a new entry in a closed month and leave the file unchanged:
+
+```text
+Error: Period 2026-01 is closed.
+```
+
+Import also refuses to replace an entry that already sits in a closed month:
+
+```text
+Error: Entry #1 is in closed period 2026-01 and cannot be edited.
+```
+
+Close earlier months before later ones. Closing a month that is already closed, or closing an earlier month after a later one is closed, is refused. February 29 is included in a leap year.
+
 ## Storage
 
 Resolution order:

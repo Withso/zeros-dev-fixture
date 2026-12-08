@@ -1,5 +1,5 @@
 import { addCents, formatAmount } from "./money.ts";
-import type { Budget, Entry, LedgerData, Posting, Recurring } from "./types.ts";
+import type { Budget, CarriedBalance, ClosedPeriod, Entry, LedgerData, Posting, Recurring } from "./types.ts";
 import { isRealDate, isRealMonth } from "./dates.ts";
 import { MAX_POSTINGS } from "./limits.ts";
 import { accountIssue, descriptionIssue } from "./text.ts";
@@ -137,6 +137,50 @@ function readBudget(path: string, value: unknown, index: number, seen: Set<strin
   return { account: value.account as string, month: value.month, limit: value.limit };
 }
 
+function readCarriedBalance(path: string, value: unknown, where: string, seen: Set<string>): CarriedBalance {
+  if (!isObject(value)) fail(path, `${where} is not an object`);
+  const issue = accountIssue(value.account, `${where}.account`);
+  if (issue) fail(path, issue);
+  if (!isSafeInt(value.debit) || value.debit < 0) fail(path, `${where}.debit must be a nonnegative integer`);
+  if (!isSafeInt(value.credit) || value.credit < 0) fail(path, `${where}.credit must be a nonnegative integer`);
+  if ((value.debit === 0) === (value.credit === 0)) {
+    fail(path, `${where} must be either a debit or a credit`);
+  }
+  const account = value.account as string;
+  if (seen.has(account)) fail(path, `duplicate carried balance for ${account}`);
+  seen.add(account);
+  return { account, debit: value.debit, credit: value.credit };
+}
+
+function readClosedPeriod(path: string, value: unknown, index: number, seen: Set<string>): ClosedPeriod {
+  const where = `closedPeriods[${index}]`;
+  if (!isObject(value)) fail(path, `${where} is not an object`);
+  if (typeof value.month !== "string" || !isRealMonth(value.month)) {
+    fail(path, `${where}.month must be YYYY-MM`);
+  }
+  if (seen.has(value.month)) fail(path, `duplicate closed period ${value.month}`);
+  seen.add(value.month);
+  if (!Array.isArray(value.balances)) fail(path, `${where}.balances must be an array`);
+  const accounts = new Set<string>();
+  const balances = value.balances.map((balance, balanceIndex) =>
+    readCarriedBalance(path, balance, `${where}.balances[${balanceIndex}]`, accounts),
+  );
+  let debit = 0;
+  let credit = 0;
+  try {
+    for (const balance of balances) {
+      debit = addCents(debit, balance.debit);
+      credit = addCents(credit, balance.credit);
+    }
+  } catch (error) {
+    fail(path, `${where}: ${(error as Error).message}`);
+  }
+  if (debit !== credit) {
+    fail(path, `${where} debits (${formatAmount(debit)}) must equal credits (${formatAmount(credit)})`);
+  }
+  return { month: value.month, balances };
+}
+
 export function parseLedger(path: string, parsed: unknown): LedgerData {
   if (!isObject(parsed) || !Array.isArray(parsed.entries)) {
     throw new Error(`Invalid ledger file ${path}: missing "entries" array`);
@@ -179,6 +223,15 @@ export function parseLedger(path: string, parsed: unknown): LedgerData {
     const nextRecurringId = Math.max(parsed.nextRecurringId, maxRecurringId + 1);
     if (!Number.isSafeInteger(nextRecurringId)) fail(path, "nextRecurringId overflow");
     data.nextRecurringId = nextRecurringId;
+  }
+  if (parsed.closedPeriods !== undefined) {
+    if (!Array.isArray(parsed.closedPeriods)) fail(path, `"closedPeriods" must be an array`);
+    const seenPeriods = new Set<string>();
+    const closedPeriods = parsed.closedPeriods.map((period, index) =>
+      readClosedPeriod(path, period, index, seenPeriods),
+    );
+    closedPeriods.sort((left, right) => (left.month < right.month ? -1 : left.month > right.month ? 1 : 0));
+    if (closedPeriods.length > 0) data.closedPeriods = closedPeriods;
   }
   return data;
 }
