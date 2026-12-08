@@ -21,6 +21,16 @@ Commands:
         Show limits, spending, and status (also: budget)
   budget alerts [--month <YYYY-MM>]
         Show accounts that are near, at, or over their monthly limit
+  recurring add monthly <start> <description> <debit-account> <credit-account> <amount>
+        Store a monthly template anchored on that start date
+  recurring add weekly <start> <description> <debit-account> <credit-account> <amount>
+        Store a weekly template that repeats every 7 days from the start date
+  recurring remove <id>
+        Remove a stored template
+  recurring list
+        Show stored templates (also: recurring)
+  recurring apply <YYYY-MM-DD>
+        Post each due occurrence through that date, skipping ones already posted
   help
         Show this help (also: -h, --help)
 

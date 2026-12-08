@@ -156,6 +156,20 @@ Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
 
 `add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. Accounts the entry does not touch stay quiet.
 
+## Recurring entries
+
+`recurring add` stores a template. It does not post a journal entry yet. A monthly template repeats on the start date's day, using the last real day in a shorter month. A weekly template repeats every 7 days from the start date.
+
+```sh
+node src/cli.ts --file ./year.json recurring add monthly 2026-01-31 "Rent" Expenses:Rent Assets:Cash 1200
+# Added recurring #1: Rent (monthly from 2026-01-31, 1200.00)
+node src/cli.ts --file ./year.json recurring apply 2026-03-15
+```
+
+`apply` posts every occurrence from each template's start through that date, in date order. An occurrence that already has the same recurring id and date is skipped, so running `apply` again does not duplicate it and does not rewrite the file. A later date posts only the new occurrences. Removing a template leaves entries already posted, and the recurring id is not reused. Posted entries follow the same budget alerts as `add`.
+
+`recurring` with no subcommand lists the templates and does not create a missing file. The flag form is `--every monthly|weekly --start <YYYY-MM-DD> --desc <text>` with `--debit` and `--credit` pairs.
+
 ## CSV export
 
 `export` prints every posting to stdout. `export --month 2026-01` limits the rows to that month. Redirect it to a file:
@@ -228,6 +242,8 @@ A monthly limit is stored only while one is set:
 ```
 
 `limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
+
+A recurring template is stored separately from the journal. Posted copies include `recurringId` and the occurrence date. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
 
 ## Validation and exit codes
 
