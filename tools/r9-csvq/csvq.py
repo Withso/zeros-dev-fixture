@@ -26,6 +26,7 @@ __all__ = [
     "main",
     "render_csv",
     "render_json",
+    "render_table",
 ]
 
 _NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?\Z")
@@ -47,7 +48,8 @@ _CLAUSE_WORDS = {
     "except",
     "intersect",
 }
-_AGGREGATES = {"count", "sum", "avg"}
+_AGGREGATES = {"count", "sum", "avg", "min", "max"}
+_NUMERIC_AGGS = {"COUNT", "SUM", "AVG"}
 _UNSUPPORTED = {
     "union": "UNION is not supported",
     "except": "EXCEPT is not supported",
@@ -57,13 +59,14 @@ _JOIN_WORDS = {"join", "inner", "left", "right", "full", "cross"}
 _EPILOG = """
 examples:
   csvq.py "SELECT name, age FROM people.csv WHERE age >= 40 ORDER BY age DESC LIMIT 10"
-  csvq.py --json "SELECT city, count(*) AS n FROM people.csv GROUP BY city HAVING n > 1"
-  csvq.py "SELECT name, role FROM people.csv LEFT JOIN roles.csv ON city"
+  csvq.py --format json "SELECT city, count(*) AS n FROM people.csv GROUP BY city HAVING n > 1"
+  csvq.py --format table "SELECT name, age + 1 AS next FROM people.csv ORDER BY next"
 
 Blank fields are NULL. Comparisons with NULL are unknown and do not match.
 ORDER BY is numeric when every non-blank sorted value is a plain number.
-GROUP BY supports count, sum, and avg. Aggregate columns are JSON numbers.
-INNER JOIN and LEFT JOIN combine two CSV files. Blank join keys do not match.
+GROUP BY supports count, sum, avg, min, and max. count, sum, and avg are JSON numbers.
+SELECT can add, subtract, multiply, divide, and concatenate with ||.
+--format chooses table, csv, or json. --json is the same as --format json.
 Exit status is 0 when the query runs and 2 when the query or arguments are invalid.
 See tools/r9-csvq/README.md for the dialect and CSV rules.
 """.strip()
@@ -118,6 +121,26 @@ class AggRef:
     """A grouped aggregate value stored on the finished group record."""
 
     key: str
+    numeric: bool = True
+    spec: tuple = ()
+
+
+@dataclass(frozen=True)
+class BinOp:
+    op: str
+    left: object
+    right: object
+
+
+@dataclass(frozen=True)
+class UnaryOp:
+    op: str
+    expr: object
+
+
+@dataclass(frozen=True)
+class Paren:
+    expr: object
 
 
 @dataclass(frozen=True)
@@ -195,6 +218,8 @@ class SelectItem:
     column: ColumnRef | None = None
     alias: ColumnRef | None = None
     aggregate: Aggregate | None = None
+    expr: object = None
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +227,7 @@ class OrderItem:
     column: ColumnRef | None = None
     descending: bool = False
     aggregate: Aggregate | None = None
+    expr: object = None
 
 
 @dataclass(frozen=True)
@@ -268,9 +294,7 @@ def tokenize(sql):
             continue
         if char == "-" and index + 1 < length and sql[index + 1] == "-":
             raise QueryError(f"comments are not supported (position {index + 1})")
-        if char in "+-" or char.isdigit():
-            if char in "+-" and (index + 1 >= length or not sql[index + 1].isdigit()):
-                raise QueryError(f"unexpected character {char!r} at position {index + 1}")
+        if char.isdigit():
             start = index
             index += 1
             while index < length and sql[index].isdigit():
@@ -286,6 +310,14 @@ def tokenize(sql):
                     index += 1
             raw = sql[start:index]
             tokens.append(Token("number", raw, start, raw))
+            continue
+        if sql.startswith("||", index):
+            tokens.append(Token("op", "||", index, "||"))
+            index += 2
+            continue
+        if char in "+-/":
+            tokens.append(Token("op", char, index, char))
+            index += 1
             continue
         if sql.startswith(("<=", ">=", "!=", "<>"), index):
             raw = sql[index:index + 2]
@@ -371,27 +403,31 @@ class Parser:
         )
 
     def parse_select_list(self):
-        if self.accept_punct("*"):
-            if self.accept_punct(","):
-                raise QueryError("SELECT * cannot include other columns")
-            return True, ()
-        items = [self.parse_select_item()]
-        while self.accept_punct(","):
-            if self._at_punct("*"):
-                raise QueryError("SELECT * cannot include other columns")
-            items.append(self.parse_select_item())
-        return False, tuple(items)
+        self.allow_aggregates = True
+        try:
+            if self.accept_punct("*"):
+                if self.accept_punct(","):
+                    raise QueryError("SELECT * cannot include other columns")
+                return True, ()
+            items = [self.parse_select_item()]
+            while self.accept_punct(","):
+                if self._at_punct("*"):
+                    raise QueryError("SELECT * cannot include other columns")
+                items.append(self.parse_select_item())
+            return False, tuple(items)
+        finally:
+            self.allow_aggregates = False
 
     def parse_select_item(self):
-        if self._starts_aggregate():
-            aggregate = self.parse_aggregate()
-            alias = self.parse_alias() if self.accept_keyword("AS") else None
-            return SelectItem(None, alias, aggregate)
-        if self._starts_call():
-            raise QueryError("functions are not supported")
-        column = self.parse_name()
+        expr, label = self._parse_concat()
         alias = self.parse_alias() if self.accept_keyword("AS") else None
-        return SelectItem(column, alias)
+        if isinstance(expr, Literal) and expr.kind == "null":
+            raise QueryError("NULL is reserved; quote a column named null")
+        if isinstance(expr, ColumnRef):
+            return SelectItem(expr, alias)
+        if isinstance(expr, Aggregate):
+            return SelectItem(None, alias, expr)
+        return SelectItem(None, alias, None, expr, label)
 
     def parse_aggregate(self):
         name = self.accept_kind("ident")
@@ -404,7 +440,7 @@ class Parser:
             argument = None
             star = True
         elif self._at_punct("*"):
-            raise QueryError(f"{function}(*) is not supported")
+            raise QueryError(f"{function.lower()}(*) is not supported")
         else:
             argument = self.parse_name()
             star = False
@@ -474,6 +510,9 @@ class Parser:
             if nxt is None:
                 raise self.fail("a file name")
             parts.append(nxt)
+        hyphen = self.peek()
+        if hyphen is not None and hyphen.kind == "op" and hyphen.value == "-":
+            raise QueryError(f"unexpected character '-' at position {hyphen.start + 1}")
         return ".".join(parts)
 
     def parse_group(self):
@@ -490,26 +529,27 @@ class Parser:
 
     def parse_order(self):
         self.expect_keyword("BY")
-        items = [self.parse_order_item()]
-        while self.accept_punct(","):
-            items.append(self.parse_order_item())
-        return tuple(items)
+        self.allow_aggregates = True
+        try:
+            items = [self.parse_order_item()]
+            while self.accept_punct(","):
+                items.append(self.parse_order_item())
+            return tuple(items)
+        finally:
+            self.allow_aggregates = False
 
     def parse_order_item(self):
-        aggregate = None
-        column = None
-        if self._starts_aggregate():
-            aggregate = self.parse_aggregate()
-        elif self._starts_call():
-            raise QueryError("functions are not supported")
-        else:
-            column = self.parse_name()
+        expr, _label = self._parse_concat()
         descending = False
         if self.accept_keyword("DESC"):
             descending = True
         else:
             self.accept_keyword("ASC")
-        return OrderItem(column, descending, aggregate)
+        if isinstance(expr, ColumnRef):
+            return OrderItem(expr, descending)
+        if isinstance(expr, Aggregate):
+            return OrderItem(None, descending, expr)
+        return OrderItem(None, descending, None, expr)
 
     def parse_limit(self):
         if not self.accept_keyword("LIMIT"):
@@ -534,14 +574,37 @@ class Parser:
         # NOT binds looser than comparisons, LIKE, IN, and IS NULL, and tighter than AND.
         if self.accept_keyword("NOT"):
             return NotExpr(self.parse_not())
-        if self.accept_punct("("):
+        if self._at_punct("("):
+            saved = self.i
+            try:
+                self.i += 1
+                expr, _label = self._parse_concat()
+                if self.accept_punct(")") and self._continues_predicate():
+                    return self._predicate_after_value(expr)
+            except QueryError:
+                pass
+            self.i = saved
+            self.expect_punct("(")
             expr = self.parse_or()
             self.expect_punct(")")
             return expr
         return self.parse_predicate()
 
+    def _continues_predicate(self):
+        token = self.peek()
+        if token is None:
+            return False
+        if token.kind == "op" and token.value in {"=", "!=", "<>", "<", "<=", ">", ">="}:
+            return True
+        if token.kind == "ident" and token.value.casefold() in {"is", "like", "in", "not"}:
+            return True
+        return False
+
     def parse_predicate(self):
-        left = self.parse_value()
+        expr, _label = self._parse_concat()
+        return self._predicate_after_value(expr)
+
+    def _predicate_after_value(self, left):
         if self.accept_keyword("IS"):
             negated = self.accept_keyword("NOT") is not None
             self.expect_keyword("NULL")
@@ -556,36 +619,80 @@ class Parser:
             return Like(left, self.expect_string(), False)
         if self.accept_keyword("IN"):
             return InList(left, self.parse_literals(), False)
-        op = self.accept_op()
+        op = self.accept_op("=", "!=", "<>", "<", "<=", ">", ">=")
         if op is None:
             raise self.fail("a comparison, IS NULL, LIKE, or IN")
-        return Compare(op, left, self.parse_value())
+        right, _label = self._parse_concat()
+        return Compare(op, left, right)
 
-    def parse_value(self):
+    def _parse_concat(self):
+        expr, label = self._parse_add()
+        while self.accept_op("||"):
+            right, right_label = self._parse_add()
+            expr = BinOp("||", expr, right)
+            label = f"{label} || {right_label}"
+        return expr, label
+
+    def _parse_add(self):
+        expr, label = self._parse_mul()
+        while True:
+            op = self.accept_op("+", "-")
+            if op is None:
+                break
+            right, right_label = self._parse_mul()
+            expr = BinOp(op, expr, right)
+            label = f"{label} {op} {right_label}"
+        return expr, label
+
+    def _parse_mul(self):
+        expr, label = self._parse_unary()
+        while True:
+            if self.accept_punct("*"):
+                op = "*"
+            else:
+                op = self.accept_op("/")
+                if op is None:
+                    break
+            right, right_label = self._parse_unary()
+            expr = BinOp(op, expr, right)
+            label = f"{label} {op} {right_label}"
+        return expr, label
+
+    def _parse_unary(self):
+        token = self.peek()
+        if token is not None and token.kind == "op" and token.value in "+-":
+            self.i += 1
+            expr, label = self._parse_unary()
+            return UnaryOp(token.value, expr), f"{token.value}{label}"
+        return self._parse_primary()
+
+    def _parse_primary(self):
         if self._starts_aggregate():
             if not self.allow_aggregates:
                 raise QueryError("aggregates are not allowed in WHERE")
-            return self.parse_aggregate()
+            aggregate = self.parse_aggregate()
+            return aggregate, _aggregate_node_label(aggregate)
         if self._starts_call():
             raise QueryError("functions are not supported")
         if self.accept_punct("("):
-            value = self.parse_value()
+            expr, label = self._parse_concat()
             self.expect_punct(")")
-            return value
+            return Paren(expr), f"({label})"
         if self.accept_keyword("NULL"):
-            return Literal(None, "null")
+            return Literal(None, "null"), "NULL"
         if (text := self.accept_kind("string")) is not None:
-            return Literal(text, "string")
+            return Literal(text, "string"), "'" + text.replace("'", "''") + "'"
         token = self.peek()
         if token is not None and token.kind == "number":
             self.i += 1
             number = parse_number(token.value)
             if number is None:
                 raise QueryError(f"invalid number: {token.value}")
-            return Literal(number, "number")
+            return Literal(number, "number"), token.value
         token = self.peek()
         if token is not None and token.kind in {"quoted", "ident"}:
-            return self.parse_name()
+            ref = self.parse_name()
+            return ref, _column_label(ref)
         raise self.fail("a value")
 
     def parse_literals(self):
@@ -601,12 +708,19 @@ class Parser:
             return Literal(None, "null")
         if (text := self.accept_kind("string")) is not None:
             return Literal(text, "string")
+        sign = ""
+        token = self.peek()
+        if token is not None and token.kind == "op" and token.value in "+-":
+            nxt = self.tokens[self.i + 1] if self.i + 1 < len(self.tokens) else None
+            if nxt is not None and nxt.kind == "number":
+                sign = token.value
+                self.i += 1
         token = self.peek()
         if token is not None and token.kind == "number":
             self.i += 1
-            number = parse_number(token.value)
+            number = parse_number(sign + token.value)
             if number is None:
-                raise QueryError(f"invalid number: {token.value}")
+                raise QueryError(f"invalid number: {sign}{token.value}")
             return Literal(number, "number")
         raise self.fail("a literal")
 
@@ -677,6 +791,8 @@ class Parser:
 
     def expect_uint(self, label):
         token = self.peek()
+        if token is not None and token.kind == "op" and token.value in "+-":
+            raise QueryError(f"{label} must be a non-negative integer")
         if token is None or token.kind != "number":
             raise self.fail(f"a non-negative integer for {label}")
         self.i += 1
@@ -701,9 +817,11 @@ class Parser:
         self.i += 1
         return token
 
-    def accept_op(self):
+    def accept_op(self, *ops):
         token = self.peek()
         if token is None or token.kind != "op":
+            return None
+        if ops and token.value not in ops:
             return None
         self.i += 1
         return token.value
@@ -1000,30 +1118,80 @@ def evaluate(query, columns, rows):
     filtered = [row for row in rows if where is None or eval_expr(where, row) is True]
     if _is_grouped(query):
         return _evaluate_grouped(query, columns, filtered)
-    outputs = _outputs(query, columns)
+    outputs, expr_slots = _plain_outputs(query, columns)
     _unique_outputs(outputs)
     if query.distinct:
         _require_distinct_order(query, columns, outputs)
-    specs = [
-        (resolve_order_column(item.column, columns, outputs), item.descending)
-        for item in query.order
-    ]
+    specs = []
+    for item in query.order:
+        if item.expr is not None:
+            key = f"\0ord:{len(expr_slots)}"
+            expr_slots.append((key, bind_calc(item.expr, columns)))
+            specs.append((key, item.descending))
+        else:
+            specs.append((resolve_order_column(item.column, columns, outputs), item.descending))
+    for row in filtered:
+        for key, bound in expr_slots:
+            row[key] = format_calc(eval_calc(bound, row))
     filtered = sort_rows(filtered, specs)
-    names = tuple(name for name, _source in outputs)
-    table = [tuple(row[source] for _name, source in outputs) for row in filtered]
+    names = tuple(item[0] for item in outputs)
+    table = [tuple(row[item[1]] for item in outputs) for row in filtered]
     if query.distinct:
         table = _dedupe(table)
+    numeric = tuple(_output_numeric(item[2]) for item in outputs)
+    if not any(numeric):
+        numeric = ()
     start = query.offset
     stop = None if query.limit is None else start + query.limit
-    return QueryResult(names, tuple(table[start:stop]))
+    return QueryResult(names, tuple(table[start:stop]), numeric)
+
+
+def _plain_outputs(query, columns):
+    """Project a non-grouped query. Expression values are filled in later."""
+    if query.star:
+        outputs = [(column.header, column.key, ("column", column.key)) for column in columns]
+        return outputs, []
+    outputs = []
+    slots = []
+    for item in query.columns:
+        if item.expr is not None:
+            key = f"\0sel:{len(slots)}"
+            slots.append((key, bind_calc(item.expr, columns)))
+            name = item.alias.name if item.alias is not None else item.label
+            numeric = _expr_numeric(item.expr)
+            outputs.append((name, key, ("expr", None, numeric)))
+            continue
+        if item.aggregate is not None:
+            raise QueryError("internal error: aggregate in a non-grouped query")
+        bound = resolve_bound(item.column, columns)
+        name = item.alias.name if item.alias is not None else bound.header
+        outputs.append((name, bound.key, ("column", bound.key)))
+    return outputs, slots
 
 
 def _is_grouped(query):
     if query.group or query.having is not None:
         return True
-    if any(item.aggregate is not None for item in query.columns):
+    for item in (*query.columns, *query.order):
+        if item.aggregate is not None or _contains_aggregate(item.expr):
+            return True
+    return False
+
+
+def _contains_aggregate(expr):
+    if expr is None:
+        return False
+    if isinstance(expr, Aggregate):
         return True
-    return any(item.aggregate is not None for item in query.order)
+    if isinstance(expr, (BinOp, Compare, Logical)):
+        return _contains_aggregate(expr.left) or _contains_aggregate(expr.right)
+    if isinstance(expr, (UnaryOp, Paren, NotExpr)):
+        return _contains_aggregate(expr.expr)
+    if isinstance(expr, (IsNull, Like)):
+        return _contains_aggregate(expr.value)
+    if isinstance(expr, InList):
+        return _contains_aggregate(expr.value) or any(_contains_aggregate(option) for option in expr.options)
+    return False
 
 
 def _dedupe(rows):
@@ -1045,9 +1213,9 @@ def _display_key(key, columns):
 
 
 def _require_distinct_order(query, columns, outputs):
-    selected = {source for _name, source in outputs}
+    selected = {item[1] for item in outputs}
     for item in query.order:
-        if item.aggregate is not None:
+        if item.aggregate is not None or item.expr is not None:
             raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
         source = resolve_order_column(item.column, columns, outputs)
         if source not in selected:
@@ -1067,7 +1235,18 @@ def _evaluate_grouped(query, columns, rows):
         group_headers.append(bound.key)
 
     outputs = []
+    hidden = []
+    group_keys = set(group_headers)
     for item in query.columns:
+        if item.expr is not None:
+            found = []
+            bound_expr = bind_calc(item.expr, columns, group_keys, found)
+            for spec in found:
+                if not any(spec == out_spec for _name, out_spec in outputs):
+                    hidden.append((_hidden_aggregate_key(spec), spec))
+            name = item.alias.name if item.alias is not None else item.label
+            outputs.append((name, ("expr", bound_expr, _expr_numeric(item.expr))))
+            continue
         if item.aggregate is not None:
             spec = _aggregate_spec(item.aggregate, columns)
             name = item.alias.name if item.alias is not None else _aggregate_label(spec)
@@ -1079,8 +1258,6 @@ def _evaluate_grouped(query, columns, rows):
         name = item.alias.name if item.alias is not None else bound.header
         outputs.append((name, ("column", bound.key)))
     _unique_outputs(outputs)
-
-    hidden = []
     if query.having is not None:
         for aggregate in _iter_aggregates(query.having):
             spec = _aggregate_spec(aggregate, columns)
@@ -1092,11 +1269,11 @@ def _evaluate_grouped(query, columns, rows):
 
     order_fields = []
     for item in query.order:
-        if query.distinct and item.aggregate is not None:
-            spec = _aggregate_spec(item.aggregate, columns)
-            if not any(spec == out_spec for _name, out_spec in outputs):
+        if query.distinct and (item.aggregate is not None or item.expr is not None):
+            spec = None if item.aggregate is None else _aggregate_spec(item.aggregate, columns)
+            if spec is None or not any(spec == out_spec for _name, out_spec in outputs):
                 raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
-        field, extra = _resolve_grouped_order(item, outputs, group_headers, columns)
+        field, extra = _resolve_grouped_order(item, outputs, group_headers, columns, hidden)
         if query.distinct and not _selected_group_field(field, outputs):
             raise QueryError("ORDER BY columns must appear in the SELECT DISTINCT list")
         order_fields.append((field, item.descending))
@@ -1111,7 +1288,7 @@ def _evaluate_grouped(query, columns, rows):
     table = [tuple(row[name] for name, _spec in outputs) for row in grouped]
     if query.distinct:
         table = _dedupe(table)
-    numeric = tuple(spec[0] == "agg" for _name, spec in outputs)
+    numeric = tuple(_output_numeric(spec) for _name, spec in outputs)
     start = query.offset
     stop = None if query.limit is None else start + query.limit
     return QueryResult(names, tuple(table[start:stop]), numeric)
@@ -1144,13 +1321,35 @@ def _selected_group_field(field, outputs):
     return any(spec == ("column", field) for _name, spec in outputs)
 
 
+def _output_numeric(spec):
+    if spec[0] == "agg":
+        return spec[1] in _NUMERIC_AGGS
+    if spec[0] == "expr":
+        return bool(spec[2])
+    return False
+
+
+def _expr_numeric(expr):
+    if isinstance(expr, Paren):
+        return _expr_numeric(expr.expr)
+    if isinstance(expr, UnaryOp):
+        return True
+    if isinstance(expr, BinOp):
+        return expr.op != "||"
+    if isinstance(expr, Literal):
+        return expr.kind == "number"
+    if isinstance(expr, Aggregate):
+        return expr.function in _NUMERIC_AGGS
+    return False
+
+
 def _iter_aggregates(expr):
     if isinstance(expr, Aggregate):
         yield expr
-    elif isinstance(expr, (Compare, Logical)):
+    elif isinstance(expr, (BinOp, Compare, Logical)):
         yield from _iter_aggregates(expr.left)
         yield from _iter_aggregates(expr.right)
-    elif isinstance(expr, NotExpr):
+    elif isinstance(expr, (UnaryOp, Paren, NotExpr)):
         yield from _iter_aggregates(expr.expr)
     elif isinstance(expr, (IsNull, Like)):
         yield from _iter_aggregates(expr.value)
@@ -1160,7 +1359,17 @@ def _iter_aggregates(expr):
             yield from _iter_aggregates(option)
 
 
-def _resolve_grouped_order(item, outputs, group_headers, columns):
+def _resolve_grouped_order(item, outputs, group_headers, columns, hidden):
+    if item.expr is not None:
+        found = []
+        bound_expr = bind_calc(item.expr, columns, set(group_headers), found)
+        for spec in found:
+            if not any(spec == out_spec for _name, out_spec in outputs) and not any(
+                spec == hidden_spec for _name, hidden_spec in hidden
+            ):
+                hidden.append((_hidden_aggregate_key(spec), spec))
+        key = f"\0ord:{len(hidden)}"
+        return key, (key, ("expr", bound_expr, _expr_numeric(item.expr)))
     if item.aggregate is not None:
         spec = _aggregate_spec(item.aggregate, columns)
         for name, out_spec in outputs:
@@ -1212,22 +1421,37 @@ def _finish_group(key, members, group_headers, outputs, hidden):
     computed = {}
     for _name, spec in outputs:
         if spec not in computed:
-            computed[spec] = _compute_spec(spec, members)
+            computed[spec] = _compute_spec(spec, members, computed)
     for name, spec in outputs:
         record[name] = computed[spec]
     for name, spec in hidden:
         if spec not in computed:
-            computed[spec] = _compute_spec(spec, members)
+            computed[spec] = _compute_spec(spec, members, computed)
         record[name] = computed[spec]
     return record
 
 
-def _compute_spec(spec, members):
+def _compute_spec(spec, members, cache):
+    if spec in cache:
+        return cache[spec]
+    if spec[0] == "expr":
+        for agg_spec in _agg_specs(spec[1]):
+            _compute_spec(agg_spec, members, cache)
+        row = dict(members[0]) if members else {}
+        for cached, value in cache.items():
+            if cached[0] == "agg":
+                row[_hidden_aggregate_key(cached)] = value
+        value = format_calc(eval_calc(spec[1], row))
+        cache[spec] = value
+        return value
     if spec[0] == "column":
-        return members[0][spec[1]] if members else ""
+        value = members[0][spec[1]] if members else ""
+        cache[spec] = value
+        return value
     function, key, display, distinct = spec[1], spec[2], spec[3], spec[4]
     if function == "COUNT" and key is None:
-        return str(len(members))
+        cache[spec] = str(len(members))
+        return cache[spec]
     values = []
     seen = set()
     for row in members:
@@ -1236,21 +1460,190 @@ def _compute_spec(spec, members):
             continue
         seen.add(raw)
         values.append(raw)
+    if function in {"MIN", "MAX"}:
+        cache[spec] = _min_max(function, values)
+        return cache[spec]
     if function == "COUNT":
-        return str(len(values))
+        cache[spec] = str(len(values))
+        return cache[spec]
     numbers = []
     for raw in values:
         if parse_number(raw) is None:
             raise QueryError(f"{function.lower()}({display}): {raw!r} is not a number")
         numbers.append(Decimal(raw))
     if not numbers:
+        cache[spec] = ""
         return ""
     total = sum(numbers, Decimal(0))
     if function == "SUM":
-        return _format_decimal(total)
+        cache[spec] = _format_decimal(total)
+        return cache[spec]
     if function == "AVG":
-        return _format_decimal(total / Decimal(len(numbers)))
+        cache[spec] = _format_decimal(total / Decimal(len(numbers)))
+        return cache[spec]
     raise QueryError(f"internal error: unexpected aggregate {function}")
+
+
+def _min_max(function, values):
+    if not values:
+        return ""
+    if all(parse_number(raw) is not None for raw in values):
+        best = values[0]
+        best_key = parse_number(best)
+        for raw in values[1:]:
+            number = parse_number(raw)
+            if function == "MIN" and number < best_key:
+                best, best_key = raw, number
+            elif function == "MAX" and number > best_key:
+                best, best_key = raw, number
+        return best
+    best = values[0]
+    for raw in values[1:]:
+        if (function == "MIN" and raw < best) or (function == "MAX" and raw > best):
+            best = raw
+    return best
+
+
+def _agg_specs(expr):
+    if isinstance(expr, AggRef) and expr.spec:
+        yield expr.spec
+    elif isinstance(expr, (BinOp, Compare, Logical)):
+        yield from _agg_specs(expr.left)
+        yield from _agg_specs(expr.right)
+    elif isinstance(expr, (UnaryOp, Paren, NotExpr)):
+        yield from _agg_specs(expr.expr)
+    elif isinstance(expr, (IsNull, Like)):
+        yield from _agg_specs(expr.value)
+    elif isinstance(expr, InList):
+        yield from _agg_specs(expr.value)
+        for option in expr.options:
+            yield from _agg_specs(option)
+
+
+def _column_label(ref):
+    def ident(name, quoted):
+        if not quoted:
+            return name
+        return '"' + name.replace('"', '""') + '"'
+
+    name = ident(ref.name, ref.quoted)
+    if ref.qualifier is None:
+        return name
+    return f"{ident(ref.qualifier, ref.qualifier_quoted)}.{name}"
+
+
+def _aggregate_node_label(aggregate):
+    function = aggregate.function.lower()
+    if aggregate.star:
+        return f"{function}(*)"
+    prefix = "distinct " if aggregate.distinct else ""
+    return f"{function}({prefix}{_column_label(aggregate.argument)})"
+
+
+def bind_calc(expr, columns, group_keys=None, found=None):
+    """Bind a calculation. ``group_keys`` restricts columns to a grouped query."""
+    if isinstance(expr, Paren):
+        return Paren(bind_calc(expr.expr, columns, group_keys, found))
+    if isinstance(expr, UnaryOp):
+        return UnaryOp(expr.op, bind_calc(expr.expr, columns, group_keys, found))
+    if isinstance(expr, BinOp):
+        return BinOp(
+            expr.op,
+            bind_calc(expr.left, columns, group_keys, found),
+            bind_calc(expr.right, columns, group_keys, found),
+        )
+    if isinstance(expr, Literal):
+        return expr
+    if isinstance(expr, Aggregate):
+        if found is None:
+            raise QueryError("aggregates are not allowed in WHERE")
+        spec = _aggregate_spec(expr, columns)
+        found.append(spec)
+        return AggRef(_hidden_aggregate_key(spec), expr.function in _NUMERIC_AGGS, spec)
+    if isinstance(expr, ColumnRef):
+        bound = resolve_bound(expr, columns)
+        if group_keys is not None and bound.key not in group_keys:
+            raise QueryError(f"column {bound.header} must appear in GROUP BY or an aggregate")
+        return Field(bound.key)
+    raise QueryError(f"internal error: unexpected expression {type(expr).__name__}")
+
+
+def eval_calc(expr, row):
+    """Evaluate a calculation to ``None`` or ``(kind, value)``."""
+    if isinstance(expr, Paren):
+        return eval_calc(expr.expr, row)
+    if isinstance(expr, Field):
+        raw = row[expr.name]
+        if raw == "":
+            return None
+        return ("text", raw)
+    if isinstance(expr, Literal):
+        if expr.value is None:
+            return None
+        if expr.kind == "number":
+            return ("num", expr.value)
+        return ("text", expr.value)
+    if isinstance(expr, AggRef):
+        raw = row[expr.key]
+        if raw == "":
+            return None
+        if expr.numeric:
+            number = parse_number(raw)
+            if number is not None:
+                return ("num", number)
+        return ("text", raw)
+    if isinstance(expr, UnaryOp):
+        value = eval_calc(expr.expr, row)
+        if value is None:
+            return None
+        number = _calc_number(value)
+        if expr.op == "-":
+            return ("num", -number)
+        return ("num", number)
+    if isinstance(expr, BinOp):
+        left = eval_calc(expr.left, row)
+        right = eval_calc(expr.right, row)
+        if left is None or right is None:
+            return None
+        if expr.op == "||":
+            return ("text", _calc_text(left) + _calc_text(right))
+        left_number = _calc_number(left)
+        right_number = _calc_number(right)
+        if expr.op == "+":
+            return ("num", left_number + right_number)
+        if expr.op == "-":
+            return ("num", left_number - right_number)
+        if expr.op == "*":
+            return ("num", left_number * right_number)
+        if expr.op == "/":
+            if right_number == 0:
+                raise QueryError("division by zero")
+            return ("num", left_number / right_number)
+    raise QueryError(f"internal error: unexpected expression {type(expr).__name__}")
+
+
+def _calc_number(value):
+    if value[0] == "num":
+        return value[1]
+    number = parse_number(value[1]) if isinstance(value[1], str) else None
+    if number is None:
+        shown = value[1]
+        raise QueryError(f"{shown!r} is not a number")
+    return number
+
+
+def _calc_text(value):
+    if value[0] == "num":
+        return _format_decimal(value[1])
+    return value[1]
+
+
+def format_calc(value):
+    if value is None:
+        return ""
+    if value[0] == "num":
+        return _format_decimal(value[1])
+    return value[1]
 
 
 def _format_decimal(value):
@@ -1276,7 +1669,8 @@ def _outputs(query, columns):
 
 def _unique_outputs(outputs):
     seen = {}
-    for name, _source in outputs:
+    for item in outputs:
+        name = item[0]
         key = name.casefold()
         if key in seen:
             raise QueryError(f"duplicate output column: {name}")
@@ -1321,33 +1715,42 @@ def resolve_source_column(ref, columns):
 def resolve_order_column(ref, columns, outputs):
     """Prefer a SELECT alias, then a source column. WHERE cannot see aliases."""
     if ref.qualifier is None:
-        if ref.quoted:
-            for output_name, source in outputs:
-                if output_name == ref.name:
-                    return source
-        else:
-            folded = ref.name.casefold()
-            for output_name, source in outputs:
-                if output_name.casefold() == folded:
-                    return source
+        folded = None if ref.quoted else ref.name.casefold()
+        for item in outputs:
+            output_name, source = item[0], item[1]
+            if ref.quoted and output_name == ref.name:
+                return source
+            if folded is not None and output_name.casefold() == folded:
+                return source
     return resolve_source_column(ref, columns)
 
 
 def bind(expr, columns, having=None):
     if expr is None or isinstance(expr, (Literal, Field, AggRef)):
         return expr
+    if isinstance(expr, Paren):
+        return Paren(bind(expr.expr, columns, having))
+    if isinstance(expr, UnaryOp):
+        return UnaryOp(expr.op, bind(expr.expr, columns, having))
+    if isinstance(expr, BinOp):
+        return BinOp(
+            expr.op,
+            bind(expr.left, columns, having),
+            bind(expr.right, columns, having),
+        )
     if isinstance(expr, Aggregate):
         if having is None:
             raise QueryError("aggregates are not allowed in WHERE")
         outputs, _group_headers, hidden = having
         spec = _aggregate_spec(expr, columns)
+        numeric = expr.function in _NUMERIC_AGGS
         for name, out_spec in outputs:
             if out_spec == spec:
-                return AggRef(name)
+                return AggRef(name, numeric, spec)
         hidden_key = _hidden_aggregate_key(spec)
         if not any(hidden_key == name for name, _spec in hidden):
             hidden.append((hidden_key, spec))
-        return AggRef(hidden_key)
+        return AggRef(hidden_key, numeric, spec)
     if isinstance(expr, ColumnRef):
         if having is None:
             return Field(resolve_source_column(expr, columns))
@@ -1430,14 +1833,25 @@ def eval_expr(expr, row):
 
 
 def eval_value(expr, row):
+    if isinstance(expr, Paren):
+        return eval_value(expr.expr, row)
+    if isinstance(expr, (BinOp, UnaryOp)):
+        value = eval_calc(expr, row)
+        if value is None:
+            return None, "number"
+        if value[0] == "num":
+            return value[1], "number"
+        return value[1], "string"
     if isinstance(expr, AggRef):
         raw = row[expr.key]
         if raw == "":
             return None, "number"
-        number = parse_number(raw)
-        if number is None:
-            return None, "number"
-        return number, "number"
+        if expr.numeric:
+            number = parse_number(raw)
+            if number is None:
+                return None, "number"
+            return number, "number"
+        return raw, "column"
     if isinstance(expr, Field):
         raw = row[expr.name]
         if raw == "":
@@ -1562,6 +1976,34 @@ def render_csv(result, delimiter=","):
     return buffer.getvalue()
 
 
+def render_table(result):
+    """Render rows as aligned text. Newlines and tabs in cells are escaped."""
+
+    def show(value):
+        return (
+            value.replace("\\", "\\\\")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        )
+
+    header = [show(column) for column in result.columns]
+    body = [[show(value) for value in row] for row in result.rows]
+    widths = [len(cell) for cell in header]
+    for row in body:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], len(cell))
+
+    def line(cells):
+        padded = [cell.ljust(width) for cell, width in zip(cells, widths)]
+        return "  ".join(padded).rstrip()
+
+    separator = "  ".join("-" * width for width in widths).rstrip()
+    lines = [line(header), separator]
+    lines.extend(line(row) for row in body)
+    return "\n".join(lines) + "\n"
+
+
 def render_json(result):
     flags = result.numeric
     if len(flags) != len(result.columns):
@@ -1598,9 +2040,14 @@ def build_parser():
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
+        "--format",
+        choices=("table", "csv", "json"),
+        help="output format: table, csv, or json (default: csv)",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
-        help="write a JSON array of objects instead of CSV",
+        help="write JSON; same as --format json",
     )
     parser.add_argument(
         "--delimiter",
@@ -1622,7 +2069,16 @@ def main(argv=None):
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     try:
         result = execute(args.query, args.files, delimiter=args.delimiter)
-        sys.stdout.write(render_json(result) if args.json else render_csv(result, args.delimiter))
+        if args.format and args.json and args.format != "json":
+            raise QueryError("--json conflicts with --format " + args.format)
+        output_format = args.format or ("json" if args.json else "csv")
+        if output_format == "json":
+            text = render_json(result)
+        elif output_format == "table":
+            text = render_table(result)
+        else:
+            text = render_csv(result, args.delimiter)
+        sys.stdout.write(text)
     except QueryError as exc:
         print(f"{parser.prog}: error: {exc}", file=sys.stderr)
         return 2

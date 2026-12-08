@@ -1050,9 +1050,11 @@ class SyntaxTests(unittest.TestCase):
             ("SELECT name FROM 'x.csv' WHERE name IN (name)", "expected a literal"),
             ('SELECT ""', "quoted identifier is empty"),
             ("SELECT name FROM ''", "FROM path is empty"),
-            ("SELECT name WHERE age > - 1", "unexpected character '-'"),
+            ("SELECT name WHERE age > @1", "unexpected character '@'"),
+            ("SELECT min(*) FROM 'x.csv'", "min\\(\\*\\) is not supported"),
+            ("SELECT max(*) FROM 'x.csv'", "max\\(\\*\\) is not supported"),
             ("SELECT name FROM 'x.csv' WHERE (age > 1", "expected '\\)'"),
-            ("SELECT name,", "expected a column name"),
+            ("SELECT name,", "expected a value"),
         ]
         for sql, pattern in cases:
             with self.subTest(sql=sql):
@@ -1611,6 +1613,158 @@ class LeftJoinTests(unittest.TestCase):
             ("", "2"),
             ("engineer", "1"),
         ))
+
+
+class ExpressionTests(unittest.TestCase):
+    def query(self, sql, *files, **kwargs):
+        kwargs.setdefault("cwd", FIXTURES)
+        return csvq.execute(sql, files, **kwargs)
+
+    def test_min_max_and_count_distinct(self):
+        result = self.query(
+            "SELECT min(age) AS lo, max(age) AS hi, count(DISTINCT city) AS cities",
+            "people.csv",
+        )
+        self.assertEqual(result.rows, (("33", "72", "4"),))
+        self.assertEqual(result.numeric, (False, False, True))
+        self.assertEqual(json.loads(csvq.render_json(result)), [{
+            "lo": "33", "hi": "72", "cities": 4,
+        }])
+        scores = self.query(
+            "SELECT label, min(score) AS lo, max(score) AS hi, count(DISTINCT score) AS n "
+            "GROUP BY label ORDER BY label",
+            "scores.csv",
+        )
+        self.assertEqual(scores.rows, (
+            ("a", "2", "10", "2"),
+            ("b", "1.5", "10", "2"),
+            ("c", "10", "10", "1"),
+        ))
+        mixed = self.query("SELECT min(value) AS lo, max(value) AS hi", "mixed.csv")
+        self.assertEqual(mixed.rows, (("1", "a"),))
+        temps = self.query("SELECT min(temp) AS lo, max(temp) AS hi", "temps.csv")
+        self.assertEqual(temps.rows, (("-5", "30"),))
+        blanks = self.query("SELECT min(score) AS lo, max(score) AS hi", "nulls.csv")
+        self.assertEqual(blanks.rows, (("3", "10"),))
+        empty = self.query("SELECT min(age) AS lo, max(age) AS hi", "header_only.csv")
+        self.assertEqual(empty.rows, (("", ""),))
+        self.assertEqual(json.loads(csvq.render_json(empty)), [{"lo": None, "hi": None}])
+
+    def test_arithmetic_precedence_null_and_json(self):
+        result = self.query(
+            "SELECT age + 1 AS next, age * 2 - 3 AS scaled WHERE name = 'Ada'",
+            "people.csv",
+        )
+        self.assertEqual(result.columns, ("next", "scaled"))
+        self.assertEqual(result.rows, (("37", "69"),))
+        self.assertEqual(result.numeric, (True, True))
+        self.assertEqual(json.loads(csvq.render_json(result)), [{"next": 37, "scaled": 69}])
+        self.assertEqual(
+            self.query("SELECT name WHERE age + 1 = 37", "people.csv").rows,
+            (("Ada",),),
+        )
+        self.assertEqual(
+            self.query("SELECT name WHERE (age + 1) > 72", "people.csv").rows,
+            (("Edsger",),),
+        )
+        self.assertEqual(len(self.query("SELECT name WHERE age > - 1", "people.csv").rows), 5)
+        self.assertEqual(
+            self.query("SELECT 10 / 4 AS q, -age AS signed WHERE name = 'Ada'", "people.csv").rows,
+            (("2.5", "-36"),),
+        )
+        grouped = self.query(
+            "SELECT city, sum(age) + 1 AS total GROUP BY city ORDER BY city",
+            "people.csv",
+        )
+        self.assertEqual(grouped.rows, (
+            ("Eindhoven", "73"),
+            ("London", "37"),
+            ("Manchester", "42"),
+            ("New York", "79"),
+        ))
+        self.assertEqual(grouped.numeric, (False, True))
+        with self.assertRaisesRegex(csvq.QueryError, "division by zero"):
+            self.query("SELECT age / 0", "people.csv")
+        with self.assertRaisesRegex(csvq.QueryError, "'Ada' is not a number"):
+            self.query("SELECT name + 1", "people.csv")
+        with self.assertRaisesRegex(csvq.QueryError, "must appear in GROUP BY or an aggregate"):
+            self.query("SELECT age + 1, count(*)", "people.csv")
+
+    def test_string_concat_preserves_text_and_nulls(self):
+        result = self.query(
+            "SELECT name || ' (' || city || ')' WHERE age = 36",
+            "people.csv",
+        )
+        self.assertEqual(result.columns, ("name || ' (' || city || ')'",))
+        self.assertEqual(result.rows, (("Ada (London)",),))
+        self.assertEqual(
+            self.query("SELECT code || '!' AS tag WHERE owner = 'Ada'", "codes.csv").rows,
+            (("01!",),),
+        )
+        self.assertEqual(
+            self.query("SELECT name || '!' AS tag WHERE name IS NULL", "nulls.csv").rows,
+            (("",),),
+        )
+        self.assertEqual(
+            self.query(
+                "SELECT (1 + 2) || 'x' AS tag",
+                "people.csv",
+            ).rows[0],
+            ("3x",),
+        )
+        ordered = self.query(
+            "SELECT name ORDER BY age + 1 DESC LIMIT 1",
+            "people.csv",
+        )
+        self.assertEqual(ordered.rows, (("Edsger",),))
+
+    def test_format_table_csv_and_json(self):
+        table = run_cli(
+            "--format", "table",
+            "SELECT name, age WHERE age >= 72",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(table.returncode, 0, table.stderr)
+        self.assertEqual(table.stdout, "name    age\n------  ---\nEdsger  72\n")
+        empty = run_cli(
+            "--format", "table",
+            "SELECT name WHERE age > 100",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(empty.stdout, "name\n----\n")
+        as_csv = run_cli(
+            "--format", "csv",
+            "SELECT name WHERE age >= 72",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(as_csv.stdout, "name\nEdsger\n")
+        as_json = run_cli(
+            "--format", "json",
+            "SELECT age + 1 AS next WHERE name = 'Ada'",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(json.loads(as_json.stdout), [{"next": 37}])
+        conflict = run_cli(
+            "--json", "--format", "csv",
+            "SELECT name FROM people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(conflict.returncode, 2)
+        self.assertIn("conflicts with --format", conflict.stderr)
+        self.assertEqual(conflict.stdout, "")
+        bogus = run_cli("--format", "xml", "SELECT name FROM people.csv", cwd=FIXTURES)
+        self.assertEqual(bogus.returncode, 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "note.csv"
+            path.write_text('note\n"line\nbreak"\n', encoding="utf-8")
+            rendered = run_cli("--format", "table", "SELECT note", path)
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            self.assertIn("line\\nbreak", rendered.stdout)
+            self.assertEqual(rendered.stdout.count("\n"), 3)
 
 
 if __name__ == "__main__":

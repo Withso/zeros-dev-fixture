@@ -22,8 +22,10 @@ python3 tools/r9-csvq/csvq.py \
   tools/r9-csvq/tests/fixtures/people.csv
 ```
 
-`--json` writes a JSON array instead of CSV. `--delimiter` sets the input and output
-separator (`,` by default; `\t` is a tab). `--version` prints `csvq.py` and the version.
+`--format` chooses `table`, `csv`, or `json` (`csv` by default). `--json` is the
+same as `--format json`. `--delimiter` sets the input separator and the CSV
+output separator (`,` by default; `\t` is a tab). `--version` prints `csvq.py`
+and the version.
 
 ## Examples
 
@@ -151,9 +153,12 @@ without `.csv`.
 
 `SELECT` takes `*` or a comma-separated list of columns and aggregates. `*` cannot
 be combined with other columns or with `GROUP BY`. Output names must be unique
-ignoring case. There is no arithmetic (`age + 1`). The aggregates are `count(*)`,
-`count(column)`, `count(DISTINCT column)`, `sum(column)`, `sum(DISTINCT column)`,
-`avg(column)`, and `avg(DISTINCT column)`. `COUNT(DISTINCT *)` is not supported.
+ignoring case. The aggregates are `count(*)`, `count(column)`,
+`count(DISTINCT column)`, `sum(column)`, `sum(DISTINCT column)`, `avg(column)`,
+`avg(DISTINCT column)`, `min(column)`, and `max(column)`. `COUNT(DISTINCT *)` is
+not supported. `min` and `max` skip blanks. They compare numerically when every
+non-blank value is a plain number, and as text otherwise, and they return the
+original cell text.
 Without `AS`, an aggregate is labeled in lowercase, such as `count(*)` or
 `count(distinct city)`. `count` without parentheses is a column name, not an
 aggregate.
@@ -162,6 +167,16 @@ aggregate.
 before `LIMIT`. With `DISTINCT`, every `ORDER BY` column must be selected. A
 column named `distinct` can still be selected when it is not the `DISTINCT`
 keyword.
+
+### Expressions
+
+`SELECT`, `WHERE`, `HAVING`, and `ORDER BY` accept calculations. `*` and `/`
+bind tighter than `+` and `-`, and those bind tighter than `||`. Parentheses
+group a calculation. `||` concatenates text. A blank operand makes the result
+blank. Arithmetic uses decimal numbers and rejects a non-numeric value or
+division by zero. A whole number is printed without a decimal point. Column text
+is concatenated as stored, so leading zeros stay. The default output name is the
+calculation, such as `age + 1` or `name || '!'`.
 
 `LIMIT` and `OFFSET` are non-negative integers. `LIMIT 0` returns the header and
 no rows. `OFFSET` is only valid after `LIMIT`. Rows stay in file order until
@@ -291,9 +306,13 @@ CSV is the default: a header row, original cell text, and `\n` line endings.
 Blank fields are empty, not the word `NULL`. Aggregates are text in CSV as well.
 JSON is an array of objects in output-column order. Blank fields and null
 aggregates are `null`. Ordinary columns stay strings, so leading zeros are
-preserved. Aggregate columns are JSON numbers. Both formats end with a newline.
-An empty match still prints the CSV header and is a JSON array `[]`. Pass
-`--json` to select that format.
+preserved. `count`, `sum`, and `avg`, and numeric calculations, are JSON
+numbers. `min` and `max` stay strings. Both CSV and JSON end with a newline.
+An empty match still prints the CSV header and is a JSON array `[]`.
+
+`--format table` prints a padded text table with a dashed line under the header.
+Newlines, tabs, and backslashes in cells are escaped so each record stays on
+one line. An empty match prints the header and the dashed line.
 
 ## Exit status
 
@@ -310,8 +329,8 @@ before the query is parsed.
 
 `csvq.execute(query, files=(), delimiter=",", cwd=None)` returns a `QueryResult`
 of column names, rows of original strings, and a `numeric` flag for each
-aggregate column. `render_csv` and `render_json` format that result. `QueryError`
-is the expected failure.
+aggregate column. `render_csv`, `render_json`, and `render_table` format that
+result. `QueryError` is the expected failure.
 
 ## Limitations
 
