@@ -771,8 +771,10 @@ class QueryTests(unittest.TestCase):
                 csvq.execute("SELECT distinct AS flag", path).columns,
                 ("flag",),
             )
-            with self.assertRaisesRegex(csvq.QueryError, "DISTINCT is not supported"):
-                csvq.execute("SELECT DISTINCT name", path)
+            self.assertEqual(
+                csvq.execute("SELECT DISTINCT name", path).rows,
+                (("Ada",),),
+            )
 
     def test_unicode_identifier_and_case_sensitive_text_order(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1017,13 +1019,22 @@ class SyntaxTests(unittest.TestCase):
             ("SELECT name FROM 'x.csv' LIMIT +1", "LIMIT must be a non-negative integer"),
             ("SELECT name FROM 'x.csv' OFFSET 1", "found OFFSET"),
             ("SELECT name FROM 'x.csv';;", "found ;"),
-            ("SELECT name FROM 'missing.csv' HAVING name = 'a'", "HAVING is not supported"),
-            ("SELECT city FROM 'missing.csv' GROUP BY city HAVING count(*) > 1", "HAVING is not supported"),
             ("SELECT name FROM 'missing.csv' GROUP BY count(*)", "GROUP BY cannot contain aggregates"),
-            ("SELECT name FROM 'missing.csv' JOIN 'other.csv' ON name", "JOIN is not supported"),
             ("SELECT name FROM 'missing.csv' UNION SELECT name", "UNION is not supported"),
-            ("SELECT DISTINCT name FROM 'missing.csv'", "DISTINCT is not supported"),
-            ("SELECT count(DISTINCT city) FROM 'missing.csv'", "DISTINCT is not supported"),
+            ("SELECT name FROM 'x.csv' RIGHT JOIN 'y.csv' ON name", "only INNER JOIN and LEFT JOIN are supported"),
+            ("SELECT name FROM 'x.csv' FULL JOIN 'y.csv' ON name", "only INNER JOIN and LEFT JOIN are supported"),
+            ("SELECT name FROM 'x.csv' JOIN 'y.csv'", "expected ON"),
+            ("SELECT name FROM 'x.csv' JOIN 'y.csv' ON name > y.name", "JOIN only supports equality"),
+            ("SELECT name FROM 'x.csv' JOIN 'y.csv' ON a.name", "qualify both JOIN columns"),
+            (
+                "SELECT name FROM 'x.csv' JOIN 'y.csv' ON name JOIN 'z.csv' ON name",
+                "only one JOIN is supported",
+            ),
+            ("SELECT count(DISTINCT *) FROM 'x.csv'", "COUNT\\(DISTINCT \\*\\) is not supported"),
+            (
+                "SELECT city FROM 'x.csv' GROUP BY city ORDER BY city HAVING count(*) > 1",
+                "found HAVING",
+            ),
             ("SELECT sum(*) FROM 'missing.csv'", "sum\\(\\*\\) is not supported"),
             ("SELECT avg(*) FROM 'missing.csv'", "avg\\(\\*\\) is not supported"),
             ("SELECT name FROM 'missing.csv' WHERE count(*) > 1", "aggregates are not allowed in WHERE"),
@@ -1381,6 +1392,225 @@ class GroupTests(unittest.TestCase):
         )
         self.assertEqual(averages.returncode, 0, averages.stderr)
         self.assertEqual(json.loads(averages.stdout), [{"n": 5, "total": 33.5, "mean": 6.7}])
+
+
+class JoinDistinctTests(unittest.TestCase):
+    def query(self, sql, *files, **kwargs):
+        kwargs.setdefault("cwd", FIXTURES)
+        return csvq.execute(sql, files, **kwargs)
+
+    def test_inner_join_on_shared_key_preserves_pair_order(self):
+        result = self.query(
+            "SELECT name, role FROM people INNER JOIN roles ON city",
+            "people.csv",
+            "roles.csv",
+        )
+        self.assertEqual(result.rows, (
+            ("Ada", "engineer"),
+            ("Grace", "scientist"),
+            ("Grace", "mentor"),
+            ("Barbara", "scientist"),
+            ("Barbara", "mentor"),
+        ))
+        plain = self.query("SELECT name, role FROM people JOIN roles ON city")
+        self.assertEqual(plain.rows, result.rows)
+
+    def test_qualified_equijoin_where_and_ambiguous_column(self):
+        result = self.query(
+            "SELECT people.name, roles.role FROM people.csv "
+            "INNER JOIN roles.csv ON people.city = roles.city "
+            "WHERE roles.role = 'scientist'",
+        )
+        self.assertEqual(result.rows, (
+            ("Grace", "scientist"),
+            ("Barbara", "scientist"),
+        ))
+        with self.assertRaisesRegex(csvq.QueryError, "ambiguous column: city"):
+            self.query("SELECT name FROM people INNER JOIN roles ON city WHERE city = 'London'")
+        with self.assertRaisesRegex(csvq.QueryError, "duplicate output column: city"):
+            self.query("SELECT * FROM people INNER JOIN roles ON city")
+        with self.assertRaisesRegex(csvq.QueryError, "duplicate output column: city"):
+            self.query("SELECT people.city, roles.city FROM people INNER JOIN roles ON city")
+        with self.assertRaisesRegex(csvq.QueryError, "unknown table: nope"):
+            self.query("SELECT nope.name FROM people INNER JOIN roles ON city")
+        with self.assertRaisesRegex(csvq.QueryError, "one column from each table"):
+            self.query("SELECT name FROM people INNER JOIN roles ON people.name = people.city")
+
+    def test_blank_keys_do_not_match_and_numeric_keys_do(self):
+        result = self.query(
+            "SELECT owner, team FROM codes INNER JOIN teams ON code = id",
+        )
+        self.assertEqual(result.rows, (
+            ("Ada", "red"),
+            ("Ada", "blue"),
+            ("Grace", "red"),
+            ("Grace", "blue"),
+        ))
+        roles = self.query("SELECT role FROM people INNER JOIN roles ON city")
+        self.assertNotIn(("ghost",), roles.rows)
+
+    def test_self_join_uses_aliases(self):
+        result = self.query(
+            "SELECT b.name FROM people AS a INNER JOIN people AS b "
+            "ON a.city = b.city WHERE a.name = 'Grace' ORDER BY b.name",
+        )
+        self.assertEqual(result.rows, (("Barbara",), ("Grace",)))
+        with self.assertRaisesRegex(csvq.QueryError, "joined tables have the same name: people"):
+            self.query("SELECT * FROM people INNER JOIN people ON city")
+
+    def test_having_filters_groups_and_aliases(self):
+        result = self.query(
+            "SELECT city, count(*) AS n, sum(age) AS total "
+            "GROUP BY city HAVING count(*) > 1 AND city LIKE 'N%'",
+            "people.csv",
+        )
+        self.assertEqual(result.rows, (("New York", "2", "78"),))
+        aliased = self.query(
+            "SELECT city, count(*) AS n GROUP BY city HAVING n > 1",
+            "people.csv",
+        )
+        self.assertEqual(aliased.rows, (("New York", "2"),))
+        payload = json.loads(csvq.render_json(aliased))
+        self.assertEqual(payload, [{"city": "New York", "n": 2}])
+        self.assertIsInstance(payload[0]["n"], int)
+        empty = self.query("SELECT count(*) AS n HAVING n > 0", "header_only.csv")
+        self.assertEqual(empty.columns, ("n",))
+        self.assertEqual(empty.rows, ())
+
+    def test_having_can_use_an_aggregate_that_is_not_selected(self):
+        result = self.query(
+            "SELECT city GROUP BY city HAVING sum(age) > 70 ORDER BY city",
+            "people.csv",
+        )
+        self.assertEqual(result.rows, (("Eindhoven",), ("New York",)))
+
+    def test_distinct_keeps_first_output_row(self):
+        result = self.query("SELECT DISTINCT city", "people.csv")
+        self.assertEqual(result.rows, (
+            ("London",),
+            ("New York",),
+            ("Manchester",),
+            ("Eindhoven",),
+        ))
+        ordered = self.query("SELECT DISTINCT city ORDER BY city", "people.csv")
+        self.assertEqual(ordered.rows, (
+            ("Eindhoven",),
+            ("London",),
+            ("Manchester",),
+            ("New York",),
+        ))
+        labels = self.query("SELECT DISTINCT label ORDER BY label DESC", "scores.csv")
+        self.assertEqual(labels.rows, (("c",), ("b",), ("a",)))
+        with self.assertRaisesRegex(csvq.QueryError, "must appear in the SELECT DISTINCT list"):
+            self.query("SELECT DISTINCT city ORDER BY age", "people.csv")
+        with self.assertRaisesRegex(csvq.QueryError, "must appear in the SELECT DISTINCT list"):
+            self.query("SELECT DISTINCT city GROUP BY city ORDER BY count(*)", "people.csv")
+
+    def test_count_sum_and_avg_distinct(self):
+        cities = self.query("SELECT count(DISTINCT city) AS cities", "people.csv")
+        self.assertEqual(cities.columns, ("cities",))
+        self.assertEqual(cities.rows, (("4",),))
+        bare = self.query("SELECT count(DISTINCT city)", "people.csv")
+        self.assertEqual(bare.columns, ("count(distinct city)",))
+        codes = self.query(
+            "SELECT count(DISTINCT code) AS codes, sum(DISTINCT code) AS total, "
+            "avg(DISTINCT code) AS mean",
+            "codes.csv",
+        )
+        self.assertEqual(codes.rows, (("3", "12", "4"),))
+        self.assertEqual(json.loads(csvq.render_json(codes)), [{
+            "codes": 3, "total": 12, "mean": 4,
+        }])
+
+    def test_join_then_group_and_distinct_json(self):
+        result = self.query(
+            "SELECT role, count(*) AS n FROM people INNER JOIN roles ON city "
+            "GROUP BY role HAVING count(*) > 1 ORDER BY n DESC",
+        )
+        self.assertEqual(result.rows, (("scientist", "2"), ("mentor", "2")))
+        payload = json.loads(csvq.render_json(result))
+        self.assertEqual(payload, [
+            {"role": "scientist", "n": 2},
+            {"role": "mentor", "n": 2},
+        ])
+        distinct = self.query(
+            "SELECT DISTINCT role FROM people INNER JOIN roles ON city ORDER BY role",
+        )
+        self.assertEqual(distinct.rows, (("engineer",), ("mentor",), ("scientist",)))
+
+    def test_join_source_must_match_provided_files(self):
+        with self.assertRaisesRegex(csvq.QueryError, "does not match the given files: roles"):
+            csvq.execute(
+                "SELECT name FROM people INNER JOIN roles ON city",
+                [FIXTURES / "people.csv"],
+                cwd=FIXTURES,
+            )
+        cli = run_cli(
+            "--json",
+            "SELECT city, count(*) AS n GROUP BY city HAVING n > 1",
+            "people.csv",
+            cwd=FIXTURES,
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), [{"city": "New York", "n": 2}])
+        self.assertIn('"n": 2', cli.stdout)
+
+
+class LeftJoinTests(unittest.TestCase):
+    def query(self, sql, *files, **kwargs):
+        kwargs.setdefault("cwd", FIXTURES)
+        return csvq.execute(sql, files, **kwargs)
+
+    def test_left_join_keeps_unmatched_left_rows(self):
+        result = self.query(
+            "SELECT people.name AS person, roles.role AS job "
+            "FROM people LEFT JOIN roles ON city ORDER BY person, job",
+        )
+        self.assertEqual(result.columns, ("person", "job"))
+        self.assertEqual(result.rows, (
+            ("Ada", "engineer"),
+            ("Alan", ""),
+            ("Barbara", "mentor"),
+            ("Barbara", "scientist"),
+            ("Edsger", ""),
+            ("Grace", "mentor"),
+            ("Grace", "scientist"),
+        ))
+        missing = self.query(
+            "SELECT name FROM people LEFT JOIN roles ON city WHERE role IS NULL ORDER BY name",
+        )
+        self.assertEqual(missing.rows, (("Alan",), ("Edsger",)))
+        counted = self.query(
+            "SELECT count(*) AS n FROM people LEFT JOIN roles ON city",
+        )
+        self.assertEqual(counted.rows, (("7",),))
+
+    def test_left_join_numeric_key_and_alias(self):
+        result = self.query(
+            "SELECT owner AS person, team AS color "
+            "FROM codes LEFT JOIN teams ON code = id ORDER BY person, color",
+        )
+        self.assertEqual(result.rows, (
+            ("Ada", "blue"),
+            ("Ada", "red"),
+            ("Alan", ""),
+            ("Grace", "blue"),
+            ("Grace", "red"),
+        ))
+        payload = json.loads(csvq.render_json(result))
+        self.assertEqual(payload[2], {"person": "Alan", "color": None})
+
+    def test_left_join_groups_blank_right_side(self):
+        result = self.query(
+            "SELECT role AS job, count(*) AS n FROM people "
+            "LEFT JOIN roles ON city GROUP BY role ORDER BY n DESC, job",
+        )
+        self.assertEqual(result.rows, (
+            ("mentor", "2"),
+            ("scientist", "2"),
+            ("", "2"),
+            ("engineer", "1"),
+        ))
 
 
 if __name__ == "__main__":

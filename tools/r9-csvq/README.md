@@ -1,7 +1,7 @@
 # csvq
 
-Query one CSV file with a small SQL-like dialect: `SELECT`, `WHERE`, `GROUP BY`,
-`ORDER BY`, and `LIMIT`.
+Query one or two CSV files with a small SQL-like dialect: `SELECT`, `WHERE`,
+`JOIN`, `GROUP BY`, `HAVING`, `DISTINCT`, `ORDER BY`, and `LIMIT`.
 The file is read into memory, filtered, sorted, and written to stdout as CSV or JSON.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
@@ -125,19 +125,22 @@ a blank column name.
 ## Dialect
 
 ```text
-SELECT columns | aggregates | *
+SELECT [DISTINCT] columns | aggregates | *
 [FROM file [AS name]]
+[[LEFT | INNER] JOIN file [AS name] ON key | left.col = right.col]
 [WHERE condition]
 [GROUP BY columns]
+[HAVING condition]
 [ORDER BY column_or_aggregate [ASC|DESC], ...]
 [LIMIT n [OFFSET n]]
 [;]
 ```
 
-Keywords are case-insensitive. Clause order is fixed: `FROM`, then `WHERE`, then
-`GROUP BY`, then `ORDER BY`, then `LIMIT`. One statement is allowed. `--` comments
-are rejected. `DISTINCT`, other functions, `JOIN`, `HAVING`, `UNION`, `EXCEPT`,
-and `INTERSECT` are rejected before the tool opens a file.
+Keywords are case-insensitive. Clause order is fixed: `FROM` and `JOIN`, then
+`WHERE`, then `GROUP BY`, then `HAVING`, then `ORDER BY`, then `LIMIT`. One
+statement is allowed, and it can join two files. `--` comments are rejected.
+`UNION`, `EXCEPT`, `INTERSECT`, `RIGHT JOIN`, `FULL JOIN`, and `CROSS JOIN` are
+rejected before the tool opens a file.
 
 `AS` renames a selected column or aggregate: `SELECT name AS person`,
 `SELECT name AS "full name"`, or `count(*) AS n`. The alias is the output name.
@@ -148,11 +151,17 @@ without `.csv`.
 
 `SELECT` takes `*` or a comma-separated list of columns and aggregates. `*` cannot
 be combined with other columns or with `GROUP BY`. Output names must be unique
-ignoring case. There is no arithmetic (`age + 1`). A column named `distinct` can
-be selected; `SELECT DISTINCT` cannot. The aggregates are `count(*)`,
-`count(column)`, `sum(column)`, and `avg(column)`. Without `AS`, an aggregate is
-labeled in lowercase, such as `count(*)` or `sum(age)`. `count` without
-parentheses is a column name, not an aggregate.
+ignoring case. There is no arithmetic (`age + 1`). The aggregates are `count(*)`,
+`count(column)`, `count(DISTINCT column)`, `sum(column)`, `sum(DISTINCT column)`,
+`avg(column)`, and `avg(DISTINCT column)`. `COUNT(DISTINCT *)` is not supported.
+Without `AS`, an aggregate is labeled in lowercase, such as `count(*)` or
+`count(distinct city)`. `count` without parentheses is a column name, not an
+aggregate.
+
+`DISTINCT` keeps the first output row for each set of values, after `HAVING` and
+before `LIMIT`. With `DISTINCT`, every `ORDER BY` column must be selected. A
+column named `distinct` can still be selected when it is not the `DISTINCT`
+keyword.
 
 `LIMIT` and `OFFSET` are non-negative integers. `LIMIT 0` returns the header and
 no rows. `OFFSET` is only valid after `LIMIT`. Rows stay in file order until
@@ -174,7 +183,32 @@ arithmetic. A whole number is printed without a decimal point.
 
 `ORDER BY` may name a selected alias, a `GROUP BY` column, or an aggregate.
 An output name wins over a group key of the same spelling. A grouped query can
-order by an aggregate that is not selected.
+order by an aggregate that is not selected, unless `DISTINCT` requires it to be
+selected.
+
+`HAVING` is applied after grouping. It can see group columns, aggregates, and
+select aliases. `WHERE` cannot. An aggregate used only in `HAVING` does not
+become an output column.
+
+### JOIN
+
+`JOIN` and `INNER JOIN` keep only pairs whose keys match. `LEFT JOIN` keeps every
+left row and leaves the right columns blank when nothing matches. Only one join
+is supported, so a query reads two CSV files. The table name is the optional `AS`
+alias, otherwise the file name without `.csv`. Give both tables an alias when
+they would otherwise have the same name.
+
+`ON city` joins the column of that name from each file. `ON people.city =
+roles.city` names the columns explicitly; an unqualified name must be unique
+across both files. Blank keys never match, including blank with blank. Two
+numeric keys use the same equality as `=`, so `01` matches `1`. Other keys match
+the original text, including case. The result follows the left file, and each
+left row is paired with matching right rows in their file order.
+
+`table.column` selects or filters one side when both files have the same header.
+`SELECT *` fails if any output name would be repeated. Both files use the same
+delimiter. When files are passed on the command line, each `FROM` or `JOIN` name
+must match one of them.
 
 ### Names and literals
 
@@ -281,7 +315,8 @@ is the expected failure.
 
 ## Limitations
 
-No `UNION`, `JOIN`, `HAVING`, `DISTINCT`, subqueries, or data-changing
-statements. The only functions are `count`, `sum`, and `avg`. A query reads one
-file. `LIKE` cannot match a literal `%` or `_`. File paths are case-sensitive.
-This is a filter over a CSV file, not a database.
+No `UNION`, `RIGHT JOIN`, `FULL JOIN`, `CROSS JOIN`, subqueries, or
+data-changing statements. A query can join two files, not more. The only
+functions are `count`, `sum`, and `avg`. `LIKE` cannot match a literal `%` or
+`_`. File paths are case-sensitive. This is a filter over CSV files, not a
+database.
