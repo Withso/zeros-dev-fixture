@@ -1,0 +1,86 @@
+# r10-markdown-toc
+
+<!-- r10-markdown-toc:start -->
+- [r10-markdown-toc](#r10-markdown-toc)
+  - [Usage](#usage)
+  - [Options](#options)
+  - [Headings](#headings)
+  - [Fixtures](#fixtures)
+<!-- r10-markdown-toc:end -->
+
+Insert or update a table of contents in Markdown files, and check that the
+list is current without writing.
+
+Requires Node.js 22.18 or newer. From this directory:
+
+```bash
+node src/cli.ts --help
+node src/cli.ts fixtures/guide.md
+node src/cli.ts --check fixtures/current.md
+npm test
+```
+
+`npm test` typechecks the project and runs the tests.
+
+## Usage
+
+Pass one or more Markdown files. The command rewrites each file that is out
+of date and prints `updated <file>` for every file it writes. A file that is
+already current is left untouched.
+
+```bash
+node src/cli.ts README.md docs/guide.md
+node src/cli.ts --stdout chapter.md
+node src/cli.ts --check fixtures/current.md fixtures/stale.md
+```
+
+`--stdout` prints the updated document and does not edit the file. `--check`
+prints nothing and exits 0 when every file is current. Otherwise it prints
+`<file>: table of contents is out of date` for each stale file and exits 1.
+It never writes.
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
+| `--stdout` | Print updated Markdown instead of editing files. |
+| `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
+| `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
+| `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
+| `--skip-title` | Omit the first heading when it is a level-1 title. |
+| `--start <text>` | Opening marker line. |
+| `--end <text>` | Closing marker line. |
+| `--version` | Print `r10-markdown-toc <version>` and exit. |
+| `-h`, `--help` | Show help. |
+
+The default markers are:
+
+```html
+<!-- r10-markdown-toc:start -->
+<!-- r10-markdown-toc:end -->
+```
+
+## Headings
+
+ATX headings (`#` through `######`) and setext headings are listed. A setext
+heading is a paragraph followed by a line of `=` or `-`. Several lines in
+that paragraph are joined with a space. Headings inside fenced code,
+indented code, block quotes, lists, and HTML comments are ignored. A leading
+YAML front matter block, opened and closed by `---`, is not scanned.
+
+The list is nested. Each deeper heading is indented two spaces. Depth is
+counted from the shallowest heading that remains after `--min-level`,
+`--max-level`, and `--skip-title`. `--max-depth 1` keeps only that top
+level. `--max-depth 2` adds one nested level. The default, 6, keeps every
+level.
+
+Repeated heading text gets unique anchors: the first is unchanged, and later
+copies end in `-1`, `-2`, and so on. A heading omitted by `--max-depth` still
+uses its anchor. An empty heading is labeled `(empty)`.
+
+## Fixtures
+
+`fixtures/` holds Markdown inputs. `fixtures/expected/` holds the documents
+produced with default options. `fixtures/current.md` is already up to date.
+`fixtures/stale.md` has an old list.
