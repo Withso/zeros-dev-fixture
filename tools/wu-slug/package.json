@@ -1,0 +1,12 @@
+{
+  "name": "wu-slug",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "wu-slug": "./src/cli.ts" },
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "slug": "node src/cli.ts",
+    "test": "node --test tests/*.test.ts"
+  }
+}

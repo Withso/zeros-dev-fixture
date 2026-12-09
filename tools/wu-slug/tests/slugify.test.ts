@@ -1,0 +1,46 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { slugify } from "../src/slugify.ts";
+
+const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const run = (args: string[], input?: string) =>
+  spawnSync(process.execPath, [CLI, ...args], { input, encoding: "utf8" });
+
+test("lowercases and hyphenates words", () => {
+  assert.equal(slugify("Hello World"), "hello-world");
+});
+
+test("strips punctuation and collapses separators", () => {
+  assert.equal(slugify("  Hello,   World!!  -- again "), "hello-world-again");
+});
+
+test("removes diacritics", () => {
+  assert.equal(slugify("Crème Brûlée à la carte"), "creme-brulee-a-la-carte");
+});
+
+test("replaces ampersand with 'and'", () => {
+  assert.equal(slugify("Salt & Pepper"), "salt-and-pepper");
+});
+
+test("supports a custom separator", () => {
+  assert.equal(slugify("Foo Bar Baz", { separator: "_" }), "foo_bar_baz");
+});
+
+test("truncates to maxLength without a trailing separator", () => {
+  assert.equal(slugify("hello world again", { maxLength: 6 }), "hello");
+});
+
+test("returns empty string for input with no slug characters", () => {
+  assert.equal(slugify("!!! ??? ***"), "");
+});
+
+test("CLI slugifies args and stdin lines", () => {
+  const a = run(["--sep", "_", "Hello", "World"]);
+  assert.equal(a.status, 0);
+  assert.equal(a.stdout, "hello_world\n");
+  const b = run([], "First Line\nSecond Line\n");
+  assert.equal(b.status, 0);
+  assert.equal(b.stdout, "first-line\nsecond-line\n");
+});
