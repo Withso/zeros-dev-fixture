@@ -507,6 +507,51 @@ test("group keeps stdin and file layout and rejects a bad size", async () => {
   assert.match(zero.stderr, /^rot13: group must be a positive integer\n$/);
 });
 
+test("reverse flips rotated text and keeps the trailing newline", async () => {
+  const result = await runCli(["--reverse", "Hello,", "World!"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "!qyebJ ,byyrU\n");
+
+  const short = await runCli(["-r", "-n", "Hi"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "vU");
+});
+
+test("reverse runs after shift and group and undoes itself", async () => {
+  const grouped = await runCli(["--reverse", "--group", "5", "--shift", "1", "--upper", "abcxyz"]);
+  assert.equal(grouped.code, 0);
+  assert.equal(grouped.stderr, "");
+  assert.equal(grouped.stdout, "A ZYDCB\n");
+
+  const phrase = "Why?";
+  const once = await runCli(["--reverse", phrase]);
+  assert.equal(once.code, 0);
+  assert.equal(once.stdout, "?luJ\n");
+  const twice = await runCli(["-r"], once.stdout);
+  assert.equal(twice.code, 0);
+  assert.equal(twice.stdout, `${phrase}\n`);
+});
+
+test("reverse keeps stdin newlines and does not add one to a file", async () => {
+  const piped = await runCli(["-r"], "AbZ\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "MoN\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-reverse-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go left.", "utf8");
+    const result = await runCli(["--reverse", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, ".gsry bT");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);

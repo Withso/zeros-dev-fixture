@@ -19,6 +19,7 @@ without an added newline. --file reads a UTF-8 file the same way and cannot
 be combined with text. --output writes the result to a file instead of stdout.
 --append adds to that file instead of replacing it. --group inserts a space
 after every n letters and does not add one before existing whitespace.
+--reverse reverses the transformed text and leaves a trailing newline in place.
 
 Options:
   -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
@@ -31,6 +32,7 @@ Options:
   -o, --output <path> Write the transformed text to a UTF-8 file.
   -a, --append        Append to --output instead of replacing it.
   -g, --group <n>     Insert a space after every n letters.
+  -r, --reverse       Reverse the transformed text.
   -h, --help          Print this help and exit.
   -V, --version       Print the version and exit.
 
@@ -134,6 +136,20 @@ export function groupLetters(text, size) {
   return out;
 }
 
+export function reverseText(text) {
+  let ending = "";
+  let body = String(text);
+  if (body.endsWith("\n")) {
+    ending = "\n";
+    body = body.slice(0, -1);
+    if (body.endsWith("\r")) {
+      ending = "\r\n";
+      body = body.slice(0, -1);
+    }
+  }
+  return Array.from(body).reverse().join("") + ending;
+}
+
 export function parseArgs(argv) {
   const args = argv.slice(2);
   let shift = 13;
@@ -147,6 +163,7 @@ export function parseArgs(argv) {
   let output = null;
   let append = false;
   let group = null;
+  let reverse = false;
   let help = false;
   let version = false;
   const text = [];
@@ -217,6 +234,10 @@ export function parseArgs(argv) {
       group = parseGroup(value);
       continue;
     }
+    if (arg === "-r" || arg === "--reverse") {
+      reverse = true;
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new Error(`unknown option: ${arg}`);
     }
@@ -247,6 +268,7 @@ export function parseArgs(argv) {
     output,
     append,
     group,
+    reverse,
     text,
   };
 }
@@ -338,6 +360,7 @@ export async function run(argv, io = {}) {
   if (opts.upper) output = output.toUpperCase();
   output += addNewline ? "\n" : "";
   if (opts.group !== null) output = groupLetters(output, opts.group);
+  if (opts.reverse) output = reverseText(output);
   if (opts.output !== null) {
     try {
       writeFile(opts.output, output, opts.append);
