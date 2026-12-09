@@ -44,3 +44,17 @@ test("CLI slugifies args and stdin lines", () => {
   assert.equal(b.status, 0);
   assert.equal(b.stdout, "first-line\nsecond-line\n");
 });
+
+test("keepCase preserves original letter case", () => {
+  assert.equal(slugify("Hello World & More", { keepCase: true }), "Hello-World-and-More");
+});
+
+test("keepCase still strips diacritics and punctuation", () => {
+  assert.equal(slugify("  Crème, Brûlée! ", { keepCase: true }), "Creme-Brulee");
+});
+
+test("CLI --keep-case flag preserves case", () => {
+  const r = run(["--keep-case", "--sep", "_", "My", "Title"]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "My_Title\n");
+});

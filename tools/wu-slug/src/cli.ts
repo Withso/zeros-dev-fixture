@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { slugify } from "./slugify.ts";
 
-const USAGE = `Usage: wu-slug [--sep <s>] [--max <n>] <text...>
-       echo "text" | wu-slug [--sep <s>] [--max <n>]`;
+const USAGE = `Usage: wu-slug [--sep <s>] [--max <n>] [--keep-case] <text...>
+       echo "text" | wu-slug [--sep <s>] [--max <n>] [--keep-case]`;
 
 export async function main(argv: string[]): Promise<number> {
   let separator: string | undefined;
   let maxLength: number | undefined;
+  let keepCase = false;
   const words: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -16,6 +17,8 @@ export async function main(argv: string[]): Promise<number> {
     } else if (a === "--sep") {
       if (i + 1 >= argv.length) { console.error("--sep requires a value"); return 2; }
       separator = argv[++i];
+    } else if (a === "--keep-case") {
+      keepCase = true;
     } else if (a === "--max") {
       const n = Number(argv[++i]);
       if (!Number.isInteger(n) || n < 0) { console.error("--max requires a non-negative integer"); return 2; }
@@ -35,7 +38,7 @@ export async function main(argv: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  for (const line of lines) console.log(slugify(line, { separator, maxLength }));
+  for (const line of lines) console.log(slugify(line, { separator, maxLength, keepCase }));
   return 0;
 }
 

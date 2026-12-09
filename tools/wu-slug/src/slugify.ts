@@ -1,16 +1,15 @@
 export interface SlugifyOptions {
   separator?: string;
   maxLength?: number;
+  keepCase?: boolean;
 }
 
 export function slugify(input: string, options: SlugifyOptions = {}): string {
   const sep = options.separator ?? "-";
-  let slug = input
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
+  const base = input.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  let slug = (options.keepCase ? base : base.toLowerCase())
     .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, sep === "" ? "" : " ")
+    .replace(/[^a-zA-Z0-9]+/g, sep === "" ? "" : " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean)
