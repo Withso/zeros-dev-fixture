@@ -32,4 +32,5 @@ export interface LedgerData {
   recurring?: Recurring[];
   nextRecurringId?: number;
   budgets?: Budget[];
+  closedPeriods?: string[];
 }

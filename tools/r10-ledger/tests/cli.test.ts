@@ -395,6 +395,7 @@ test("help, unknown commands, and file selection", () => {
     "find <text> [--account <name>] [--month <YYYY-MM>]",
     "recurring apply <YYYY-MM>",
     "budget set <account> <YYYY-MM> <amount>",
+    "close-period <YYYY-MM>",
     "R10_LEDGER_FILE",
     "~/.r10-ledger.json",
     "two decimal places",

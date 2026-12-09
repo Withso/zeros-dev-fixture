@@ -183,6 +183,17 @@ Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
 
 `add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. `recurring apply` does the same for each entry it posts. Accounts the entry does not touch stay quiet.
 
+## Close a period
+
+`close-period <YYYY-MM>` posts one entry on the last day of that month. It zeroes each `Income` and `Expenses` account for activity dated in that month, and moves the net to `Equity:Retained`. `--equity <account>` chooses a different equity account. Names must be exactly `Income` or `Expenses`, or start with `Income:` or `Expenses:`. Other accounts are left in place. A month with no income or expense activity is still marked closed and does not create an entry.
+
+```sh
+node src/cli.ts --file ./year.json close-period 2026-01
+# Closed 2026-01 (#5): net loss 699.50 to Equity:Retained.
+```
+
+The month is then listed in `closedPeriods`. `add`, `import`, `reverse`, and `recurring apply` refuse any entry dated in a closed month and leave the file unchanged. Closing a month that is already closed, or closing an earlier month after a later one is closed, is also refused. February uses the 28th, or the 29th in a leap year.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
@@ -309,6 +320,8 @@ A monthly limit is stored only while one is set:
 ```
 
 `limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
+
+Closed months are stored in `closedPeriods`, a list of `YYYY-MM` values. An empty list is read as no closed months.
 
 ## Validation and exit codes
 

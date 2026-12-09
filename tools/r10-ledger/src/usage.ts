@@ -13,6 +13,8 @@ Commands:
         Show one account's postings and running balance
   report <YYYY-MM>
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
+  close-period <YYYY-MM> [--equity <account>]
+        Move that month's income and expense balances to equity and close the period
   export [--month <YYYY-MM>]
         Print postings as CSV
   import <file.csv>
