@@ -1,11 +1,23 @@
 export const DEFAULT_START = "<!-- r10-markdown-toc:start -->";
 export const DEFAULT_END = "<!-- r10-markdown-toc:end -->";
 
+export const TOC_STYLES = ["bullets", "numbers"] as const;
+
+export type TocStyle = (typeof TOC_STYLES)[number];
+
+export function isTocStyle(value: string): value is TocStyle {
+  return (TOC_STYLES as readonly string[]).includes(value);
+}
+
 export interface TocOptions {
   minLevel: number;
   maxLevel: number;
   /** Deepest nested list level to emit. 1 is only the shallowest included heading. */
   maxDepth: number;
+  /** bullets uses "-"; numbers uses "1.", "2.", and so on. */
+  tocStyle: TocStyle;
+  /** Regular expressions matched against heading text. Any match is omitted. */
+  exclude: readonly string[];
   skipTitle: boolean;
   startMarker: string;
   endMarker: string;
@@ -15,6 +27,8 @@ export const DEFAULT_OPTIONS: TocOptions = {
   minLevel: 1,
   maxLevel: 6,
   maxDepth: 6,
+  tocStyle: "bullets",
+  exclude: [],
   skipTitle: false,
   startMarker: DEFAULT_START,
   endMarker: DEFAULT_END,
@@ -103,6 +117,8 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     minLevel: partial.minLevel ?? DEFAULT_OPTIONS.minLevel,
     maxLevel: partial.maxLevel ?? DEFAULT_OPTIONS.maxLevel,
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
+    tocStyle: partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle,
+    exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
     startMarker: partial.startMarker ?? DEFAULT_OPTIONS.startMarker,
     endMarker: partial.endMarker ?? DEFAULT_OPTIONS.endMarker,
@@ -121,6 +137,10 @@ function assertOptions(options: TocOptions): void {
   if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1 || options.maxDepth > 6) {
     throw new TocError("maximum list depth must be an integer from 1 to 6");
   }
+  if (!isTocStyle(options.tocStyle)) {
+    throw new TocError("table of contents style must be bullets or numbers");
+  }
+  compileExclude(options.exclude);
   if (options.minLevel > options.maxLevel) {
     throw new TocError("minimum heading level cannot be greater than maximum heading level");
   }
@@ -163,13 +183,31 @@ function assignSlugs(items: readonly RawHeading[]): Heading[] {
   });
 }
 
+export function compileExclude(patterns: readonly string[]): RegExp[] {
+  return patterns.map((pattern) => {
+    if (pattern.length === 0) {
+      throw new TocError("exclude pattern must not be empty");
+    }
+    try {
+      return new RegExp(pattern, "u");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new TocError(`exclude pattern is not a valid regular expression: ${pattern} (${detail})`);
+    }
+  });
+}
+
 function selectHeadings(headings: readonly Heading[], options: TocOptions): Heading[] {
+  const excluded = compileExclude(options.exclude);
   const titleIndex = options.skipTitle && headings[0]?.level === 1 ? 0 : -1;
   const leveled = headings.filter((heading, index) => {
     if (index === titleIndex) {
       return false;
     }
-    return heading.level >= options.minLevel && heading.level <= options.maxLevel;
+    if (heading.level < options.minLevel || heading.level > options.maxLevel) {
+      return false;
+    }
+    return !excluded.some((pattern) => pattern.test(heading.text));
   });
   let minLevel = 6;
   for (const heading of leveled) {
@@ -181,10 +219,10 @@ function selectHeadings(headings: readonly Heading[], options: TocOptions): Head
 }
 
 function renderBlock(headings: readonly Heading[], options: TocOptions): string[] {
-  return [options.startMarker, ...renderEntries(headings), options.endMarker];
+  return [options.startMarker, ...renderEntries(headings, options.tocStyle), options.endMarker];
 }
 
-function renderEntries(headings: readonly Heading[]): string[] {
+function renderEntries(headings: readonly Heading[], style: TocStyle): string[] {
   if (headings.length === 0) {
     return [];
   }
@@ -194,10 +232,26 @@ function renderEntries(headings: readonly Heading[]): string[] {
       minLevel = heading.level;
     }
   }
+  const counters = new Map<number, number>();
+  const markerWidths: number[] = [];
+  const gapWidth = style === "numbers" ? 3 : 2;
   return headings.map((heading) => {
-    const indent = " ".repeat((heading.level - minLevel) * 2);
+    const depth = heading.level - minLevel;
+    for (const key of [...counters.keys()]) {
+      if (key > depth) {
+        counters.delete(key);
+      }
+    }
+    const number = (counters.get(depth) ?? 0) + 1;
+    counters.set(depth, number);
+    const marker = style === "numbers" ? `${number}.` : "-";
+    markerWidths[depth] = marker.length + 1;
+    let columns = 0;
+    for (let index = 0; index < depth; index += 1) {
+      columns += markerWidths[index] ?? gapWidth;
+    }
     const label = heading.text.length === 0 ? "(empty)" : heading.text.replace(/[\\[\]]/g, (character) => `\\${character}`);
-    return `${indent}- [${label}](#${heading.slug})`;
+    return `${" ".repeat(columns)}${marker} [${label}](#${heading.slug})`;
   });
 }
 
