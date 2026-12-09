@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, time, speed, and volume converter."""
+"""Tests for the length, mass, temperature, time, speed, volume, and area converter."""
 
 import contextlib
 import io
@@ -120,6 +120,18 @@ EXPECTED_LIST = (
     "  pt    pint\n"
     "  qt    quart\n"
     "  gal   gallon\n"
+    "\n"
+    "area\n"
+    "  mm2   square millimetre\n"
+    "  cm2   square centimetre\n"
+    "  m2    square metre\n"
+    "  ha    hectare\n"
+    "  km2   square kilometre\n"
+    "  in2   square inch\n"
+    "  ft2   square foot\n"
+    "  yd2   square yard\n"
+    "  ac    acre\n"
+    "  mi2   square mile\n"
 )
 
 
@@ -198,6 +210,7 @@ class CatalogTests(unittest.TestCase):
                 "ns", "us", "ms", "s", "min", "h", "d", "wk",
                 "m/s", "cm/s", "ft/s", "km/h", "mph", "kn",
                 "m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal",
+                "mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2",
             ],
         )
         factors = {
@@ -252,7 +265,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 47)
+        self.assertEqual(len(payload), 57)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -540,6 +553,67 @@ class VolumeTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("volume")))
         self.assertEqual(listed.stdout, run_cli("--list", "volume").stdout)
+
+
+class AreaTests(unittest.TestCase):
+    def test_exact_area_ratios(self):
+        cases = (
+            ("1", "m2", "cm2", "10000"),
+            ("1", "m2", "mm2", "1000000"),
+            ("1", "km2", "m2", "1000000"),
+            ("1", "km2", "ha", "100"),
+            ("1", "ha", "m2", "10000"),
+            ("1", "ft2", "in2", "144"),
+            ("1", "yd2", "ft2", "9"),
+            ("1", "ac", "ft2", "43560"),
+            ("1", "mi2", "ac", "640"),
+            ("1", "in2", "cm2", "6.4516"),
+            ("1", "ft2", "m2", "0.09290304"),
+            ("1", "yd2", "m2", "0.83612736"),
+            ("1", "ac", "m2", "4046.8564224"),
+            ("1", "ac", "ha", "0.40468564224"),
+            ("1", "mi2", "km2", "2.58998811034"),
+            ("1", "m²", "ha", "0.0001"),
+            ("1", "sq ft", "sq in", "144"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "area")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_hectare_in_square_feet_and_exact_square_mile(self):
+        self.assertEqual(units.convert("1", "ha", "ft2").value, "107639.104167")
+        self.assertEqual(units.convert("1", "mi2", "m2", precision=6).value, "2589988.110336")
+
+    def test_area_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("m2").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("cm2").factor, Decimal("0.0001"))
+        self.assertEqual(units.resolve_unit("mm2").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("ha").factor, Decimal(10000))
+        self.assertEqual(units.resolve_unit("km2").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("in2").factor, Decimal("0.00064516"))
+        self.assertEqual(units.resolve_unit("ft2").factor, Decimal("0.09290304"))
+        self.assertEqual(units.resolve_unit("yd2").factor, Decimal("0.83612736"))
+        self.assertEqual(units.resolve_unit("ac").factor, Decimal("4046.8564224"))
+        self.assertEqual(units.resolve_unit("mi2").factor, Decimal("2589988.110336"))
+        for symbol in ("mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert m2 \(area\) to m \(length\)"):
+            units.convert("1", "m2", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not area"):
+            units.convert("1", "ha", "m2", delta=True)
+
+    def test_cli_area(self):
+        self.assertEqual(run_cli("1", "ac", "m2").stdout, "4046.8564224\n")
+        self.assertEqual(run_cli("1", "ha", "to", "m2").stdout, "10000\n")
+        self.assertEqual(run_cli("1", "mi2", "ac").stdout, "640\n")
+        listed = run_cli("list", "area")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("area")))
+        self.assertEqual(listed.stdout, run_cli("--list", "area").stdout)
 
 
 class CliTests(unittest.TestCase):
