@@ -9,6 +9,7 @@ import {
   TocError,
   compileExclude,
   isTocStyle,
+  unifiedDiff,
   updateMarkdown,
   type TocOptions,
   type TocStyle,
@@ -37,6 +38,7 @@ Insert or update a table of contents in Markdown files.
 
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
+  --dry-run              Print a unified diff and do not write files
   --stdout               Print updated Markdown instead of editing files
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
@@ -46,6 +48,7 @@ Options:
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
+  --insert-after <text>  Insert a new table of contents after this exact line
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -59,6 +62,14 @@ the top. Front matter is a leading --- line paired with a later --- line.
 prints nothing and exits 0 when every file is current. Otherwise it prints
 "<file>: table of contents is out of date" for each stale file and exits 1.
 It never writes. --check cannot be combined with --stdout.
+
+--dry-run prints a unified diff of the Markdown that would be written and
+does not edit files. An unchanged file produces no diff. --insert-after
+places a new table of contents after the first line whose trimmed text
+equals <text>. Lines inside fenced code or an HTML comment are not
+markers. When the file already has a table-of-contents region, that region
+is updated where it stands. --dry-run cannot be combined with --check or
+--stdout.
 
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
@@ -102,6 +113,8 @@ Examples:
   r10-markdown-toc --min-level 2 --skip-title README.md
   r10-markdown-toc --max-depth 2 chapter.md
   r10-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
+  r10-markdown-toc --insert-after '<!-- toc -->' chapter.md
+  r10-markdown-toc --dry-run chapter.md
   r10-markdown-toc --stdout chapter.md
 `;
 
@@ -116,7 +129,9 @@ export interface CliArgs {
   help: boolean;
   version: boolean;
   check: boolean;
+  dryRun: boolean;
   stdout: boolean;
+  insertAfter?: string;
   skipTitle: boolean;
   minLevel: number;
   maxLevel: number;
@@ -155,6 +170,7 @@ function baseArgs(): CliArgs {
     help: false,
     version: false,
     check: false,
+    dryRun: false,
     stdout: false,
     skipTitle: false,
     minLevel: 1,
@@ -281,6 +297,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--stdout", arg);
+    if (arg === "--dry-run") {
+      args.dryRun = true;
+      continue;
+    }
+    rejectValue("--dry-run", arg);
     if (arg === "--skip-title") {
       args.skipTitle = true;
       continue;
@@ -342,6 +363,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.endMarker = parseMarker("--end", value);
       continue;
     }
+    if (arg === "--insert-after" || arg.startsWith("--insert-after=")) {
+      const value = readOptionValue("--insert-after", arg, argv, index);
+      if (arg === "--insert-after") {
+        index += 1;
+      }
+      args.insertAfter = parseMarker("--insert-after", value);
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new CliError(`unknown option: ${arg}`);
     }
@@ -356,6 +385,12 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   if (args.check && args.stdout) {
     throw new CliError("--check cannot be combined with --stdout");
   }
+  if (args.dryRun && args.check) {
+    throw new CliError("--dry-run cannot be combined with --check");
+  }
+  if (args.dryRun && args.stdout) {
+    throw new CliError("--dry-run cannot be combined with --stdout");
+  }
   return args;
 }
 
@@ -367,6 +402,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     tocStyle: args.tocStyle,
     exclude: args.exclude,
     skipTitle: args.skipTitle,
+    insertAfter: args.insertAfter,
     startMarker: args.startMarker,
     endMarker: args.endMarker,
   };
@@ -423,6 +459,16 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       return 1;
     }
     const options = optionsFromArgs(args);
+    if (args.dryRun) {
+      let output = "";
+      for (const filePath of args.files) {
+        const before = readTextFile(io, filePath);
+        const after = updateMarkdown(before, options).markdown;
+        output += unifiedDiff(filePath, before, after);
+      }
+      io.writeStdout(output);
+      return 0;
+    }
     if (args.stdout) {
       const parts: string[] = [];
       for (const filePath of args.files) {

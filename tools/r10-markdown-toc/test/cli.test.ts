@@ -38,6 +38,8 @@ describe("command line", () => {
       writeStdout(text: string): void {
         assert.match(text, /Usage: r10-markdown-toc/);
         assert.match(text, /--check/);
+        assert.match(text, /--dry-run/);
+        assert.match(text, /--insert-after <text>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
         assert.match(text, /--exclude <pattern>/);
@@ -77,6 +79,26 @@ describe("command line", () => {
     assert.equal(code, 1);
     assert.equal(reads, 0);
     assert.match(stderr, /--check cannot be combined with --stdout/);
+    let dryReads = 0;
+    let dryStderr = "";
+    const dry = main(["--dry-run", "--check", "a.md"], {
+      readFile(): string {
+        dryReads += 1;
+        return "";
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        dryStderr += text;
+      },
+      writeFile(): void {
+        dryReads += 1;
+      },
+    });
+    assert.equal(dry, 1);
+    assert.equal(dryReads, 0);
+    assert.match(dryStderr, /--dry-run cannot be combined with --check/);
+    assert.equal(parseArgs(["--insert-after", "first", "--insert-after=<!-- toc -->", "a.md"]).insertAfter, "<!-- toc -->");
+    assert.throws(() => parseArgs(["--dry-run=1", "a.md"]), /--dry-run does not take a value/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
     let bad = "";
@@ -196,6 +218,32 @@ describe("command line", () => {
     assert.match(result.stdout, /\[Two again\]\(#two-again\)/);
     assert.doesNotMatch(result.stdout, /#three/);
     assert.equal(readFileSync(nested, "utf8"), source);
+  });
+
+  test("--dry-run prints the diff and --insert-after places the list", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r10-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = "# Title\n\nIntro.\n\n<!-- insert-toc -->\n\n## Section\n";
+      writeFileSync(path, original);
+      const preview = runCli(["--dry-run", "--insert-after", "<!-- insert-toc -->", path]);
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.equal(preview.stderr, "");
+      assert.ok(preview.stdout.startsWith(`--- ${path}\n+++ ${path}\n`));
+      assert.match(preview.stdout, /\n\+<!-- r10-markdown-toc:start -->\n/);
+      assert.match(preview.stdout, /\n\+ {2}- \[Section\]\(#section\)\n/);
+      assert.equal(readFileSync(path, "utf8"), original);
+
+      const applied = runCli(["--insert-after", "<!-- insert-toc -->", path]);
+      assert.equal(applied.status, 0, applied.stderr);
+      assert.equal(readFileSync(path, "utf8"), updateMarkdown(original, { insertAfter: "<!-- insert-toc -->" }).markdown);
+      const again = runCli(["--dry-run", path]);
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "");
+      assert.equal(again.stderr, "");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("--toc-style numbers and --exclude change the printed list", () => {
