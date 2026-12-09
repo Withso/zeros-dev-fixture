@@ -72,3 +72,18 @@ test("CLI --no-and flag drops ampersands", () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "tom-jerry\n");
 });
+
+test("stripStopwords removes common filler words, case-insensitively", () => {
+  assert.equal(slugify("The Lord of the Rings & A Hobbit", { stripStopwords: true, keepCase: true }), "Lord-Rings-Hobbit");
+});
+
+test("stripStopwords keeps the words if all of them are stopwords", () => {
+  assert.equal(slugify("To Be Or Not", { stripStopwords: true }), "be-not");
+  assert.equal(slugify("Of The", { stripStopwords: true }), "of-the");
+});
+
+test("CLI --strip-stopwords flag removes filler words", () => {
+  const r = run(["--strip-stopwords", "A", "Guide", "to", "the", "Galaxy"]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "guide-galaxy\n");
+});
