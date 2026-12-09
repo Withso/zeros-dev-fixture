@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dedupe import dedupe_text, unique_lines
+from dedupe import counted_lines, dedupe_text, unique_lines
 
 SCRIPT = Path(__file__).resolve().parent / "dedupe.py"
 
@@ -174,6 +174,51 @@ class DedupeTests(unittest.TestCase):
             )
         self.assertEqual(from_file.returncode, 0, from_file.stderr)
         self.assertEqual(from_file.stdout, "One\nTwo\n")
+        self.assertEqual(from_file.stderr, "")
+
+    def test_count_keeps_first_seen_order(self) -> None:
+        self.assertEqual(
+            counted_lines(["b", "a", "b", "c", "a", "a"]),
+            [("b", 2), ("a", 3), ("c", 1)],
+        )
+        self.assertEqual(
+            dedupe_text("b\na\nb\nc\na\na\n", count=True),
+            "2\tb\n3\ta\n1\tc\n",
+        )
+
+    def test_count_folds_case_and_keeps_spacing(self) -> None:
+        text = "Straße\nSTRASSE\n\nA\na \nA\n\n"
+        self.assertEqual(
+            dedupe_text(text, ignore_case=True, count=True),
+            "2\tStraße\n2\t\n2\tA\n1\ta \n",
+        )
+        self.assertEqual(dedupe_text("A\na\nA\n", count=True), "2\tA\n1\ta\n")
+        self.assertEqual(dedupe_text("", count=True), "")
+        self.assertEqual(counted_lines([]), [])
+
+    def test_cli_count(self) -> None:
+        streamed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--count"],
+            input="red\nblue\nred\ngreen\nblue\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(streamed.returncode, 0, streamed.stderr)
+        self.assertEqual(streamed.stdout, "2\tred\n2\tblue\n1\tgreen\n")
+        self.assertEqual(streamed.stderr, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.txt"
+            path.write_text("One\none\nONE\nTwo\n", encoding="utf-8")
+            from_file = subprocess.run(
+                [sys.executable, str(SCRIPT), "-c", "-i", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(from_file.returncode, 0, from_file.stderr)
+        self.assertEqual(from_file.stdout, "3\tOne\n1\tTwo\n")
         self.assertEqual(from_file.stderr, "")
 
 

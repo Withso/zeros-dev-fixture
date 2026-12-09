@@ -4,11 +4,13 @@
 Lines are divided with ``str.splitlines``, so ``\\n``, ``\\r\\n``, and ``\\r``
 are all separators. Comparison is exact: spaces and letter case count.
 ``--ignore-case`` compares with ``str.casefold`` and keeps the first spelling.
+``--count`` prefixes each kept line with its number of occurrences and a tab.
 Each kept line is written with a ``\\n`` ending.
 
     python3 tools/wu-dedupe/dedupe.py
     python3 tools/wu-dedupe/dedupe.py notes.txt other.txt
     python3 tools/wu-dedupe/dedupe.py --ignore-case notes.txt
+    python3 tools/wu-dedupe/dedupe.py --count notes.txt
 """
 
 from __future__ import annotations
@@ -23,6 +25,27 @@ class DedupeError(ValueError):
     """The input could not be read or was not text."""
 
 
+def counted_lines(
+    lines: Iterable[str], *, ignore_case: bool = False
+) -> list[tuple[str, int]]:
+    """Return ``(first spelling, count)`` pairs in the order lines first appeared.
+
+    ``lines`` are already separated. This function does not split text.
+    With ``ignore_case``, the key is ``str.casefold``.
+    """
+    order: list[str] = []
+    counts: dict[str, int] = {}
+    spellings: dict[str, str] = {}
+    for line in lines:
+        key = line.casefold() if ignore_case else line
+        if key not in counts:
+            counts[key] = 0
+            spellings[key] = line
+            order.append(key)
+        counts[key] += 1
+    return [(spellings[key], counts[key]) for key in order]
+
+
 def unique_lines(lines: Iterable[str], *, ignore_case: bool = False) -> list[str]:
     """Return the first copy of each line, in the order the copies appeared.
 
@@ -30,33 +53,35 @@ def unique_lines(lines: Iterable[str], *, ignore_case: bool = False) -> list[str
     With ``ignore_case``, the key is ``str.casefold`` and the original
     spelling of the first copy is the one that is kept.
     """
-    seen: set[str] = set()
-    kept: list[str] = []
-    for line in lines:
-        key = line.casefold() if ignore_case else line
-        if key in seen:
-            continue
-        seen.add(key)
-        kept.append(line)
-    return kept
+    return [line for line, _count in counted_lines(lines, ignore_case=ignore_case)]
 
 
-def dedupe_text(text: str, *, ignore_case: bool = False) -> str:
+def dedupe_text(text: str, *, ignore_case: bool = False, count: bool = False) -> str:
     """Drop duplicate lines in ``text`` and end each kept line with ``\\n``.
 
     An empty string stays empty. A final input line with no newline still
     gets one on the way out, which keeps every output record terminated.
     ``ignore_case`` folds letter case and keeps the first spelling.
+    ``count`` prefixes each kept line with its occurrences and a tab.
     """
     if not isinstance(text, str):
         raise DedupeError("text must be a string")
-    return _render(unique_lines(text.splitlines(), ignore_case=ignore_case))
+    rows = counted_lines(text.splitlines(), ignore_case=ignore_case)
+    if count:
+        return _render_counts(rows)
+    return _render([line for line, _count in rows])
 
 
 def _render(lines: list[str]) -> str:
     if not lines:
         return ""
     return "".join(f"{line}\n" for line in lines)
+
+
+def _render_counts(rows: list[tuple[str, int]]) -> str:
+    if not rows:
+        return ""
+    return "".join(f"{count}\t{line}\n" for line, count in rows)
 
 
 def _read(path: str) -> str:
@@ -83,6 +108,12 @@ def main(argv: list[str] | None = None) -> int:
         help="treat lines that differ only by letter case as duplicates",
     )
     parser.add_argument(
+        "-c",
+        "--count",
+        action="store_true",
+        help="prefix each kept line with how many times it occurred",
+    )
+    parser.add_argument(
         "files",
         nargs="*",
         help="input files in read order (default: stdin). Use - to read stdin.",
@@ -93,7 +124,11 @@ def main(argv: list[str] | None = None) -> int:
         lines: list[str] = []
         for path in paths:
             lines.extend(_read(path).splitlines())
-        sys.stdout.write(_render(unique_lines(lines, ignore_case=args.ignore_case)))
+        rows = counted_lines(lines, ignore_case=args.ignore_case)
+        if args.count:
+            sys.stdout.write(_render_counts(rows))
+        else:
+            sys.stdout.write(_render([line for line, _count in rows]))
     except DedupeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
