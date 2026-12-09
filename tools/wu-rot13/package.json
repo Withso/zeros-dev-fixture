@@ -1,0 +1,16 @@
+{
+  "name": "wu-rot13",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ROT13 and Caesar cipher command-line tool",
+  "bin": {
+    "rot13": "./rot13.js"
+  },
+  "scripts": {
+    "test": "node --test tests/rot13.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
