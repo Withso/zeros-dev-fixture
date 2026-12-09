@@ -1,0 +1,132 @@
+"""Tests for the wu-dedupe line filter.
+
+Run from the repository root:
+
+    python3 tools/wu-dedupe/test_dedupe.py
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from dedupe import dedupe_text, unique_lines
+
+SCRIPT = Path(__file__).resolve().parent / "dedupe.py"
+
+
+class DedupeTests(unittest.TestCase):
+    def test_keeps_first_occurrence_and_order(self) -> None:
+        self.assertEqual(
+            unique_lines(["b", "a", "b", "c", "a", "c", "d"]),
+            ["b", "a", "c", "d"],
+        )
+        self.assertEqual(dedupe_text("b\na\nb\nc\na\nc\nd\n"), "b\na\nc\nd\n")
+        self.assertEqual(dedupe_text("café\nnaïve\ncafé\n"), "café\nnaïve\n")
+
+    def test_whitespace_case_and_blanks_are_distinct(self) -> None:
+        text = "a\nA\na \n a\n\n\n \n   \n   \n"
+        self.assertEqual(dedupe_text(text), "a\nA\na \n a\n\n \n   \n")
+
+    def test_normalizes_line_endings(self) -> None:
+        self.assertEqual(dedupe_text("a\r\nb\r\na\r\n"), "a\nb\n")
+        self.assertEqual(dedupe_text("a\rb\ra\r"), "a\nb\n")
+        self.assertEqual(dedupe_text("a\nb"), "a\nb\n")
+        self.assertEqual(dedupe_text("only"), "only\n")
+
+    def test_empty_and_all_duplicates(self) -> None:
+        self.assertEqual(dedupe_text(""), "")
+        self.assertEqual(unique_lines([]), [])
+        self.assertEqual(dedupe_text("zzz\nzzz\nzzz"), "zzz\n")
+        self.assertEqual(dedupe_text("\n\n\n"), "\n")
+
+    def test_cli_stdin(self) -> None:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input="red\nblue\nred\ngreen\nblue\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "red\nblue\ngreen\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_cli_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.txt"
+            path.write_text("one\ntwo\none\nthree\ntwo\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "one\ntwo\nthree\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_cli_multiple_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "first.txt"
+            third = root / "third.txt"
+            first.write_text("a\nb\na\n", encoding="utf-8")
+            third.write_text("b\nc\na\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(first), "-", str(third)],
+                input="b\nz\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "a\nb\nz\nc\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_cli_rejects_unreadable_input(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = subprocess.run(
+                [sys.executable, str(SCRIPT), str(root / "missing.txt")],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(missing.returncode, 2)
+            self.assertEqual(missing.stdout, "")
+            self.assertIn("error:", missing.stderr)
+            self.assertIn("missing.txt", missing.stderr)
+
+            folder = root / "subdir"
+            folder.mkdir()
+            directory_result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(folder)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(directory_result.returncode, 2)
+            self.assertEqual(directory_result.stdout, "")
+            self.assertIn("error:", directory_result.stderr)
+
+            bad = root / "bad.txt"
+            bad.write_bytes(b"a\n\xff\n")
+            decoded = subprocess.run(
+                [sys.executable, str(SCRIPT), str(bad)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(decoded.returncode, 2)
+            self.assertEqual(decoded.stdout, "")
+            self.assertIn("error:", decoded.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
