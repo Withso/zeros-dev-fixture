@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -15,18 +15,19 @@ inverse; for any other shift, --decode applies the opposite rotation.
 Text arguments are joined with spaces and printed with a trailing newline,
 unless --no-newline is set. If no text is given, stdin is read and written
 without an added newline. --file reads a UTF-8 file the same way and cannot
-be combined with text.
+be combined with text. --output writes the result to a file instead of stdout.
 
 Options:
-  -s, --shift <n>    Rotate by n letters (default 13). Any integer; modulo 26.
-  -d, --decode       Apply the inverse of --shift.
-  -l, --lower        Lowercase the transformed text.
-  -n, --no-newline   Do not add a trailing newline to text arguments.
-  -f, --file <path>  Read input from a UTF-8 file.
-  -h, --help         Print this help and exit.
-  -V, --version      Print the version and exit.
+  -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
+  -d, --decode        Apply the inverse of --shift.
+  -l, --lower         Lowercase the transformed text.
+  -n, --no-newline    Do not add a trailing newline to text arguments.
+  -f, --file <path>   Read input from a UTF-8 file.
+  -o, --output <path> Write the transformed text to a UTF-8 file.
+  -h, --help          Print this help and exit.
+  -V, --version       Print the version and exit.
 
-Exit status 0 on success, 2 on bad arguments or an unreadable file.
+Exit status 0 on success, 2 on bad arguments or an unreadable or unwritable file.
 `;
 
 export function caesar(text, shift) {
@@ -71,6 +72,7 @@ export function parseArgs(argv) {
   let lower = false;
   let noNewline = false;
   let file = null;
+  let output = null;
   let help = false;
   let version = false;
   const text = [];
@@ -114,6 +116,14 @@ export function parseArgs(argv) {
       file = value;
       continue;
     }
+    if (arg === "-o" || arg === "--output" || arg.startsWith("--output=")) {
+      const value = arg.startsWith("--output=") ? arg.slice("--output=".length) : args[++i];
+      if (value === undefined || value === "") {
+        throw new Error("output requires a path");
+      }
+      output = value;
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new Error(`unknown option: ${arg}`);
     }
@@ -124,7 +134,7 @@ export function parseArgs(argv) {
     throw new Error("pass text or --file, not both");
   }
 
-  return { help, version, shift, decode, lower, noNewline, file, text };
+  return { help, version, shift, decode, lower, noNewline, file, output, text };
 }
 
 function readInputFile(path) {
@@ -136,6 +146,20 @@ function readInputFile(path) {
     }
     if (err && err.code === "EISDIR") {
       throw new Error(`not a file: ${path}`);
+    }
+    throw err;
+  }
+}
+
+function writeOutputFile(path, contents) {
+  try {
+    writeFileSync(path, contents, "utf8");
+  } catch (err) {
+    if (err && err.code === "EISDIR") {
+      throw new Error(`not a file: ${path}`);
+    }
+    if (err && err.code === "ENOENT") {
+      throw new Error(`cannot write: ${path}`);
     }
     throw err;
   }
@@ -155,6 +179,7 @@ export async function run(argv, io = {}) {
   const writeErr = io.stderr ?? ((value) => process.stderr.write(value));
   const readIn = io.readStdin ?? readStdin;
   const readFile = io.readFile ?? readInputFile;
+  const writeFile = io.writeFile ?? writeOutputFile;
 
   let opts;
   try {
@@ -193,7 +218,18 @@ export async function run(argv, io = {}) {
 
   let output = caesar(input, shift);
   if (opts.lower) output = output.toLowerCase();
-  writeOut(output + (addNewline ? "\n" : ""));
+  output += addNewline ? "\n" : "";
+  if (opts.output !== null) {
+    try {
+      writeFile(opts.output, output);
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      writeErr(`rot13: ${message}\n`);
+      return 2;
+    }
+    return 0;
+  }
+  writeOut(output);
   return 0;
 }
 

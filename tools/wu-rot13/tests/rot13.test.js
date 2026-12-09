@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -205,6 +205,77 @@ test("no-newline leaves stdin and file bytes unchanged", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("output writes rotated text arguments to a file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-output-"));
+  try {
+    const path = join(dir, "out.txt");
+    const result = await runCli(["--output", path, "Hello,", "World!"]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "Uryyb, Jbeyq!\n");
+
+    const shortPath = join(dir, "short.txt");
+    const short = await runCli(["-o", shortPath, "Hello"]);
+    assert.equal(short.code, 0);
+    assert.equal(short.stdout, "");
+    assert.equal(readFileSync(shortPath, "utf8"), "Uryyb\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("output keeps shift, decode, lower, and no-newline", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-output-flags-"));
+  try {
+    const encodedPath = join(dir, "encoded.txt");
+    const encoded = await runCli(["-o", encodedPath, "-n", "--shift", "1", "--lower", "Zebra"]);
+    assert.equal(encoded.code, 0);
+    assert.equal(encoded.stderr, "");
+    assert.equal(encoded.stdout, "");
+    assert.equal(readFileSync(encodedPath, "utf8"), "afcsb");
+
+    const decodedPath = join(dir, "decoded.txt");
+    const decoded = await runCli([
+      "--output",
+      decodedPath,
+      "--decode",
+      "--shift",
+      "5",
+      "Fyyfhp fy ifbs",
+    ]);
+    assert.equal(decoded.code, 0);
+    assert.equal(decoded.stdout, "");
+    assert.equal(readFileSync(decodedPath, "utf8"), "Attack at dawn\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("output writes stdin exactly and rejects bad paths", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-output-stdin-"));
+  try {
+    const path = join(dir, "piped.txt");
+    const piped = await runCli(["--output", path], "AbZ\n");
+    assert.equal(piped.code, 0);
+    assert.equal(piped.stderr, "");
+    assert.equal(piped.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "NoM\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const missing = await runCli(["--output"]);
+  assert.equal(missing.code, 2);
+  assert.equal(missing.stdout, "");
+  assert.match(missing.stderr, /^rot13: output requires a path\n$/);
+
+  const directory = await runCli(["-o", tmpdir(), "Hello"]);
+  assert.equal(directory.code, 2);
+  assert.equal(directory.stdout, "");
+  assert.match(directory.stderr, /^rot13: not a file: /);
 });
 
 test("reports usage errors on stderr and exits 2", async () => {
