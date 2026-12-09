@@ -9,6 +9,7 @@ import {
   DEFAULT_START,
   checkIndex,
   checkMarkdown,
+  fixHeadingLinks,
   formatCheckReport,
   formatLintJson,
   headingPlainText,
@@ -433,6 +434,60 @@ describe("check format", () => {
       ["## notes.md", "", "table of contents is missing", "", "missing entry: - [Title](#title)", "missing entry:   - [Section](#section)", ""].join("\n"),
     );
     assert.equal(formatCheckReport(missing === undefined ? [] : [missing], "json"), `${JSON.stringify([missing], null, 2)}\n`);
+  });
+});
+
+describe("fix links", () => {
+  test("rewrites a broken fragment to the closest heading anchor", () => {
+    const source = doc([
+      "# Install",
+      "",
+      "## Flags",
+      "",
+      "See [docs](#instal), [ok](#install), and [web](https://example.com#instal).",
+      "",
+      "Also [cased](#Install) and [near](#flag).",
+      "",
+      "```",
+      "See [skip](#instal).",
+      "```",
+      "",
+      "    [code](#instal)",
+      "",
+      "<!-- [hidden](#instal) -->",
+      "",
+      "![pic](#instal)",
+      "",
+      "[ref]: #instal",
+      "",
+      "<!-- r10-markdown-toc:start -->",
+      "- [Nope](#nope)",
+      "<!-- r10-markdown-toc:end -->",
+    ]);
+    const fixed = fixHeadingLinks(source);
+    assert.deepEqual(fixed.fixes, [
+      { line: 5, from: "instal", to: "install" },
+      { line: 7, from: "Install", to: "install" },
+      { line: 7, from: "flag", to: "flags" },
+      { line: 19, from: "instal", to: "install" },
+    ]);
+    assert.match(fixed.markdown, /\[docs\]\(#install\)/);
+    assert.match(fixed.markdown, /\[ok\]\(#install\)/);
+    assert.match(fixed.markdown, /example\.com#instal/);
+    assert.match(fixed.markdown, /See \[skip\]\(#instal\)/);
+    assert.match(fixed.markdown, /\[code\]\(#instal\)/);
+    assert.match(fixed.markdown, /\[hidden\]\(#instal\)/);
+    assert.match(fixed.markdown, /!\[pic\]\(#instal\)/);
+    assert.match(fixed.markdown, /\[ref\]: #install/);
+    assert.match(fixed.markdown, /- \[Nope\]\(#nope\)/);
+    assert.equal(fixHeadingLinks(fixed.markdown).fixes.length, 0);
+    assert.equal(fixHeadingLinks(fixed.markdown).markdown, fixed.markdown);
+    const tied = fixHeadingLinks(doc(["# Cat", "", "# Car", "", "See [x](#cap)."]));
+    assert.deepEqual(tied.fixes, [{ line: 5, from: "cap", to: "cat" }]);
+    const duplicate = fixHeadingLinks(doc(["# Alpha", "", "# Alpha", "", "See [x](#alpha-2)."]));
+    assert.deepEqual(duplicate.fixes, [{ line: 5, from: "alpha-2", to: "alpha-1" }]);
+    assert.deepEqual(fixHeadingLinks(doc(["See [x](#missing)."])).fixes, []);
+    assert.equal(fixHeadingLinks("# Title\r\n\r\nSee [a](#titl).\r\n").markdown, "# Title\r\n\r\nSee [a](#title).\r\n");
   });
 });
 

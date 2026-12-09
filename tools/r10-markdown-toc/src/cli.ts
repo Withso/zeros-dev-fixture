@@ -17,6 +17,7 @@ import {
   isTocStyle,
   lintDocuments,
   renderFolderIndex,
+  fixHeadingLinks,
   unifiedDiff,
   updateMarkdown,
   type CheckFormat,
@@ -54,6 +55,7 @@ Options:
   --lint                 Report skipped levels, empty headings, and duplicate titles. Do not write
   --json                 Print --lint results as JSON on standard output
   --dry-run              Print a unified diff and do not write files
+  --fix-links            Rewrite broken same-file heading links to the closest anchor
   --stdout               Print updated Markdown instead of editing files
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
@@ -118,6 +120,15 @@ Markdown files, sorted by name, and does not look in subfolders. --lint
 cannot be combined with --check, --stdout, --dry-run, --links-only, or
 --insert-after. --json requires --lint.
 
+--fix-links rewrites a broken link whose target is a heading in the same
+file. The new target is the heading anchor with the smallest edit distance.
+When two anchors are equally close, the earlier heading wins. An anchor that
+already matches is left alone, as are links to other files, images, and
+links inside code or the table of contents. Each change is printed as
+"<file>:<line>: #old -> #new". The file is written only when a link changes.
+--fix-links cannot be combined with --check, --lint, --links-only,
+--stdout, --dry-run, or --insert-after.
+
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
 final newline is preserved. An empty file is given one.
@@ -147,8 +158,8 @@ its parent. Depth 1 is the shallowest heading that remains after the other
 filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
 The default, 6, keeps every nested level. --min-level cannot be greater
 than --max-level. The last value wins when an option is repeated, except
---exclude, which adds a pattern. --check, --lint, --json, --stdout, and
---skip-title do not take values.
+--exclude, which adds a pattern. --check, --lint, --json, --fix-links,
+--stdout, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file that contains a
 null byte is binary and is rejected. Pass -- before a path that starts
@@ -164,6 +175,7 @@ Examples:
   r10-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r10-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r10-markdown-toc --dry-run chapter.md
+  r10-markdown-toc --fix-links chapter.md
   r10-markdown-toc --lint docs/
   r10-markdown-toc --lint --json chapter.md
   r10-markdown-toc --links-only --title Docs --output index.md docs/
@@ -185,6 +197,7 @@ export interface CliArgs {
   lint: boolean;
   json: boolean;
   dryRun: boolean;
+  fixLinks: boolean;
   stdout: boolean;
   linksOnly: boolean;
   title: string;
@@ -231,6 +244,7 @@ function baseArgs(): CliArgs {
     lint: false,
     json: false,
     dryRun: false,
+    fixLinks: false,
     stdout: false,
     linksOnly: false,
     title: "Index",
@@ -389,6 +403,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--dry-run", arg);
+    if (arg === "--fix-links") {
+      args.fixLinks = true;
+      continue;
+    }
+    rejectValue("--fix-links", arg);
     if (arg === "--links-only") {
       args.linksOnly = true;
       continue;
@@ -525,6 +544,24 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.format !== undefined && !args.check) {
     throw new CliError("--format requires --check");
+  }
+  if (args.fixLinks && args.check) {
+    throw new CliError("--fix-links cannot be combined with --check");
+  }
+  if (args.fixLinks && args.lint) {
+    throw new CliError("--fix-links cannot be combined with --lint");
+  }
+  if (args.fixLinks && args.linksOnly) {
+    throw new CliError("--fix-links cannot be combined with --links-only");
+  }
+  if (args.fixLinks && args.stdout) {
+    throw new CliError("--fix-links cannot be combined with --stdout");
+  }
+  if (args.fixLinks && args.dryRun) {
+    throw new CliError("--fix-links cannot be combined with --dry-run");
+  }
+  if (args.fixLinks && args.insertAfter !== undefined) {
+    throw new CliError("--insert-after cannot be combined with --fix-links");
   }
   if (args.linksOnly && args.insertAfter !== undefined) {
     throw new CliError("--insert-after cannot be combined with --links-only");
@@ -739,6 +776,20 @@ function reportCheck(args: CliArgs, options: TocOptions, io: CliIo): number {
   return reports.length === 0 ? 0 : 1;
 }
 
+function fixLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
+  for (const filePath of args.files) {
+    const before = readTextFile(io, filePath);
+    const fixed = fixHeadingLinks(before, options);
+    for (const fix of fixed.fixes) {
+      io.writeStdout(`${filePath}:${fix.line}: #${fix.from} -> #${fix.to}\n`);
+    }
+    if (fixed.markdown !== before) {
+      io.writeFile(filePath, fixed.markdown);
+    }
+  }
+  return 0;
+}
+
 function readTextFile(io: CliIo, filePath: string): string {
   try {
     const text = io.readFile(filePath);
@@ -784,6 +835,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     const options = optionsFromArgs(args);
     if (args.lint) {
       return lintFiles(args, options, io);
+    }
+    if (args.fixLinks) {
+      return fixLinkFiles(args, options, io);
     }
     if (args.linksOnly) {
       return writeLinksIndex(args, options, io);
