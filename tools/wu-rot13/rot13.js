@@ -9,8 +9,9 @@ const VERSION = "1.0.0";
 const HELP = `Usage: rot13.js [options] [text...]
 
 Rotate ASCII letters by a Caesar shift. The default shift is 13 (ROT13).
-Every other character is copied unchanged. A shift of 13 is its own
-inverse; for any other shift, --decode applies the opposite rotation.
+Digits stay put unless --digits is set. Every other character is copied
+unchanged. A shift of 13 is its own inverse for letters; --decode applies
+the opposite letter shift, and the opposite digit shift when --digits is set.
 
 Text arguments are joined with spaces and printed with a trailing newline,
 unless --no-newline is set. If no text is given, stdin is read and written
@@ -20,7 +21,9 @@ be combined with text. --output writes the result to a file instead of stdout.
 Options:
   -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
   -d, --decode        Apply the inverse of --shift.
+  -D, --digits        Also rotate digits 0-9 by the shift modulo 10.
   -l, --lower         Lowercase the transformed text.
+  -u, --upper         Uppercase the transformed text.
   -n, --no-newline    Do not add a trailing newline to text arguments.
   -f, --file <path>   Read input from a UTF-8 file.
   -o, --output <path> Write the transformed text to a UTF-8 file.
@@ -52,6 +55,26 @@ export function caesar(text, shift) {
   return out;
 }
 
+export function rotateDigits(text, shift) {
+  const amount = ((Number(shift) % 10) + 10) % 10;
+  if (!Number.isInteger(amount)) {
+    throw new TypeError("shift must be an integer");
+  }
+  const input = String(text);
+  if (amount === 0) return input;
+
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      out += String.fromCharCode(((code - 48 + amount) % 10) + 48);
+    } else {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
 function parseShift(value) {
   if (value === undefined) {
     throw new Error("shift requires an integer");
@@ -59,17 +82,23 @@ function parseShift(value) {
   if (!/^[+-]?\d+$/.test(value)) {
     throw new Error("shift must be an integer");
   }
-  const digits = value[0] === "+" ? value.slice(1) : value;
-  let amount = BigInt(digits) % 26n;
-  if (amount < 0n) amount += 26n;
-  return Number(amount);
+  const body = value[0] === "+" ? value.slice(1) : value;
+  const raw = BigInt(body);
+  let letters = raw % 26n;
+  if (letters < 0n) letters += 26n;
+  let numerals = raw % 10n;
+  if (numerals < 0n) numerals += 10n;
+  return { letters: Number(letters), numerals: Number(numerals) };
 }
 
 export function parseArgs(argv) {
   const args = argv.slice(2);
   let shift = 13;
+  let numeralShift = 3;
+  let digits = false;
   let decode = false;
   let lower = false;
+  let upper = false;
   let noNewline = false;
   let file = null;
   let output = null;
@@ -95,8 +124,16 @@ export function parseArgs(argv) {
       decode = true;
       continue;
     }
+    if (arg === "-D" || arg === "--digits") {
+      digits = true;
+      continue;
+    }
     if (arg === "-l" || arg === "--lower") {
       lower = true;
+      continue;
+    }
+    if (arg === "-u" || arg === "--upper") {
+      upper = true;
       continue;
     }
     if (arg === "-n" || arg === "--no-newline") {
@@ -105,7 +142,9 @@ export function parseArgs(argv) {
     }
     if (arg === "-s" || arg === "--shift" || arg.startsWith("--shift=")) {
       const value = arg.startsWith("--shift=") ? arg.slice("--shift=".length) : args[++i];
-      shift = parseShift(value);
+      const parsed = parseShift(value);
+      shift = parsed.letters;
+      numeralShift = parsed.numerals;
       continue;
     }
     if (arg === "-f" || arg === "--file" || arg.startsWith("--file=")) {
@@ -133,8 +172,24 @@ export function parseArgs(argv) {
   if (file !== null && text.length > 0) {
     throw new Error("pass text or --file, not both");
   }
+  if (lower && upper && !help && !version) {
+    throw new Error("pass --lower or --upper, not both");
+  }
 
-  return { help, version, shift, decode, lower, noNewline, file, output, text };
+  return {
+    help,
+    version,
+    shift,
+    numeralShift,
+    digits,
+    decode,
+    lower,
+    upper,
+    noNewline,
+    file,
+    output,
+    text,
+  };
 }
 
 function readInputFile(path) {
@@ -199,6 +254,7 @@ export async function run(argv, io = {}) {
   }
 
   const shift = opts.decode ? (26 - opts.shift) % 26 : opts.shift;
+  const numeralShift = opts.decode ? (10 - opts.numeralShift) % 10 : opts.numeralShift;
   let input;
   let addNewline = false;
   try {
@@ -217,7 +273,9 @@ export async function run(argv, io = {}) {
   }
 
   let output = caesar(input, shift);
+  if (opts.digits) output = rotateDigits(output, numeralShift);
   if (opts.lower) output = output.toLowerCase();
+  if (opts.upper) output = output.toUpperCase();
   output += addNewline ? "\n" : "";
   if (opts.output !== null) {
     try {

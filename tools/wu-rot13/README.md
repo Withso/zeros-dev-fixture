@@ -12,10 +12,10 @@ node tools/wu-rot13/rot13.js --decode --shift 3 "def"
 printf '%s' 'Secret' | node tools/wu-rot13/rot13.js
 ```
 
-`A-Z` and `a-z` rotate by the shift (default 13). Digits, punctuation, whitespace, and every other character stay in place. ROT13 is its own inverse. `--decode` applies the opposite shift, which matters when the shift is not 13. `--lower` (or `-l`) lowercases the transformed text after the rotation.
+`A-Z` and `a-z` rotate by the shift (default 13). Punctuation, whitespace, and every other non-letter stay in place. Digits stay in place unless `--digits` (or `-D`) is set, in which case `0-9` rotate by the same integer modulo 10. ROT13 is its own inverse for letters. `--decode` applies the opposite letter shift, and the opposite digit shift when `--digits` is set. `--lower` (or `-l`) lowercases the transformed text after the rotation. `--upper` (or `-u`) uppercases it instead. Passing both is an error.
 
 Text arguments are joined with spaces and printed with a trailing newline. `--no-newline` (or `-n`) skips that added newline. With no text arguments, the program reads stdin and writes the transformed text without adding a newline. `--file` reads a UTF-8 file the same way. `--output` (or `-o`) writes the result to a UTF-8 file instead of stdout. `--` treats the remaining arguments as text, so a value such as `--shift` can be encoded.
 
-The shift is any integer and is taken modulo 26, so `--shift 27` matches `--shift 1` and `--shift -1` rotates the other way. Exit status `0` means success. Exit status `2` means bad arguments or an unreadable file; those messages go to stderr.
+The letter shift is any integer taken modulo 26, so `--shift 27` matches `--shift 1` for letters and `--shift -1` rotates the other way. Digit rotation uses that same integer modulo 10, so `--shift 27` moves digits by 7. Exit status `0` means success. Exit status `2` means bad arguments or an unreadable file; those messages go to stderr.
 
 `rot13.js --help` prints the full option list. `rot13.js --version` prints `1.0.0`.

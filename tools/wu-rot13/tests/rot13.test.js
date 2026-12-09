@@ -278,6 +278,101 @@ test("output writes stdin exactly and rejects bad paths", async () => {
   assert.match(directory.stderr, /^rot13: not a file: /);
 });
 
+test("digits rotate decimal digits with the letter shift", async () => {
+  const result = await runCli(["--digits", "Agent", "007!"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "Ntrag 330!\n");
+
+  const short = await runCli(["-D", "09"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "32\n");
+});
+
+test("digits decode undoes a shift past one full turn", async () => {
+  const encoded = await runCli(["--digits", "--shift", "27", "a0"]);
+  assert.equal(encoded.code, 0);
+  assert.equal(encoded.stderr, "");
+  assert.equal(encoded.stdout, "b7\n");
+
+  const decoded = await runCli(["--digits", "--decode", "--shift", "27"], encoded.stdout);
+  assert.equal(decoded.code, 0);
+  assert.equal(decoded.stdout, "a0\n");
+
+  const mixed = await runCli(["-D", "--shift", "5", "--lower", "Code 19"]);
+  assert.equal(mixed.code, 0);
+  assert.equal(mixed.stdout, "htij 64\n");
+});
+
+test("digits keep stdin and file layout", async () => {
+  const piped = await runCli(["--digits"], "AbZ 90\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "NoM 23\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-digits-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go 15.", "utf8");
+    const result = await runCli(["-D", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "Tb 48.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("upper prints rotated text in uppercase", async () => {
+  const result = await runCli(["--upper", "Hello,", "World!"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "URYYB, JBEYQ!\n");
+
+  const short = await runCli(["-u", "Hello"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "URYYB\n");
+});
+
+test("upper applies after a shift, decode, and digit rotation", async () => {
+  const encoded = await runCli(["-u", "--shift", "1", "Zebra", "é"]);
+  assert.equal(encoded.code, 0);
+  assert.equal(encoded.stderr, "");
+  assert.equal(encoded.stdout, "AFCSB É\n");
+
+  const decoded = await runCli(["--decode", "--shift", "1", "--upper"], "Afcsb é");
+  assert.equal(decoded.code, 0);
+  assert.equal(decoded.stdout, "ZEBRA É");
+
+  const numerals = await runCli(["--upper", "--digits", "a9"]);
+  assert.equal(numerals.code, 0);
+  assert.equal(numerals.stdout, "N2\n");
+});
+
+test("upper keeps stdin and file layout and rejects --lower", async () => {
+  const piped = await runCli(["-u"], "AbZ\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "NOM\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-upper-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go Left.", "utf8");
+    const result = await runCli(["--upper", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "TB YRSG.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const both = await runCli(["--lower", "--upper", "Hi"]);
+  assert.equal(both.code, 2);
+  assert.equal(both.stdout, "");
+  assert.match(both.stderr, /^rot13: pass --lower or --upper, not both\n$/);
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);
