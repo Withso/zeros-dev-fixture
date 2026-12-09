@@ -101,6 +101,17 @@ Total            5500.50  5500.50
 
 An empty ledger prints `No entries.` If nothing falls on or before the date, `--as-of 2025-12-31` prints `No entries on or before 2025-12-31.`
 
+## Reverse an entry
+
+`reverse <id>` posts a new entry that swaps every debit and credit of that id. The original entry stays in the file. The new description is `Reverse #<id>: <original>`, and the new date is the original date. `--date` and `--desc` (alias `--description`) choose a different date or description.
+
+```sh
+node src/cli.ts --file ./book.json reverse 1 --date 2026-01-16 --desc "Void January rent"
+# Reversed #1 as #2: Void January rent (2026-01-16, 1200.00)
+```
+
+Postings stay in their original order, with the sides exchanged. Reversing the only open activity leaves `No open balances.` A missing id leaves the file unchanged. When the default description would be longer than 200 characters, pass `--desc`.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
@@ -181,7 +192,7 @@ Resolution order:
 2. `$R10_LEDGER_FILE`
 3. `~/.r10-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add` and a successful `import` of at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, and a successful `import` of at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
