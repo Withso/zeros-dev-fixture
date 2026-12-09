@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { slugify } from "./slugify.ts";
 
-const USAGE = `Usage: wu-slug [--sep <s>] [--max <n>] [--keep-case] [--no-and] [--strip-stopwords] <text...>
-       echo "text" | wu-slug [--sep <s>] [--max <n>] [--keep-case] [--no-and] [--strip-stopwords]`;
+const USAGE = `Usage: wu-slug [--sep <s>] [--max <n>] [--keep-case] [--no-and] [--strip-stopwords] [--max-words <n>] <text...>
+       echo "text" | wu-slug [--sep <s>] [--max <n>] [--keep-case] [--no-and] [--strip-stopwords] [--max-words <n>]`;
 
 export async function main(argv: string[]): Promise<number> {
   let separator: string | undefined;
@@ -10,6 +10,7 @@ export async function main(argv: string[]): Promise<number> {
   let keepCase = false;
   let noAnd = false;
   let stripStopwords = false;
+  let maxWords: number | undefined;
   const words: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -19,6 +20,10 @@ export async function main(argv: string[]): Promise<number> {
     } else if (a === "--sep") {
       if (i + 1 >= argv.length) { console.error("--sep requires a value"); return 2; }
       separator = argv[++i];
+    } else if (a === "--max-words") {
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 1) { console.error("--max-words requires a positive integer"); return 2; }
+      maxWords = n;
     } else if (a === "--strip-stopwords") {
       stripStopwords = true;
     } else if (a === "--no-and") {
@@ -44,7 +49,7 @@ export async function main(argv: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  for (const line of lines) console.log(slugify(line, { separator, maxLength, keepCase, noAnd, stripStopwords }));
+  for (const line of lines) console.log(slugify(line, { separator, maxLength, keepCase, noAnd, stripStopwords, maxWords }));
   return 0;
 }
 

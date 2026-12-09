@@ -87,3 +87,22 @@ test("CLI --strip-stopwords flag removes filler words", () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "guide-galaxy\n");
 });
+
+test("maxWords keeps only the first n words", () => {
+  assert.equal(slugify("one two three four five", { maxWords: 3 }), "one-two-three");
+  assert.equal(slugify("just two", { maxWords: 5 }), "just-two");
+});
+
+test("maxWords applies after stopwords and before maxLength", () => {
+  assert.equal(slugify("The Art of War and Peace", { stripStopwords: true, maxWords: 2 }), "art-war");
+  assert.equal(slugify("alpha beta gamma", { maxWords: 2, maxLength: 7 }), "alpha-b");
+});
+
+test("CLI --max-words flag limits words and rejects bad values", () => {
+  const r = run(["--max-words", "2", "Hello", "Big", "World"]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "hello-big\n");
+  const bad = run(["--max-words", "0", "x"]);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--max-words requires a positive integer/);
+});

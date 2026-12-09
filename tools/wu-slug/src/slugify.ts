@@ -4,6 +4,7 @@ export interface SlugifyOptions {
   keepCase?: boolean;
   noAnd?: boolean;
   stripStopwords?: boolean;
+  maxWords?: number;
 }
 
 const STOPWORDS = new Set(["a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "with"]);
@@ -22,7 +23,9 @@ export function slugify(input: string, options: SlugifyOptions = {}): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  let slug = (options.stripStopwords ? dropStopwords(words) : words).join(sep);
+  let kept = options.stripStopwords ? dropStopwords(words) : words;
+  if (options.maxWords !== undefined) kept = kept.slice(0, options.maxWords);
+  let slug = kept.join(sep);
   if (options.maxLength !== undefined && slug.length > options.maxLength) {
     slug = slug.slice(0, options.maxLength);
     if (sep) {
