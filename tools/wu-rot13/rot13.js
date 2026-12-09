@@ -17,7 +17,8 @@ Text arguments are joined with spaces and printed with a trailing newline,
 unless --no-newline is set. If no text is given, stdin is read and written
 without an added newline. --file reads a UTF-8 file the same way and cannot
 be combined with text. --output writes the result to a file instead of stdout.
---append adds to that file instead of replacing it.
+--append adds to that file instead of replacing it. --group inserts a space
+after every n letters and does not add one before existing whitespace.
 
 Options:
   -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
@@ -29,6 +30,7 @@ Options:
   -f, --file <path>   Read input from a UTF-8 file.
   -o, --output <path> Write the transformed text to a UTF-8 file.
   -a, --append        Append to --output instead of replacing it.
+  -g, --group <n>     Insert a space after every n letters.
   -h, --help          Print this help and exit.
   -V, --version       Print the version and exit.
 
@@ -93,6 +95,45 @@ function parseShift(value) {
   return { letters: Number(letters), numerals: Number(numerals) };
 }
 
+function parseGroup(value) {
+  if (value === undefined || value === "") {
+    throw new Error("group requires a positive integer");
+  }
+  if (!/^[+]?\d+$/.test(value)) {
+    throw new Error("group must be a positive integer");
+  }
+  const body = value[0] === "+" ? value.slice(1) : value;
+  const size = BigInt(body);
+  if (size <= 0n || size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("group must be a positive integer");
+  }
+  return Number(size);
+}
+
+export function groupLetters(text, size) {
+  const width = Number(size);
+  let out = "";
+  let count = 0;
+  let pendingSpace = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (pendingSpace && ch !== " " && ch !== "\n" && ch !== "\t" && ch !== "\r") {
+      out += " ";
+    }
+    pendingSpace = false;
+    out += ch;
+    const code = ch.charCodeAt(0);
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      count += 1;
+      if (count === width) {
+        count = 0;
+        pendingSpace = true;
+      }
+    }
+  }
+  return out;
+}
+
 export function parseArgs(argv) {
   const args = argv.slice(2);
   let shift = 13;
@@ -105,6 +146,7 @@ export function parseArgs(argv) {
   let file = null;
   let output = null;
   let append = false;
+  let group = null;
   let help = false;
   let version = false;
   const text = [];
@@ -170,6 +212,11 @@ export function parseArgs(argv) {
       append = true;
       continue;
     }
+    if (arg === "-g" || arg === "--group" || arg.startsWith("--group=")) {
+      const value = arg.startsWith("--group=") ? arg.slice("--group=".length) : args[++i];
+      group = parseGroup(value);
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new Error(`unknown option: ${arg}`);
     }
@@ -199,6 +246,7 @@ export function parseArgs(argv) {
     file,
     output,
     append,
+    group,
     text,
   };
 }
@@ -289,6 +337,7 @@ export async function run(argv, io = {}) {
   if (opts.lower) output = output.toLowerCase();
   if (opts.upper) output = output.toUpperCase();
   output += addNewline ? "\n" : "";
+  if (opts.group !== null) output = groupLetters(output, opts.group);
   if (opts.output !== null) {
     try {
       writeFile(opts.output, output, opts.append);

@@ -456,6 +456,57 @@ test("append writes stdin exactly and rejects bad use", async () => {
   assert.match(directory.stderr, /^rot13: not a file: /);
 });
 
+test("group separates letters into fixed-size groups", async () => {
+  const result = await runCli(["--group", "5", "HelloWorld"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "Uryyb Jbeyq\n");
+
+  const punctuated = await runCli(["-g", "5", "Hello, World!"]);
+  assert.equal(punctuated.code, 0);
+  assert.equal(punctuated.stdout, "Uryyb , Jbeyq !\n");
+});
+
+test("group runs after shift, upper, and digit rotation", async () => {
+  const words = await runCli(["--group", "3", "--shift", "1", "--upper", "abc xyz"]);
+  assert.equal(words.code, 0);
+  assert.equal(words.stderr, "");
+  assert.equal(words.stdout, "BCD YZA\n");
+
+  const numerals = await runCli(["-g", "2", "--digits", "ab1c"]);
+  assert.equal(numerals.code, 0);
+  assert.equal(numerals.stdout, "no 4p\n");
+});
+
+test("group keeps stdin and file layout and rejects a bad size", async () => {
+  const piped = await runCli(["-g", "2"], "AbZ\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "No M\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-group-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go left.", "utf8");
+    const result = await runCli(["--group", "2", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "Tb yr sg .");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const missing = await runCli(["--group"]);
+  assert.equal(missing.code, 2);
+  assert.equal(missing.stdout, "");
+  assert.match(missing.stderr, /^rot13: group requires a positive integer\n$/);
+
+  const zero = await runCli(["-g", "0", "Hi"]);
+  assert.equal(zero.code, 2);
+  assert.equal(zero.stdout, "");
+  assert.match(zero.stderr, /^rot13: group must be a positive integer\n$/);
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);
