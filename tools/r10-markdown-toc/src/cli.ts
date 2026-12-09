@@ -59,6 +59,7 @@ Options:
   --dry-run              Print a unified diff and do not write files
   --fix-links            Rewrite broken same-file heading links to the closest anchor
   --stdout               Print updated Markdown instead of editing files
+  --stdin                Read one Markdown document from standard input and write the result to standard output
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
   --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
@@ -142,6 +143,14 @@ links inside code or the table of contents. Each change is printed as
 --fix-links cannot be combined with --check, --lint, --links-only,
 --stdout, --dry-run, or --insert-after.
 
+--stdin reads one Markdown document from standard input and writes the
+result to standard output. It does not take file arguments. --check prints
+"standard input: table of contents is out of date" when that document would
+change. --check --format, --lint, and --dry-run label it "stdin". --fix
+writes the repaired document to standard output. With --dry-run, the diff
+is labeled stdin. --stdin cannot be combined with --links-only or
+--fix-links.
+
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
 final newline is preserved. An empty file is given one.
@@ -172,11 +181,11 @@ filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
 The default, 6, keeps every nested level. --min-level cannot be greater
 than --max-level. The last value wins when an option is repeated, except
 --exclude, which adds a pattern. --check, --lint, --json, --fix, --fix-links,
---stdout, and --skip-title do not take values.
+--stdout, --stdin, and --skip-title do not take values.
 
-Paths are relative to the current working directory. A file that contains a
-null byte is binary and is rejected. Pass -- before a path that starts
-with a dash.
+Paths are relative to the current working directory. A file or standard
+input that contains a null byte is binary and is rejected. Pass -- before a
+path that starts with a dash.
 
 Examples:
   r10-markdown-toc README.md
@@ -195,6 +204,8 @@ Examples:
   r10-markdown-toc --lint --json chapter.md
   r10-markdown-toc --links-only --title Docs --output index.md docs/
   r10-markdown-toc --stdout chapter.md
+  r10-markdown-toc --stdin < chapter.md
+  r10-markdown-toc --check --stdin < chapter.md
 `;
 
 export class CliError extends Error {
@@ -215,6 +226,7 @@ export interface CliArgs {
   fix: boolean;
   fixLinks: boolean;
   stdout: boolean;
+  stdin: boolean;
   linksOnly: boolean;
   title: string;
   outputPath?: string;
@@ -235,6 +247,7 @@ export interface CliIo {
   writeStdout(text: string): void;
   writeStderr(text: string): void;
   writeFile(filePath: string, text: string): void;
+  readStdin?(): string;
 }
 
 const defaultIo: CliIo = {
@@ -250,6 +263,9 @@ const defaultIo: CliIo = {
   writeFile(filePath: string, text: string): void {
     writeFileSync(filePath, text, "utf8");
   },
+  readStdin(): string {
+    return readFileSync(0, "utf8");
+  },
 };
 
 function baseArgs(): CliArgs {
@@ -263,6 +279,7 @@ function baseArgs(): CliArgs {
     fix: false,
     fixLinks: false,
     stdout: false,
+    stdin: false,
     linksOnly: false,
     title: "Index",
     skipTitle: false,
@@ -415,6 +432,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--stdout", arg);
+    if (arg === "--stdin") {
+      args.stdin = true;
+      continue;
+    }
+    rejectValue("--stdin", arg);
     if (arg === "--dry-run") {
       args.dryRun = true;
       continue;
@@ -623,6 +645,15 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.linksOnly && (args.check || args.dryRun) && args.outputPath === undefined) {
     throw new CliError("--links-only with --check or --dry-run requires --output");
+  }
+  if (args.stdin && args.files.length > 0) {
+    throw new CliError("pass files or --stdin, not both");
+  }
+  if (args.stdin && args.linksOnly) {
+    throw new CliError("--stdin cannot be combined with --links-only");
+  }
+  if (args.stdin && args.fixLinks) {
+    throw new CliError("--stdin cannot be combined with --fix-links");
   }
   return args;
 }
@@ -853,6 +884,69 @@ function fixLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
   return 0;
 }
 
+function readStandardInput(io: CliIo): string {
+  const read = io.readStdin;
+  if (read === undefined) {
+    throw new CliError("cannot read standard input");
+  }
+  try {
+    const text = read();
+    if (text.includes("\0")) {
+      throw new CliError("binary standard input");
+    }
+    return text;
+  } catch (error) {
+    if (error instanceof CliError || error instanceof TocError) {
+      throw error;
+    }
+    const code = errorCode(error);
+    if (code === "EACCES" || code === "EPERM") {
+      throw new CliError("unreadable standard input (permission denied)");
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot read standard input: ${detail}`);
+  }
+}
+
+function runStdin(args: CliArgs, options: TocOptions, io: CliIo): number {
+  const before = readStandardInput(io);
+  if (args.lint) {
+    const issues = lintDocuments([{ file: "stdin", markdown: before }], options);
+    if (args.json) {
+      io.writeStdout(formatLintJson(issues));
+    } else {
+      for (const issue of issues) {
+        io.writeStderr(`${issue.file}:${issue.line}: ${issue.message}\n`);
+      }
+    }
+    return issues.length === 0 ? 0 : 1;
+  }
+  if (args.fix) {
+    const after = fixSkippedHeadings(before, options);
+    io.writeStdout(args.dryRun ? unifiedDiff("stdin", before, after) : after);
+    return 0;
+  }
+  const updated = updateMarkdown(before, options);
+  if (args.dryRun) {
+    io.writeStdout(unifiedDiff("stdin", before, updated.markdown));
+    return 0;
+  }
+  if (args.check && args.format !== undefined) {
+    const report = checkMarkdown("stdin", before, options);
+    io.writeStdout(formatCheckReport(report === undefined ? [] : [report], args.format));
+    return report === undefined ? 0 : 1;
+  }
+  if (args.check) {
+    if (updated.changed) {
+      io.writeStderr("standard input: table of contents is out of date\n");
+      return 1;
+    }
+    return 0;
+  }
+  io.writeStdout(updated.markdown);
+  return 0;
+}
+
 function readTextFile(io: CliIo, filePath: string): string {
   try {
     const text = io.readFile(filePath);
@@ -890,12 +984,15 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       io.writeStdout(`r10-markdown-toc ${VERSION}\n`);
       return 0;
     }
-    if (args.files.length === 0) {
+    if (args.files.length === 0 && !args.stdin) {
       io.writeStderr("r10-markdown-toc: no input files\n");
-      io.writeStderr('Pass a file. Try "r10-markdown-toc --help" for usage.\n');
+      io.writeStderr('Pass a file or --stdin. Try "r10-markdown-toc --help" for usage.\n');
       return 1;
     }
     const options = optionsFromArgs(args);
+    if (args.stdin) {
+      return runStdin(args, options, io);
+    }
     if (args.lint) {
       return lintFiles(args, options, io);
     }
