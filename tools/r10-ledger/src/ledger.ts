@@ -95,6 +95,22 @@ export function entriesInMonth(entries: Entry[], month: string): Entry[] {
   return entries.filter((entry) => entry.date.slice(0, 7) === month).sort(compareEntries);
 }
 
+export interface EntryFilter {
+  account?: string;
+  month?: string;
+}
+
+export function matchingEntries(entries: Entry[], query: string, filter: EntryFilter = {}): Entry[] {
+  return entries.filter((entry) => {
+    if (filter.month !== undefined && entry.date.slice(0, 7) !== filter.month) return false;
+    if (!entry.description.includes(query)) return false;
+    if (filter.account !== undefined && !entry.postings.some((posting) => posting.account === filter.account)) {
+      return false;
+    }
+    return true;
+  }).sort(compareEntries);
+}
+
 export function accountActivity(entries: Entry[]): TrialRow[] {
   const totals = new Map<string, TrialRow>();
   for (const entry of entries) {

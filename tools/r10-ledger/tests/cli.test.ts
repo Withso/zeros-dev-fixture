@@ -392,6 +392,7 @@ test("help, unknown commands, and file selection", () => {
     "export [--month <YYYY-MM>]",
     "import <file.csv>",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
+    "find <text> [--account <name>] [--month <YYYY-MM>]",
     "R10_LEDGER_FILE",
     "~/.r10-ledger.json",
     "two decimal places",

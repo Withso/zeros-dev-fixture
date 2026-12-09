@@ -19,6 +19,8 @@ Commands:
         Append entries from a CSV file in the export format
   reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]
         Post a reversing entry for that id (--description is an alias of --desc)
+  find <text> [--account <name>] [--month <YYYY-MM>]
+        Show entries whose description contains the text
   help
         Show this help (also: -h, --help)
 
