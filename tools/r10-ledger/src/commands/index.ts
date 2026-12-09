@@ -1,6 +1,7 @@
 import { accountCommand } from "./account.ts";
 import { addCommand } from "./add.ts";
 import { balanceCommand } from "./balance.ts";
+import { budgetCommand } from "./budget.ts";
 import { exportCommand } from "./export.ts";
 import { findCommand } from "./find.ts";
 import { importCommand } from "./import.ts";
@@ -12,6 +13,7 @@ export const ledgerCommands = {
   account: accountCommand,
   add: addCommand,
   balance: balanceCommand,
+  budget: budgetCommand,
   recurring: recurringCommand,
   report: reportCommand,
   export: exportCommand,

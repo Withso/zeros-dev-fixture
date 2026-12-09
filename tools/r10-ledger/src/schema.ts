@@ -1,6 +1,6 @@
 import { addCents, formatAmount } from "./money.ts";
-import type { Entry, LedgerData, Posting, Recurring } from "./types.ts";
-import { isRealDate } from "./dates.ts";
+import type { Budget, Entry, LedgerData, Posting, Recurring } from "./types.ts";
+import { isRealDate, isRealMonth } from "./dates.ts";
 import { MAX_POSTINGS } from "./limits.ts";
 import { accountIssue, descriptionIssue } from "./text.ts";
 
@@ -121,6 +121,23 @@ function readRecurring(path: string, value: unknown, index: number, seen: Set<nu
   };
 }
 
+function readBudget(path: string, value: unknown, index: number, seen: Set<string>): Budget {
+  const where = `budgets[${index}]`;
+  if (!isObject(value)) fail(path, `${where} is not an object`);
+  const issue = accountIssue(value.account, `${where}.account`);
+  if (issue) fail(path, issue);
+  if (typeof value.month !== "string" || !isRealMonth(value.month)) {
+    fail(path, `${where}.month must be YYYY-MM`);
+  }
+  if (!isSafeInt(value.limit) || value.limit < 1) {
+    fail(path, `${where}.limit must be a positive integer`);
+  }
+  const key = `${value.month}\0${value.account as string}`;
+  if (seen.has(key)) fail(path, `duplicate budget for ${value.account as string} in ${value.month}`);
+  seen.add(key);
+  return { account: value.account as string, month: value.month, limit: value.limit };
+}
+
 export function parseLedger(path: string, parsed: unknown): LedgerData {
   if (!isObject(parsed) || !Array.isArray(parsed.entries)) {
     throw new Error(`Invalid ledger file ${path}: missing "entries" array`);
@@ -153,6 +170,12 @@ export function parseLedger(path: string, parsed: unknown): LedgerData {
     const nextRecurringId = Math.max(parsed.nextRecurringId, maxRecurringId + 1);
     if (!Number.isSafeInteger(nextRecurringId)) fail(path, "nextRecurringId overflow");
     data.nextRecurringId = nextRecurringId;
+  }
+  if (parsed.budgets !== undefined) {
+    if (!Array.isArray(parsed.budgets)) fail(path, `"budgets" must be an array`);
+    const seenBudgets = new Set<string>();
+    const budgets = parsed.budgets.map((budget, index) => readBudget(path, budget, index, seenBudgets));
+    if (budgets.length > 0) data.budgets = budgets;
   }
   return data;
 }

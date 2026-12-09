@@ -1,4 +1,5 @@
 import { splitFlag } from "../args.ts";
+import { entryAlertText } from "../budget.ts";
 import { parseDay, parseMonth } from "../dates.ts";
 import { parseDescription } from "../text.ts";
 import { UsageError } from "../errors.ts";
@@ -174,6 +175,8 @@ function applyRecurring(args: string[], path: string): string {
     lines.push(
       `Applied #${entry.id} from recurring #${template.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`,
     );
+    const alerts = entryAlertText(data.entries, data.budgets, entry);
+    if (alerts !== "") lines.push(alerts);
   }
   if (changed) save(path, data);
   return lines.join("\n");

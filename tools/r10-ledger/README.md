@@ -161,6 +161,28 @@ The flag form matches `add`: `--day`, `--desc`, and one or more `--debit` and `-
 
 `apply` posts each stored entry for that month in stored order. A later apply for the same month skips entries that already have that recurring id and leaves the file unchanged. Removing a template does not delete entries already posted, and the recurring id is not reused. Posted entries include `recurringId`.
 
+## Monthly budgets
+
+`budget set` stores a spending limit for one account in one month. Spending is that month's debits minus credits for the account, and it never goes below zero. A credit in the same month, such as a refund, lowers the amount spent. The limit is kept in integer cents in the same JSON file.
+
+```sh
+node src/cli.ts --file ./year.json budget set Expenses:Meals 2026-02 50
+# Set Expenses:Meals for 2026-02 to 50.00.
+node src/cli.ts --file ./year.json budget list --month 2026-02
+node src/cli.ts --file ./year.json budget alerts
+node src/cli.ts --file ./year.json budget remove Expenses:Meals 2026-02
+```
+
+`budget` with no subcommand lists every limit. `list` and `alerts` accept `--month YYYY-MM`. They do not create a missing file.
+
+Status is `under`, `near`, `at`, or `over`. `near` means spending has reached 80 percent of the limit and is still below it. `at` means spending equals the limit. `over` means spending is above it, and the remaining column is `0.00`. `alerts` prints the near, at, and over rows:
+
+```text
+Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
+```
+
+`add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. `recurring apply` does the same for each entry it posts. Accounts the entry does not touch stay quiet.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
@@ -273,6 +295,20 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
 
 A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
+
+A monthly limit is stored only while one is set:
+
+```json
+"budgets": [
+  {
+    "account": "Expenses:Meals",
+    "month": "2026-02",
+    "limit": 5000
+  }
+]
+```
+
+`limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
 
 ## Validation and exit codes
 

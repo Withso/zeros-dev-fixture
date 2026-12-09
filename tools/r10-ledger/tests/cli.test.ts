@@ -394,6 +394,7 @@ test("help, unknown commands, and file selection", () => {
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
     "find <text> [--account <name>] [--month <YYYY-MM>]",
     "recurring apply <YYYY-MM>",
+    "budget set <account> <YYYY-MM> <amount>",
     "R10_LEDGER_FILE",
     "~/.r10-ledger.json",
     "two decimal places",
