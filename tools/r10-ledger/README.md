@@ -144,6 +144,23 @@ node src/cli.ts --file ./year.json find rent --account Assets:Cash
 
 A ledger with no matches prints `No matching entries.` `find` does not create or rewrite the ledger.
 
+## Recurring entries
+
+`recurring add` stores a journal entry that can be posted once each month. The day is from 1 to 31. In a shorter month, the posting uses the last real day, so day 31 in February 2026 is dated 2026-02-28 and day 31 in February 2024 is dated 2024-02-29.
+
+```sh
+node src/cli.ts --file ./year.json recurring add 1 "Monthly rent" Expenses:Rent Assets:Cash 1200
+# Added recurring #1: Monthly rent (day 1, 1200.00)
+node src/cli.ts --file ./year.json recurring list
+node src/cli.ts --file ./year.json recurring apply 2026-01
+# Applied #1 from recurring #1: Monthly rent (2026-01-01, 1200.00)
+node src/cli.ts --file ./year.json recurring remove 1
+```
+
+The flag form matches `add`: `--day`, `--desc`, and one or more `--debit` and `--credit` pairs. `recurring` with no subcommand lists the stored entries and does not create a missing file.
+
+`apply` posts each stored entry for that month in stored order. A later apply for the same month skips entries that already have that recurring id and leaves the file unchanged. Removing a template does not delete entries already posted, and the recurring id is not reused. Posted entries include `recurringId`.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
@@ -254,6 +271,8 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 ```
 
 Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
+
+A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
 
 ## Validation and exit codes
 

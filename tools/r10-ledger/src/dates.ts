@@ -30,3 +30,10 @@ export function parseMonth(raw: string): string {
   if (!isRealMonth(raw)) throw new UsageError(`Invalid month "${raw}". Use YYYY-MM.`);
   return raw;
 }
+
+export function parseDay(raw: string): number {
+  if (!/^(?:[1-9]|[12]\d|3[01])$/.test(raw)) {
+    throw new UsageError(`Invalid day "${raw}". Use a day from 1 to 31.`);
+  }
+  return Number(raw);
+}
