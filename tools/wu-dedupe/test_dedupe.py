@@ -221,6 +221,55 @@ class DedupeTests(unittest.TestCase):
         self.assertEqual(from_file.stdout, "3\tOne\n1\tTwo\n")
         self.assertEqual(from_file.stderr, "")
 
+    def test_ignore_blank_drops_empty_lines(self) -> None:
+        self.assertEqual(
+            unique_lines(["a", "", "b", "", "a", " "], ignore_blank=True),
+            ["a", "b", " "],
+        )
+        self.assertEqual(
+            dedupe_text("a\n\nb\n\na\n \n", ignore_blank=True),
+            "a\nb\n \n",
+        )
+        self.assertEqual(dedupe_text("a\n\nb\n"), "a\n\nb\n")
+        self.assertEqual(dedupe_text("\n\n\n", ignore_blank=True), "")
+
+    def test_ignore_blank_with_count_and_case(self) -> None:
+        text = "A\n\na\n \nA\n\n"
+        self.assertEqual(
+            dedupe_text(text, ignore_blank=True, ignore_case=True, count=True),
+            "3\tA\n1\t \n",
+        )
+        self.assertEqual(
+            dedupe_text("a\n\na\n\nb\n", ignore_blank=True, count=True),
+            "2\ta\n1\tb\n",
+        )
+        self.assertEqual(counted_lines(["", ""], ignore_blank=True), [])
+
+    def test_cli_ignore_blank(self) -> None:
+        streamed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--ignore-blank"],
+            input="red\n\nblue\n\nred\n \n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(streamed.returncode, 0, streamed.stderr)
+        self.assertEqual(streamed.stdout, "red\nblue\n \n")
+        self.assertEqual(streamed.stderr, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.txt"
+            path.write_text("\nOne\n\nOne\n \nTwo\n\n", encoding="utf-8")
+            from_file = subprocess.run(
+                [sys.executable, str(SCRIPT), "-b", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(from_file.returncode, 0, from_file.stderr)
+        self.assertEqual(from_file.stdout, "One\n \nTwo\n")
+        self.assertEqual(from_file.stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main()

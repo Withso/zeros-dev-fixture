@@ -5,12 +5,14 @@ Lines are divided with ``str.splitlines``, so ``\\n``, ``\\r\\n``, and ``\\r``
 are all separators. Comparison is exact: spaces and letter case count.
 ``--ignore-case`` compares with ``str.casefold`` and keeps the first spelling.
 ``--count`` prefixes each kept line with its number of occurrences and a tab.
+``--ignore-blank`` drops empty lines. A line of spaces is kept.
 Each kept line is written with a ``\\n`` ending.
 
     python3 tools/wu-dedupe/dedupe.py
     python3 tools/wu-dedupe/dedupe.py notes.txt other.txt
     python3 tools/wu-dedupe/dedupe.py --ignore-case notes.txt
     python3 tools/wu-dedupe/dedupe.py --count notes.txt
+    python3 tools/wu-dedupe/dedupe.py --ignore-blank notes.txt
 """
 
 from __future__ import annotations
@@ -26,17 +28,20 @@ class DedupeError(ValueError):
 
 
 def counted_lines(
-    lines: Iterable[str], *, ignore_case: bool = False
+    lines: Iterable[str], *, ignore_case: bool = False, ignore_blank: bool = False
 ) -> list[tuple[str, int]]:
     """Return ``(first spelling, count)`` pairs in the order lines first appeared.
 
     ``lines`` are already separated. This function does not split text.
     With ``ignore_case``, the key is ``str.casefold``.
+    With ``ignore_blank``, empty lines are left out. Lines of spaces stay.
     """
     order: list[str] = []
     counts: dict[str, int] = {}
     spellings: dict[str, str] = {}
     for line in lines:
+        if ignore_blank and line == "":
+            continue
         key = line.casefold() if ignore_case else line
         if key not in counts:
             counts[key] = 0
@@ -46,27 +51,44 @@ def counted_lines(
     return [(spellings[key], counts[key]) for key in order]
 
 
-def unique_lines(lines: Iterable[str], *, ignore_case: bool = False) -> list[str]:
+def unique_lines(
+    lines: Iterable[str], *, ignore_case: bool = False, ignore_blank: bool = False
+) -> list[str]:
     """Return the first copy of each line, in the order the copies appeared.
 
     ``lines`` are already separated. This function does not split text.
     With ``ignore_case``, the key is ``str.casefold`` and the original
     spelling of the first copy is the one that is kept.
+    With ``ignore_blank``, empty lines are left out.
     """
-    return [line for line, _count in counted_lines(lines, ignore_case=ignore_case)]
+    return [
+        line
+        for line, _count in counted_lines(
+            lines, ignore_case=ignore_case, ignore_blank=ignore_blank
+        )
+    ]
 
 
-def dedupe_text(text: str, *, ignore_case: bool = False, count: bool = False) -> str:
+def dedupe_text(
+    text: str,
+    *,
+    ignore_case: bool = False,
+    count: bool = False,
+    ignore_blank: bool = False,
+) -> str:
     """Drop duplicate lines in ``text`` and end each kept line with ``\\n``.
 
     An empty string stays empty. A final input line with no newline still
     gets one on the way out, which keeps every output record terminated.
     ``ignore_case`` folds letter case and keeps the first spelling.
     ``count`` prefixes each kept line with its occurrences and a tab.
+    ``ignore_blank`` drops empty lines and keeps lines that contain spaces.
     """
     if not isinstance(text, str):
         raise DedupeError("text must be a string")
-    rows = counted_lines(text.splitlines(), ignore_case=ignore_case)
+    rows = counted_lines(
+        text.splitlines(), ignore_case=ignore_case, ignore_blank=ignore_blank
+    )
     if count:
         return _render_counts(rows)
     return _render([line for line, _count in rows])
@@ -114,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         help="prefix each kept line with how many times it occurred",
     )
     parser.add_argument(
+        "-b",
+        "--ignore-blank",
+        action="store_true",
+        help="drop empty lines; lines that contain spaces are kept",
+    )
+    parser.add_argument(
         "files",
         nargs="*",
         help="input files in read order (default: stdin). Use - to read stdin.",
@@ -124,7 +152,11 @@ def main(argv: list[str] | None = None) -> int:
         lines: list[str] = []
         for path in paths:
             lines.extend(_read(path).splitlines())
-        rows = counted_lines(lines, ignore_case=args.ignore_case)
+        rows = counted_lines(
+            lines,
+            ignore_case=args.ignore_case,
+            ignore_blank=args.ignore_blank,
+        )
         if args.count:
             sys.stdout.write(_render_counts(rows))
         else:
