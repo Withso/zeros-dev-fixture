@@ -335,4 +335,62 @@ describe("command line", () => {
       `${JSON.stringify([{ file: "a.txt", lines: 1, words: 1, chars: 5, bytes: 6 }], null, 2)}\n`,
     );
   });
+
+  test("omits the total row with --no-total", () => {
+    const files = {
+      "a.txt": "aa\n",
+      "b.txt": "b c",
+    };
+
+    const text = capture(["--no-total", "a.txt", "b.txt"], files);
+    assert.equal(text.code, 0);
+    assert.equal(text.stderr, "");
+    assert.equal(text.stdout, "1\t1\t3\ta.txt\n0\t2\t3\tb.txt\n");
+
+    const withLines = capture(["-l", "--no-total", "a.txt", "b.txt"], files);
+    assert.equal(withLines.stdout, "1\ta.txt\n0\tb.txt\n");
+
+    const one = capture(["--no-total", "a.txt"], files);
+    assert.equal(one.stdout, "1\t1\t3\ta.txt\n");
+
+    const mixed = capture(["a.txt", "--stdin", "--no-total"], files, "b c");
+    assert.equal(mixed.stdinReads, 1);
+    assert.equal(mixed.stdout, "1\t1\t3\ta.txt\n0\t2\t3\t-\n");
+  });
+
+  test("omits the total object from JSON", () => {
+    const files = {
+      "a.txt": "aa\n",
+      "b.txt": "b c",
+    };
+    const json = capture(["--json", "--no-total", "a.txt", "b.txt"], files);
+    assert.equal(json.code, 0);
+    assert.equal(json.stderr, "");
+    assert.equal(
+      json.stdout,
+      `${JSON.stringify(
+        [
+          { file: "a.txt", lines: 1, words: 1, chars: 3, bytes: 3 },
+          { file: "b.txt", lines: 0, words: 2, chars: 3, bytes: 3 },
+        ],
+        null,
+        2,
+      )}\n`,
+    );
+  });
+
+  test("documents --no-total and rejects a value", () => {
+    const help = capture(["--help"], {});
+    assert.equal(help.code, 0);
+    assert.match(help.stdout, /--no-total\s+Omit the total row/);
+
+    const assigned = capture(["--no-total=yes"], {});
+    assert.equal(assigned.code, 1);
+    assert.equal(assigned.stdout, "");
+    assert.equal(assigned.stderr, "wu-wc: --no-total does not take a value\n");
+
+    const asFile = capture(["--", "--no-total"], { "--no-total": "ab\n" });
+    assert.equal(asFile.code, 0);
+    assert.equal(asFile.stdout, "1\t1\t3\t--no-total\n");
+  });
 });

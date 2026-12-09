@@ -34,6 +34,7 @@ const VALUELESS_FLAGS = new Set([
   "--words",
   "--chars",
   "--bytes",
+  "--no-total",
 ]);
 
 export const HELP_TEXT = `Usage: wu-wc [options] [file...]
@@ -46,6 +47,7 @@ Options:
   -w, --words     Print the word count
   -m, --chars     Print the character count
   -c, --bytes     Print the UTF-8 byte count
+  --no-total      Omit the total row
   --json          Print JSON instead of a text table
   --stdin         Read UTF-8 text from standard input
   --version       Print the version and exit
@@ -66,8 +68,9 @@ four bytes.
 
 Each input is counted separately. Words do not cross files or standard
 input. Standard input is labeled "-". A final row labeled "total" is
-printed when there is more than one input. After "--", every remaining
-argument is a file path, including "-" and option names.
+printed when there is more than one input. --no-total omits that row.
+After "--", every remaining argument is a file path, including "-" and
+option names.
 
 Examples:
   wu-wc notes.txt
@@ -101,6 +104,7 @@ export interface CliArgs {
   words: boolean;
   chars: boolean;
   bytes: boolean;
+  noTotal: boolean;
   inputs: InputSource[];
 }
 
@@ -135,6 +139,7 @@ function baseArgs(): CliArgs {
     words: false,
     chars: false,
     bytes: false,
+    noTotal: false,
     inputs: [],
   };
 }
@@ -249,6 +254,10 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     }
     if (arg === "--bytes") {
       args.bytes = true;
+      continue;
+    }
+    if (arg === "--no-total") {
+      args.noTotal = true;
       continue;
     }
     if (arg.startsWith("--")) {
@@ -401,7 +410,7 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
         rows.push(rowFor(input.path, readInput(io, input.path)));
       }
     }
-    if (rows.length > 1) {
+    if (rows.length > 1 && !args.noTotal) {
       const total = sumCounts(rows);
       let bytes = 0;
       for (const row of rows) {

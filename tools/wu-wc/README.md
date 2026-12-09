@@ -20,6 +20,7 @@ npm test
 | `-w`, `--words` | Print the word count. |
 | `-m`, `--chars` | Print the character count. |
 | `-c`, `--bytes` | Print the UTF-8 byte count. |
+| `--no-total` | Omit the total row when there is more than one input. |
 | `--json` | Print JSON instead of a text table. |
 | `--stdin` | Read UTF-8 text from standard input. |
 | `--version` | Print `wu-wc <version>` from `package.json` and exit. |
@@ -43,7 +44,7 @@ Each input is counted on its own. Words do not continue from one file into the n
 
 ## Output
 
-Text rows are tab-separated. The last field is the path as given, `-` for standard input, or `total`. No rows are space-padded. A single input does not get a total row. Two or more inputs add a final total. Nothing is written until every input has been read, so a later failure prints no table.
+Text rows are tab-separated. The last field is the path as given, `-` for standard input, or `total`. No rows are space-padded. A single input does not get a total row. Two or more inputs add a final total unless `--no-total` is set. That flag also leaves the total object out of the JSON array. Nothing is written until every input has been read, so a later failure prints no table.
 
 ```bash
 node src/cli.ts samples/note.txt samples/extra.txt
