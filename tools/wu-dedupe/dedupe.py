@@ -6,6 +6,7 @@ are all separators. Comparison is exact: spaces and letter case count.
 ``--ignore-case`` compares with ``str.casefold`` and keeps the first spelling.
 ``--count`` prefixes each kept line with its number of occurrences and a tab.
 ``--ignore-blank`` drops empty lines. A line of spaces is kept.
+``--repeated`` prints a kept line only when it occurred more than once.
 Each kept line is written with a ``\\n`` ending.
 
     python3 tools/wu-dedupe/dedupe.py
@@ -13,6 +14,7 @@ Each kept line is written with a ``\\n`` ending.
     python3 tools/wu-dedupe/dedupe.py --ignore-case notes.txt
     python3 tools/wu-dedupe/dedupe.py --count notes.txt
     python3 tools/wu-dedupe/dedupe.py --ignore-blank notes.txt
+    python3 tools/wu-dedupe/dedupe.py --repeated notes.txt
 """
 
 from __future__ import annotations
@@ -75,6 +77,7 @@ def dedupe_text(
     ignore_case: bool = False,
     count: bool = False,
     ignore_blank: bool = False,
+    repeated: bool = False,
 ) -> str:
     """Drop duplicate lines in ``text`` and end each kept line with ``\\n``.
 
@@ -83,15 +86,25 @@ def dedupe_text(
     ``ignore_case`` folds letter case and keeps the first spelling.
     ``count`` prefixes each kept line with its occurrences and a tab.
     ``ignore_blank`` drops empty lines and keeps lines that contain spaces.
+    ``repeated`` keeps a line only when its count is greater than one.
     """
     if not isinstance(text, str):
         raise DedupeError("text must be a string")
-    rows = counted_lines(
-        text.splitlines(), ignore_case=ignore_case, ignore_blank=ignore_blank
+    rows = _select(
+        counted_lines(
+            text.splitlines(), ignore_case=ignore_case, ignore_blank=ignore_blank
+        ),
+        repeated=repeated,
     )
     if count:
         return _render_counts(rows)
     return _render([line for line, _count in rows])
+
+
+def _select(rows: list[tuple[str, int]], *, repeated: bool) -> list[tuple[str, int]]:
+    if not repeated:
+        return rows
+    return [(line, count) for line, count in rows if count > 1]
 
 
 def _render(lines: list[str]) -> str:
@@ -142,6 +155,12 @@ def main(argv: list[str] | None = None) -> int:
         help="drop empty lines; lines that contain spaces are kept",
     )
     parser.add_argument(
+        "-d",
+        "--repeated",
+        action="store_true",
+        help="print only lines that occurred more than once",
+    )
+    parser.add_argument(
         "files",
         nargs="*",
         help="input files in read order (default: stdin). Use - to read stdin.",
@@ -152,10 +171,13 @@ def main(argv: list[str] | None = None) -> int:
         lines: list[str] = []
         for path in paths:
             lines.extend(_read(path).splitlines())
-        rows = counted_lines(
-            lines,
-            ignore_case=args.ignore_case,
-            ignore_blank=args.ignore_blank,
+        rows = _select(
+            counted_lines(
+                lines,
+                ignore_case=args.ignore_case,
+                ignore_blank=args.ignore_blank,
+            ),
+            repeated=args.repeated,
         )
         if args.count:
             sys.stdout.write(_render_counts(rows))

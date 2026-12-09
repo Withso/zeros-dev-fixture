@@ -270,6 +270,54 @@ class DedupeTests(unittest.TestCase):
         self.assertEqual(from_file.stdout, "One\n \nTwo\n")
         self.assertEqual(from_file.stderr, "")
 
+    def test_repeated_keeps_lines_seen_more_than_once(self) -> None:
+        self.assertEqual(dedupe_text("b\na\nb\nc\na\n", repeated=True), "b\na\n")
+        self.assertEqual(dedupe_text("only\n", repeated=True), "")
+        self.assertEqual(dedupe_text("b\na\nb\n"), "b\na\n")
+
+    def test_repeated_with_case_count_and_blank(self) -> None:
+        text = "A\na\n \n\nB\n"
+        self.assertEqual(
+            dedupe_text(
+                text,
+                repeated=True,
+                ignore_case=True,
+                ignore_blank=True,
+                count=True,
+            ),
+            "2\tA\n",
+        )
+        self.assertEqual(
+            dedupe_text(" \n \n", repeated=True, count=True),
+            "2\t \n",
+        )
+        self.assertEqual(dedupe_text("", repeated=True), "")
+
+    def test_cli_repeated(self) -> None:
+        streamed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--repeated"],
+            input="red\nblue\nred\ngreen\nblue\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(streamed.returncode, 0, streamed.stderr)
+        self.assertEqual(streamed.stdout, "red\nblue\n")
+        self.assertEqual(streamed.stderr, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.txt"
+            path.write_text("One\none\nTwo\n", encoding="utf-8")
+            from_file = subprocess.run(
+                [sys.executable, str(SCRIPT), "-d", "-i", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(from_file.returncode, 0, from_file.stderr)
+        self.assertEqual(from_file.stdout, "One\n")
+        self.assertEqual(from_file.stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main()
