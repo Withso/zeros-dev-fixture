@@ -20,6 +20,7 @@ be combined with text. --output writes the result to a file instead of stdout.
 --append adds to that file instead of replacing it. --group inserts a space
 after every n letters and does not add one before existing whitespace.
 --reverse reverses the transformed text and leaves a trailing newline in place.
+--strip drops every character that is not a letter. With --digits, digits stay.
 
 Options:
   -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
@@ -33,6 +34,7 @@ Options:
   -a, --append        Append to --output instead of replacing it.
   -g, --group <n>     Insert a space after every n letters.
   -r, --reverse       Reverse the transformed text.
+  -x, --strip         Drop characters that are not letters.
   -h, --help          Print this help and exit.
   -V, --version       Print the version and exit.
 
@@ -150,6 +152,17 @@ export function reverseText(text) {
   return Array.from(body).reverse().join("") + ending;
 }
 
+export function stripText(text, keepDigits) {
+  let out = "";
+  for (const ch of String(text)) {
+    const code = ch.charCodeAt(0);
+    const letter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    const digit = keepDigits && code >= 48 && code <= 57;
+    if (letter || digit) out += ch;
+  }
+  return out;
+}
+
 export function parseArgs(argv) {
   const args = argv.slice(2);
   let shift = 13;
@@ -164,6 +177,7 @@ export function parseArgs(argv) {
   let append = false;
   let group = null;
   let reverse = false;
+  let strip = false;
   let help = false;
   let version = false;
   const text = [];
@@ -238,6 +252,10 @@ export function parseArgs(argv) {
       reverse = true;
       continue;
     }
+    if (arg === "-x" || arg === "--strip") {
+      strip = true;
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new Error(`unknown option: ${arg}`);
     }
@@ -269,6 +287,7 @@ export function parseArgs(argv) {
     append,
     group,
     reverse,
+    strip,
     text,
   };
 }
@@ -358,6 +377,7 @@ export async function run(argv, io = {}) {
   if (opts.digits) output = rotateDigits(output, numeralShift);
   if (opts.lower) output = output.toLowerCase();
   if (opts.upper) output = output.toUpperCase();
+  if (opts.strip) output = stripText(output, opts.digits);
   output += addNewline ? "\n" : "";
   if (opts.group !== null) output = groupLetters(output, opts.group);
   if (opts.reverse) output = reverseText(output);

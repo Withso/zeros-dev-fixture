@@ -552,6 +552,47 @@ test("reverse keeps stdin newlines and does not add one to a file", async () => 
   }
 });
 
+test("strip drops punctuation, spaces, and digits", async () => {
+  const result = await runCli(["--strip", "Hello,", "World!", "123"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "UryybJbeyq\n");
+
+  const short = await runCli(["-x", "Hi!"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "Uv\n");
+});
+
+test("strip runs before grouping and keeps rotated digits", async () => {
+  const numerals = await runCli(["--strip", "--digits", "--shift", "1", "--upper", "a1!"]);
+  assert.equal(numerals.code, 0);
+  assert.equal(numerals.stderr, "");
+  assert.equal(numerals.stdout, "B2\n");
+
+  const grouped = await runCli(["-x", "--group", "3", "HelloWorld"]);
+  assert.equal(grouped.code, 0);
+  assert.equal(grouped.stdout, "Ury ybJ bey q\n");
+});
+
+test("strip leaves stdin and files without an added newline", async () => {
+  const piped = await runCli(["-x"], "AbZ!\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "NoM");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-strip-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go left.", "utf8");
+    const result = await runCli(["--strip", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "Tbyrsg");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);
