@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, and time.
+"""Convert length, mass, temperature, time, and speed.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r10-units/README.md.
@@ -33,7 +33,7 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time")
+QUANTITIES = ("length", "mass", "temperature", "time", "speed")
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -70,14 +70,16 @@ examples:
   units.py --delta 1 C F
   units.py --precision 2 100 F C
   units.py --json 1 lb kg
+  units.py 1 m/s km/h
   units.py list
-  units.py list temperature
+  units.py list speed
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
 Text output is a plain decimal rounded half up. The default keeps 12
 significant digits and drops trailing zeros. --precision N keeps exactly N
 digits after the decimal. list prints the catalog, or one quantity.
+Speed uses metres per second, including mph, km/h, and knots.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r10-units/README.md.
@@ -92,8 +94,9 @@ class UnitError(Exception):
 class Unit:
     """One named unit.
 
-    ``factor`` converts a magnitude to the quantity's base: metres, kilograms,
-    or seconds. Temperature units have no factor because the scales use offsets.
+    ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
+    seconds, or metres per second. ``per`` is 1 except when a speed is defined
+    per hour. Temperature units have no factor because the scales use offsets.
     """
 
     symbol: str
@@ -101,6 +104,7 @@ class Unit:
     quantity: str
     factor: Decimal | None
     aliases: tuple[str, ...]
+    per: Decimal = Decimal(1)
 
 
 @dataclass(frozen=True)
@@ -121,10 +125,12 @@ class Conversion:
     delta: bool = False
 
 
-def _unit(symbol: str, name: str, quantity: str, factor, *aliases: str) -> Unit:
+def _unit(symbol: str, name: str, quantity: str, factor, *aliases: str, per=1) -> Unit:
     if factor is not None and not isinstance(factor, Decimal):
         factor = Decimal(factor)
-    return Unit(symbol, name, quantity, factor, aliases)
+    if not isinstance(per, Decimal):
+        per = Decimal(per)
+    return Unit(symbol, name, quantity, factor, aliases, per)
 
 
 _UNITS: tuple[Unit, ...] = (
@@ -189,6 +195,40 @@ _UNITS: tuple[Unit, ...] = (
     _unit("h", "hour", "time", _HOUR_S, "hours", "hr", "hrs"),
     _unit("d", "day", "time", _DAY_S, "days"),
     _unit("wk", "week", "time", _WEEK_S, "weeks", "wks"),
+    _unit(
+        "m/s",
+        "metre per second",
+        "speed",
+        "1",
+        "mps",
+        "meter per second",
+        "meters per second",
+        "metres per second",
+    ),
+    _unit(
+        "cm/s",
+        "centimetre per second",
+        "speed",
+        "0.01",
+        "centimeter per second",
+        "centimetres per second",
+        "centimeters per second",
+    ),
+    _unit("ft/s", "foot per second", "speed", _FOOT_M, "fps", "feet per second"),
+    _unit(
+        "km/h",
+        "kilometre per hour",
+        "speed",
+        "1000",
+        "kmh",
+        "kph",
+        "kilometer per hour",
+        "kilometers per hour",
+        "kilometres per hour",
+        per=_HOUR_S,
+    ),
+    _unit("mph", "mile per hour", "speed", _MILE_M, "miles per hour", per=_HOUR_S),
+    _unit("kn", "knot", "speed", _NAUTICAL_MILE_M, "knots", "kt", per=_HOUR_S),
 )
 
 
@@ -220,6 +260,8 @@ def _build_index(catalog: tuple[Unit, ...]) -> dict[str, Unit]:
                 raise RuntimeError(f"temperature unit {unit.symbol} should not have a factor")
         elif unit.factor is None or not unit.factor.is_finite() or unit.factor <= 0:
             raise RuntimeError(f"bad factor for {unit.symbol}")
+        if not unit.per.is_finite() or unit.per <= 0:
+            raise RuntimeError(f"bad per for {unit.symbol}")
         for name in (unit.symbol, unit.name, *unit.aliases):
             key = _normalize_key(name)
             other = index.get(key)
@@ -412,7 +454,7 @@ def _convert_amount(
             return _from_kelvin(_to_kelvin(amount, src.symbol), dst.symbol)
         if src.factor is None or dst.factor is None:
             raise UnitError(f"missing factor for {src.symbol} or {dst.symbol}")
-        return amount * src.factor / dst.factor
+        return amount * src.factor * dst.per / (src.per * dst.factor)
 
 
 def convert(
@@ -560,7 +602,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, or time",
+        help="same as the list command; QUANTITY is length, mass, temperature, time, or speed",
     )
     parser.add_argument(
         "terms",
