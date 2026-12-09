@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, and pressure."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power."""
 
 import contextlib
 import io
@@ -169,6 +169,14 @@ EXPECTED_LIST = (
     "  torr  torr\n"
     "  inHg  inch of mercury\n"
     "  psi   pound-force per square inch\n"
+    "\n"
+    "power\n"
+    "  W     watt\n"
+    "  kW    kilowatt\n"
+    "  MW    megawatt\n"
+    "  hp    horsepower\n"
+    "  PS    metric horsepower\n"
+    "  BTUh  BTU per hour\n"
 )
 
 
@@ -252,6 +260,7 @@ class CatalogTests(unittest.TestCase):
                 "KiB", "MiB", "GiB", "TiB",
                 "J", "kJ", "MJ", "cal", "kcal", "Wh", "kWh", "BTU",
                 "Pa", "hPa", "kPa", "MPa", "bar", "mbar", "atm", "torr", "inHg", "psi",
+                "W", "kW", "MW", "hp", "PS", "BTUh",
             ],
         )
         factors = {
@@ -306,7 +315,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 88)
+        self.assertEqual(len(payload), 94)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -842,6 +851,55 @@ class PressureTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("pressure")))
         self.assertEqual(listed.stdout, run_cli("--list", "pressure").stdout)
+
+
+class PowerTests(unittest.TestCase):
+    def test_exact_power_ratios(self):
+        cases = (
+            ("1", "kW", "W", "1000"),
+            ("1", "MW", "kW", "1000"),
+            ("1", "MW", "W", "1000000"),
+            ("1", "PS", "W", "735.49875"),
+            ("1", "PS", "kW", "0.73549875"),
+            ("1", "cv", "W", "735.49875"),
+            ("1", "hp", "W", "745.699871582"),
+            ("1", "hp", "kW", "0.745699871582"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "power")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_rounded_horsepower_and_btu_per_hour(self):
+        self.assertEqual(units.convert("1", "hp", "PS").value, "1.01386966542")
+        self.assertEqual(units.convert("1", "BTU/h", "W").value, "0.293071070172")
+
+    def test_power_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("W").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kW").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MW").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("hp").factor, Decimal("745.69987158227022"))
+        self.assertEqual(units.resolve_unit("PS").factor, Decimal("735.49875"))
+        self.assertEqual(units.resolve_unit("BTUh").factor, Decimal("1055.05585262"))
+        self.assertEqual(units.resolve_unit("BTUh").per, Decimal(3600))
+        self.assertIs(units.resolve_unit("mw"), units.resolve_unit("MW"))
+        self.assertIs(units.resolve_unit("BTU/h"), units.resolve_unit("BTUh"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert W \(power\) to J \(energy\)"):
+            units.convert("1", "W", "J")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not power"):
+            units.convert("1", "kW", "W", delta=True)
+
+    def test_cli_power(self):
+        self.assertEqual(run_cli("1", "hp", "W").stdout, "745.699871582\n")
+        self.assertEqual(run_cli("1", "PS", "to", "kW").stdout, "0.73549875\n")
+        self.assertEqual(run_cli("1", "MW", "kW").stdout, "1000\n")
+        listed = run_cli("list", "power")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("power")))
+        self.assertEqual(listed.stdout, run_cli("--list", "power").stdout)
 
 
 class CliTests(unittest.TestCase):

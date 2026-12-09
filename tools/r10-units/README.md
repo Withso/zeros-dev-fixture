@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, and pressure.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -16,6 +16,7 @@ python3 tools/r10-units/units.py 1 ha m2
 python3 tools/r10-units/units.py 1 MiB MB
 python3 tools/r10-units/units.py 1 kWh MJ
 python3 tools/r10-units/units.py 1 atm bar
+python3 tools/r10-units/units.py 1 hp W
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -80,7 +81,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, or `pressure`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, or `power`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -324,10 +325,34 @@ python3 tools/r10-units/units.py 1 atm bar
 1.01325
 ```
 
+Power is based on the watt. A kilowatt is 1000 W and a megawatt is 1000 kW.
+Mechanical horsepower is 550 ft·lbf/s. Metric horsepower, also written `PS`
+or `cv`, is 75 kgf·m/s, which is 735.49875 W. `BTUh` is one International
+Table BTU per hour. Names ignore case, so `MW` is the megawatt.
+
+| Unit | Symbol | Watts |
+| --- | --- | --- |
+| watt | W | 1 |
+| kilowatt | kW | 1000 |
+| megawatt | MW | 1000000 |
+| horsepower | hp | 745.69987158227022 |
+| metric horsepower | PS | 735.49875 |
+| BTU per hour | BTUh | 1055.05585262/3600 |
+
+One mechanical horsepower is 745.699871582 W when shown to 12 significant digits:
+
+```sh
+python3 tools/r10-units/units.py 1 hp W
+```
+
+```text
+745.699871582
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`, and
-`pascal`.
+`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
+`pascal`, and `watt`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -384,14 +409,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, cubic metres, square metres, bytes, joules, or pascals. `per` is
+metres per second, cubic metres, square metres, bytes, joules, pascals, or watts. `per` is
 3600 for kilometres per hour, miles per hour, and knots, and 1 for every other
 scale unit. Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, and pressure. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, and power. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical
