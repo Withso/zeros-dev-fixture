@@ -58,3 +58,17 @@ test("CLI --keep-case flag preserves case", () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, "My_Title\n");
 });
+
+test("noAnd drops ampersands instead of spelling them out", () => {
+  assert.equal(slugify("Salt & Pepper", { noAnd: true }), "salt-pepper");
+});
+
+test("noAnd handles ampersands with no surrounding spaces", () => {
+  assert.equal(slugify("R&D&Q", { noAnd: true }), "r-d-q");
+});
+
+test("CLI --no-and flag drops ampersands", () => {
+  const r = run(["--no-and", "Tom", "&", "Jerry"]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "tom-jerry\n");
+});
