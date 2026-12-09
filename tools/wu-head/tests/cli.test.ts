@@ -189,6 +189,35 @@ test("numbers stdin and script output", async () => {
   assert.equal(stderr, "");
 });
 
+test("prints a filename header before the first lines", async () => {
+  const file = await writeSample("sample.txt", "one\ntwo\nthree\n");
+  assert.equal(await runHead(["-v", "-n", "2", file]), 0);
+  assert.deepEqual(out, [`==> ${file} <==`, "one", "two"]);
+  assert.deepEqual(err, []);
+});
+
+test("prints the header before numbered tail lines", async () => {
+  const file = await writeSample("sample.txt", "one\ntwo\nthree\nfour\n");
+  assert.equal(await runHead(["--verbose", "--tail", "-N", "-n", "2", file]), 0);
+  assert.deepEqual(out, [`==> ${file} <==`, "3\tthree", "4\tfour"]);
+  assert.deepEqual(err, []);
+});
+
+test("names standard input and still prints a header when nothing is selected", async () => {
+  assert.equal(await runHead(["-v", "-n", "1"], "a\nb\n"), 0);
+  assert.deepEqual(out, ["==> standard input <==", "a"]);
+
+  out = [];
+  assert.equal(await runHead(["--verbose", "-n", "0"], ""), 0);
+  assert.deepEqual(out, ["==> standard input <=="]);
+
+  const file = await writeSample("notes.txt", "l1\nl2\n");
+  const cli = join(import.meta.dirname, "../src/cli.ts");
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, "-v", "-n", "1", file]);
+  assert.equal(stdout, `==> ${file} <==\nl1\n`);
+  assert.equal(stderr, "");
+});
+
 test("runs as a script", async () => {
   const file = await writeSample("notes.txt", "l1\nl2\nl3\nl4\nl5\n");
   const cli = join(import.meta.dirname, "../src/cli.ts");

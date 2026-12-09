@@ -1,16 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { selectLines } from "./lines.ts";
 
-const USAGE = `Usage: wu-head [-n <count>] [-N] [--tail] [file]
+const USAGE = `Usage: wu-head [-n <count>] [-N] [-v] [--tail] [file]
 
 Print the first <count> lines of a file (default 10).
 --tail prints the last <count> lines instead.
 -N prefixes each printed line with its original line number.
+-v prints a header naming the file before those lines.
 Omit the file, or pass -, to read standard input.
 
 Options:
   -n, --lines <count>   How many lines to print (0 or more)
   -N, --number          Prefix each line with its 1-based line number
+  -v, --verbose         Print a "==> name <==" header before the lines
   --tail                Print the last lines instead of the first
   -h, --help            Show this help`;
 
@@ -25,6 +27,7 @@ interface ParsedArgs {
   count: number;
   tail: boolean;
   number: boolean;
+  verbose: boolean;
   file?: string;
 }
 
@@ -51,16 +54,22 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     return 1;
   }
 
+  if (parsed.verbose) out(`==> ${sourceLabel(parsed.file)} <==`);
   for (const line of selectLines(text, parsed.count, parsed.tail)) {
     out(parsed.number ? `${line.number}\t${line.text}` : line.text);
   }
   return 0;
 }
 
+function sourceLabel(file: string | undefined): string {
+  return file === undefined || file === "-" ? "standard input" : file;
+}
+
 function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; message: string } {
   let count = 10;
   let tail = false;
   let number = false;
+  let verbose = false;
   let file: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -71,6 +80,10 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
     }
     if (arg === "--number" || arg === "-N") {
       number = true;
+      continue;
+    }
+    if (arg === "--verbose" || arg === "-v") {
+      verbose = true;
       continue;
     }
 
@@ -92,7 +105,7 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
     file = arg;
   }
 
-  return { ok: true, count, tail, number, file };
+  return { ok: true, count, tail, number, verbose, file };
 }
 
 type CountFlag =
