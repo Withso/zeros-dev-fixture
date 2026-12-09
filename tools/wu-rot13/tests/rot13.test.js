@@ -166,6 +166,47 @@ test("lower keeps stdin and file layout", async () => {
   }
 });
 
+test("no-newline omits the trailing newline on text arguments", async () => {
+  const result = await runCli(["--no-newline", "Hello,", "World!"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "Uryyb, Jbeyq!");
+
+  const short = await runCli(["-n", "Hello"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "Uryyb");
+});
+
+test("no-newline still applies shift, decode, and lower", async () => {
+  const encoded = await runCli(["-n", "--shift", "1", "--lower", "Zebra"]);
+  assert.equal(encoded.code, 0);
+  assert.equal(encoded.stderr, "");
+  assert.equal(encoded.stdout, "afcsb");
+
+  const decoded = await runCli(["--no-newline", "--decode", "--shift", "5", "Fyyfhp fy ifbs"]);
+  assert.equal(decoded.code, 0);
+  assert.equal(decoded.stdout, "Attack at dawn");
+});
+
+test("no-newline leaves stdin and file bytes unchanged", async () => {
+  const piped = await runCli(["-n"], "AbZ\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "NoM\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-nonewline-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go left.", "utf8");
+    const result = await runCli(["--no-newline", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "Tb yrsg.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);

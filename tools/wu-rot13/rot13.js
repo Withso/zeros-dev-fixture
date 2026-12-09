@@ -12,14 +12,16 @@ Rotate ASCII letters by a Caesar shift. The default shift is 13 (ROT13).
 Every other character is copied unchanged. A shift of 13 is its own
 inverse; for any other shift, --decode applies the opposite rotation.
 
-Text arguments are joined with spaces and printed with a trailing newline.
-If no text is given, stdin is read and written without an added newline.
---file reads a UTF-8 file the same way and cannot be combined with text.
+Text arguments are joined with spaces and printed with a trailing newline,
+unless --no-newline is set. If no text is given, stdin is read and written
+without an added newline. --file reads a UTF-8 file the same way and cannot
+be combined with text.
 
 Options:
   -s, --shift <n>    Rotate by n letters (default 13). Any integer; modulo 26.
   -d, --decode       Apply the inverse of --shift.
   -l, --lower        Lowercase the transformed text.
+  -n, --no-newline   Do not add a trailing newline to text arguments.
   -f, --file <path>  Read input from a UTF-8 file.
   -h, --help         Print this help and exit.
   -V, --version      Print the version and exit.
@@ -67,6 +69,7 @@ export function parseArgs(argv) {
   let shift = 13;
   let decode = false;
   let lower = false;
+  let noNewline = false;
   let file = null;
   let help = false;
   let version = false;
@@ -94,6 +97,10 @@ export function parseArgs(argv) {
       lower = true;
       continue;
     }
+    if (arg === "-n" || arg === "--no-newline") {
+      noNewline = true;
+      continue;
+    }
     if (arg === "-s" || arg === "--shift" || arg.startsWith("--shift=")) {
       const value = arg.startsWith("--shift=") ? arg.slice("--shift=".length) : args[++i];
       shift = parseShift(value);
@@ -117,7 +124,7 @@ export function parseArgs(argv) {
     throw new Error("pass text or --file, not both");
   }
 
-  return { help, version, shift, decode, lower, file, text };
+  return { help, version, shift, decode, lower, noNewline, file, text };
 }
 
 function readInputFile(path) {
@@ -174,7 +181,7 @@ export async function run(argv, io = {}) {
       input = readFile(opts.file);
     } else if (opts.text.length > 0) {
       input = opts.text.join(" ");
-      addNewline = true;
+      addNewline = !opts.noNewline;
     } else {
       input = await readIn();
     }
