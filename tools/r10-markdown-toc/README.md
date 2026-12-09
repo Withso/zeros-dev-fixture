@@ -55,6 +55,13 @@ one file. `--json` prints those results as JSON on standard output. A
 directory adds the `.md` files in that folder, sorted by name, and does not
 search subfolders.
 
+`--fix` repairs skipped heading levels. A heading that jumps from `h1` to
+`h3` becomes `h2`, and the next heading is compared with that repaired
+level. Empty headings stay empty. Headings inside fenced code, comments,
+and the table of contents stay as they are, and the table of contents is
+not rewritten. Changed files are reported as `updated <file>`. `--fix
+--dry-run` prints the repair as a diff and does not write.
+
 `--fix-links` rewrites a broken link that points at a heading in the same
 file. The replacement is the heading anchor with the smallest edit distance.
 When two anchors are equally close, the earlier heading wins. Links that
@@ -78,6 +85,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
 | `--format <name>` | With `--check`, report stale files as `json` or `markdown`, including why each one is out of date. |
 | `--lint` | Report skipped heading levels, empty headings, and duplicate titles across files. Do not write. |
+| `--fix` | Raise skipped headings so each one is only one level deeper than the heading before it. |
 | `--json` | Print `--lint` results as JSON on standard output. |
 | `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |
 | `--dry-run` | Print a unified diff of the update and do not write. |

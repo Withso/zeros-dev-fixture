@@ -42,6 +42,7 @@ describe("command line", () => {
         assert.match(text, /--lint/);
         assert.match(text, /--json/);
         assert.match(text, /--dry-run/);
+        assert.match(text, /^  --fix /m);
         assert.match(text, /--fix-links/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
@@ -118,6 +119,12 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--format", "json", "a.md"]), /--format requires --check/);
     assert.throws(() => parseArgs(["--format", "yaml", "a.md"]), /--format expects json or markdown, got yaml/);
     assert.equal(parseArgs(["--check", "--format", "markdown", "--format=json", "a.md"]).format, "json");
+    assert.throws(() => parseArgs(["--fix=1", "a.md"]), /--fix does not take a value/);
+    assert.throws(() => parseArgs(["--fix", "--check", "a.md"]), /--fix cannot be combined with --check/);
+    assert.throws(() => parseArgs(["--fix", "--lint", "a.md"]), /--fix cannot be combined with --lint/);
+    assert.throws(() => parseArgs(["--fix", "--stdout", "a.md"]), /--fix cannot be combined with --stdout/);
+    assert.throws(() => parseArgs(["--fix", "--links-only", "--output", "index.md", "docs"]), /--fix cannot be combined with --links-only/);
+    assert.throws(() => parseArgs(["--fix", "--fix-links", "a.md"]), /--fix cannot be combined with --fix-links/);
     assert.throws(() => parseArgs(["--fix-links=1", "a.md"]), /--fix-links does not take a value/);
     assert.throws(() => parseArgs(["--fix-links", "--check", "a.md"]), /--fix-links cannot be combined with --check/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
@@ -432,6 +439,44 @@ describe("command line", () => {
       assert.ok(indexJson[0]?.details.includes("unexpected line: stale"));
       assert.equal(readFileSync(notes, "utf8"), original);
       assert.equal(readFileSync(index, "utf8"), "stale\n");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("--fix repairs skipped levels and --dry-run prints the diff", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r10-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = "# Title\n\n### Jump\n\n##### Wide\n\n```\n### Hidden\n```\n";
+      const repaired = "# Title\n\n## Jump\n\n### Wide\n\n```\n### Hidden\n```\n";
+      writeFileSync(path, original);
+      const preview = runCli(["--fix", "--dry-run", path]);
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.equal(preview.stderr, "");
+      assert.ok(preview.stdout.startsWith(`--- ${path}\n+++ ${path}\n`));
+      assert.match(preview.stdout, /\n-### Jump\n\+## Jump\n/);
+      assert.match(preview.stdout, /\n-##### Wide\n\+### Wide\n/);
+      assert.doesNotMatch(preview.stdout, /[-+]### Hidden/);
+      assert.equal(readFileSync(path, "utf8"), original);
+
+      const applied = runCli(["--fix", path]);
+      assert.equal(applied.status, 0, applied.stderr);
+      assert.equal(applied.stdout, `updated ${path}\n`);
+      assert.equal(readFileSync(path, "utf8"), repaired);
+      const again = runCli(["--fix", path]);
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "");
+      assert.equal(readFileSync(path, "utf8"), repaired);
+
+      const lint = runCli(["--lint", path]);
+      assert.equal(lint.status, 0, lint.stderr);
+      assert.equal(lint.stderr, "");
+
+      const tocPreview = runCli(["--dry-run", path]);
+      assert.equal(tocPreview.status, 0, tocPreview.stderr);
+      assert.match(tocPreview.stdout, /<!-- r10-markdown-toc:start -->/);
+      assert.equal(readFileSync(path, "utf8"), repaired);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

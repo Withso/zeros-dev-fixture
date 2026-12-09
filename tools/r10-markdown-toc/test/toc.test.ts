@@ -10,6 +10,7 @@ import {
   checkIndex,
   checkMarkdown,
   fixHeadingLinks,
+  fixSkippedHeadings,
   formatCheckReport,
   formatLintJson,
   headingPlainText,
@@ -376,6 +377,64 @@ describe("lint", () => {
       },
     ]);
     assert.equal(formatLintJson(emptyTitles), `${JSON.stringify(emptyTitles, null, 2)}\n`);
+  });
+});
+
+describe("fix headings", () => {
+  test("raises skipped headings and leaves fences, comments, and the list alone", () => {
+    const source = doc([
+      "# Title",
+      "",
+      "### Jump",
+      "",
+      "##### Wide",
+      "",
+      "  ##### Kept ##",
+      "",
+      "######",
+      "",
+      "```",
+      "### Hidden",
+      "```",
+      "",
+      "<!-- r10-markdown-toc:start -->",
+      "### Listed",
+      "<!-- r10-markdown-toc:end -->",
+    ]);
+    const fixed = fixSkippedHeadings(source);
+    assert.equal(
+      fixed,
+      doc([
+        "# Title",
+        "",
+        "## Jump",
+        "",
+        "### Wide",
+        "",
+        "  #### Kept ##",
+        "",
+        "#####",
+        "",
+        "```",
+        "### Hidden",
+        "```",
+        "",
+        "<!-- r10-markdown-toc:start -->",
+        "### Listed",
+        "<!-- r10-markdown-toc:end -->",
+      ]),
+    );
+    assert.deepEqual(
+      lintDocuments([{ file: "notes.md", markdown: fixed }]).filter((issue) => issue.rule === "skipped-heading-level"),
+      [],
+    );
+    assert.deepEqual(lintDocuments([{ file: "notes.md", markdown: fixed }]), [
+      { file: "notes.md", line: 9, rule: "empty-heading", message: "empty heading" },
+    ]);
+    assert.equal(fixSkippedHeadings(fixed), fixed);
+    assert.equal(fixSkippedHeadings("### First\r\n\r\n##### Next\r\n"), "### First\r\n\r\n#### Next\r\n");
+    const setext = doc(["Title", "=====", "", "### Deep"]);
+    assert.equal(fixSkippedHeadings(setext), doc(["Title", "=====", "", "## Deep"]));
   });
 });
 
