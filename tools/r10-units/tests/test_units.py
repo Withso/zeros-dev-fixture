@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, time, speed, volume, and area converter."""
+"""Tests for the length, mass, temperature, time, speed, volume, area, and data converter."""
 
 import contextlib
 import io
@@ -132,6 +132,21 @@ EXPECTED_LIST = (
     "  yd2   square yard\n"
     "  ac    acre\n"
     "  mi2   square mile\n"
+    "\n"
+    "data\n"
+    "  bit   bit\n"
+    "  byte  byte\n"
+    "  kbit  kilobit\n"
+    "  Mbit  megabit\n"
+    "  Gbit  gigabit\n"
+    "  kB    kilobyte\n"
+    "  MB    megabyte\n"
+    "  GB    gigabyte\n"
+    "  TB    terabyte\n"
+    "  KiB   kibibyte\n"
+    "  MiB   mebibyte\n"
+    "  GiB   gibibyte\n"
+    "  TiB   tebibyte\n"
 )
 
 
@@ -211,6 +226,8 @@ class CatalogTests(unittest.TestCase):
                 "m/s", "cm/s", "ft/s", "km/h", "mph", "kn",
                 "m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal",
                 "mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2",
+                "bit", "byte", "kbit", "Mbit", "Gbit", "kB", "MB", "GB", "TB",
+                "KiB", "MiB", "GiB", "TiB",
             ],
         )
         factors = {
@@ -265,7 +282,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 57)
+        self.assertEqual(len(payload), 70)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -614,6 +631,78 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("area")))
         self.assertEqual(listed.stdout, run_cli("--list", "area").stdout)
+
+
+class DataTests(unittest.TestCase):
+    def test_decimal_and_binary_byte_ratios(self):
+        cases = (
+            ("1", "byte", "bit", "8"),
+            ("8", "bit", "byte", "1"),
+            ("1", "kB", "byte", "1000"),
+            ("1", "KiB", "byte", "1024"),
+            ("1", "MB", "kB", "1000"),
+            ("1", "MiB", "KiB", "1024"),
+            ("1", "MiB", "MB", "1.048576"),
+            ("1", "GB", "MB", "1000"),
+            ("1", "GiB", "MiB", "1024"),
+            ("1", "GiB", "MB", "1073.741824"),
+            ("1", "TB", "GB", "1000"),
+            ("1", "TiB", "GiB", "1024"),
+            ("1", "Mbit", "byte", "125000"),
+            ("1", "MB", "Mbit", "8"),
+            ("1", "kbit", "byte", "125"),
+            ("1", "KiB", "bit", "8192"),
+            ("1", "GB", "Gbit", "8"),
+            ("1", "KB", "byte", "1000"),
+            ("1", "megabit", "kilobyte", "125"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "data")
+                self.assertEqual(result.from_unit, units.resolve_unit(src).symbol)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_case_folds_bytes_and_keeps_megabits_distinct(self):
+        self.assertIs(units.resolve_unit("mb"), units.resolve_unit("MB"))
+        self.assertIs(units.resolve_unit("kb"), units.resolve_unit("kB"))
+        self.assertEqual(units.resolve_unit("Mbit").symbol, "Mbit")
+        self.assertEqual(units.convert("1", "mb", "kB").value, "1000")
+        self.assertEqual(units.convert("1", "mbit", "byte").value, "125000")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: B\Z"):
+            units.resolve_unit("B")
+
+    def test_data_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("bit").factor, Decimal("0.125"))
+        self.assertEqual(units.resolve_unit("byte").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kB").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MB").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("GB").factor, Decimal(1000000000))
+        self.assertEqual(units.resolve_unit("TB").factor, Decimal(1000000000000))
+        self.assertEqual(units.resolve_unit("KiB").factor, Decimal(1024))
+        self.assertEqual(units.resolve_unit("MiB").factor, Decimal(1048576))
+        self.assertEqual(units.resolve_unit("GiB").factor, Decimal(1073741824))
+        self.assertEqual(units.resolve_unit("TiB").factor, Decimal(1099511627776))
+        self.assertEqual(units.resolve_unit("kbit").factor, Decimal(125))
+        self.assertEqual(units.resolve_unit("Mbit").factor, Decimal(125000))
+        self.assertEqual(units.resolve_unit("Gbit").factor, Decimal(125000000))
+        for unit in units.list_units("data"):
+            self.assertEqual(unit.per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert byte \(data\) to m \(length\)"):
+            units.convert("1", "byte", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not data"):
+            units.convert("1", "KiB", "MB", delta=True)
+
+    def test_cli_data(self):
+        self.assertEqual(run_cli("1", "MiB", "KiB").stdout, "1024\n")
+        self.assertEqual(run_cli("1", "MiB", "MB").stdout, "1.048576\n")
+        self.assertEqual(run_cli("1", "MB", "to", "Mbit").stdout, "8\n")
+        listed = run_cli("list", "data")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("data")))
+        self.assertEqual(listed.stdout, run_cli("--list", "data").stdout)
 
 
 class CliTests(unittest.TestCase):

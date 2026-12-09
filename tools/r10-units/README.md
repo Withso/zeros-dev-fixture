@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, and area.
+Convert length, mass, temperature, time, speed, volume, area, and data.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -13,6 +13,7 @@ python3 tools/r10-units/units.py --delta 1 C F
 python3 tools/r10-units/units.py 60 mph km/h
 python3 tools/r10-units/units.py 1 gal L
 python3 tools/r10-units/units.py 1 ha m2
+python3 tools/r10-units/units.py 1 MiB MB
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -77,7 +78,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, or `area`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, or `data`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -233,9 +234,41 @@ python3 tools/r10-units/units.py 1 ha m2
 10000
 ```
 
+Data is based on the byte. Decimal prefixes are powers of 1000, and binary
+prefixes are powers of 1024. A megabyte is 1,000,000 bytes. A mebibyte is
+1,048,576 bytes. Bits are spelled `bit`, `kbit`, `Mbit`, and `Gbit`. Names
+ignore case, so `MB` and `mb` are both the megabyte, and a bare `B` is not a
+unit.
+
+| Unit | Symbol | Bytes |
+| --- | --- | --- |
+| bit | bit | 0.125 |
+| byte | byte | 1 |
+| kilobit | kbit | 125 |
+| megabit | Mbit | 125000 |
+| gigabit | Gbit | 125000000 |
+| kilobyte | kB | 1000 |
+| megabyte | MB | 1000000 |
+| gigabyte | GB | 1000000000 |
+| terabyte | TB | 1000000000000 |
+| kibibyte | KiB | 1024 |
+| mebibyte | MiB | 1048576 |
+| gibibyte | GiB | 1073741824 |
+| tebibyte | TiB | 1099511627776 |
+
+One mebibyte is 1.048576 megabytes:
+
+```sh
+python3 tools/r10-units/units.py 1 MiB MB
+```
+
+```text
+1.048576
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, `knots`, `liter`, `cc`, `hectare`, and `acre`.
+`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, and `megabyte`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -292,14 +325,16 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, cubic metres, or square metres. `per` is 3600 for kilometres
-per hour, miles per hour, and knots, and 1 for every other scale unit.
-Temperature units have no factor.
+metres per second, cubic metres, square metres, or bytes. `per` is 3600 for
+kilometres per hour, miles per hour, and knots, and 1 for every other scale
+unit. Temperature units have no factor.
 
 ## Limitations
 
-The converter covers length, mass, temperature, time, speed, volume, and area.
-The ounce and pound are international avoirdupois mass units. The tonne is 1000 kg.
+The converter covers length, mass, temperature, time, speed, volume, area, and
+data. Decimal byte prefixes are powers of 1000, and binary prefixes are powers
+of 1024. The ounce and pound are international avoirdupois mass units. The
+tonne is 1000 kg.
 Gallons, quarts, pints, cups, and fluid ounces are US liquid measures.
 Temperatures below absolute zero are converted as numbers on the scale. The
 default result stops at 12 significant digits; pass `--sig` or `--precision`

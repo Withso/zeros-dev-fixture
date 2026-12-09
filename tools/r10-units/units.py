@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, and area.
+"""Convert length, mass, temperature, time, speed, volume, area, and data.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r10-units/README.md.
@@ -33,7 +33,7 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area")
+QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area", "data")
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -56,6 +56,11 @@ _SQUARE_FOOT_M2 = _FOOT_M ** 2
 _SQUARE_YARD_M2 = _YARD_M ** 2
 _SQUARE_MILE_M2 = _MILE_M ** 2
 _ACRE_M2 = Decimal(43560) * _SQUARE_FOOT_M2
+# Decimal prefixes are powers of 1000. Binary prefixes are powers of 1024.
+_KIBIBYTE = Decimal(1024)
+_MEBIBYTE = _KIBIBYTE ** 2
+_GIBIBYTE = _KIBIBYTE ** 3
+_TEBIBYTE = _KIBIBYTE ** 4
 
 _POUND_KG = Decimal("0.45359237")
 _OUNCE_KG = _POUND_KG / Decimal(16)
@@ -87,8 +92,9 @@ examples:
   units.py 1 m/s km/h
   units.py 1 gal L
   units.py 1 ac m2
+  units.py 1 MiB MB
   units.py list
-  units.py list area
+  units.py list data
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -98,6 +104,7 @@ digits after the decimal. list prints the catalog, or one quantity.
 Speed uses metres per second, including mph, km/h, and knots.
 Volume uses cubic metres. Litres are metric, and gallons are US liquid gallons.
 Area uses square metres. An acre is 43560 square feet.
+Data uses bytes. kB is 1000 bytes and KiB is 1024. Megabits are written Mbit.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r10-units/README.md.
@@ -113,9 +120,9 @@ class Unit:
     """One named unit.
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
-    seconds, metres per second, cubic metres, or square metres. ``per`` is 1
-    except when a speed is defined per hour. Temperature units have no factor
-    because the scales use offsets.
+    seconds, metres per second, cubic metres, square metres, or bytes. ``per``
+    is 1 except when a speed is defined per hour. Temperature units have no
+    factor because the scales use offsets.
     """
 
     symbol: str
@@ -347,6 +354,19 @@ _UNITS: tuple[Unit, ...] = (
     _unit("yd2", "square yard", "area", _SQUARE_YARD_M2, "square yards", "sq yd", "yd^2"),
     _unit("ac", "acre", "area", _ACRE_M2, "acres"),
     _unit("mi2", "square mile", "area", _SQUARE_MILE_M2, "square miles", "sq mi", "mi^2"),
+    _unit("bit", "bit", "data", "0.125", "bits"),
+    _unit("byte", "byte", "data", "1", "bytes"),
+    _unit("kbit", "kilobit", "data", "125", "kilobits"),
+    _unit("Mbit", "megabit", "data", "125000", "megabits"),
+    _unit("Gbit", "gigabit", "data", "125000000", "gigabits"),
+    _unit("kB", "kilobyte", "data", "1000", "kilobytes"),
+    _unit("MB", "megabyte", "data", "1000000", "megabytes"),
+    _unit("GB", "gigabyte", "data", "1000000000", "gigabytes"),
+    _unit("TB", "terabyte", "data", "1000000000000", "terabytes"),
+    _unit("KiB", "kibibyte", "data", _KIBIBYTE, "kibibytes"),
+    _unit("MiB", "mebibyte", "data", _MEBIBYTE, "mebibytes"),
+    _unit("GiB", "gibibyte", "data", _GIBIBYTE, "gibibytes"),
+    _unit("TiB", "tebibyte", "data", _TEBIBYTE, "tebibytes"),
 )
 
 
@@ -720,7 +740,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, or area",
+        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, area, or data",
     )
     parser.add_argument(
         "terms",
