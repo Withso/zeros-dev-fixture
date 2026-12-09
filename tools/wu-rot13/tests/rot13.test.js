@@ -124,6 +124,48 @@ test("reads a UTF-8 file exactly", async () => {
   }
 });
 
+test("lower prints rotated text in lowercase", async () => {
+  const result = await runCli(["--lower", "Hello,", "World!"]);
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, "uryyb, jbeyq!\n");
+
+  const short = await runCli(["-l", "Hello"]);
+  assert.equal(short.code, 0);
+  assert.equal(short.stdout, "uryyb\n");
+});
+
+test("lower applies after a caesar shift or decode", async () => {
+  const encoded = await runCli(["-l", "--shift", "1", "Zebra", "É"]);
+  assert.equal(encoded.code, 0);
+  assert.equal(encoded.stderr, "");
+  assert.equal(encoded.stdout, "afcsb é\n");
+
+  const decoded = await runCli(["--decode", "--shift", "1", "--lower"], "Afcsb É");
+  assert.equal(decoded.code, 0);
+  assert.equal(decoded.stderr, "");
+  assert.equal(decoded.stdout, "zebra é");
+});
+
+test("lower keeps stdin and file layout", async () => {
+  const piped = await runCli(["-l"], "AbZ\n");
+  assert.equal(piped.code, 0);
+  assert.equal(piped.stderr, "");
+  assert.equal(piped.stdout, "nom\n");
+
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-lower-"));
+  try {
+    const path = join(dir, "note.txt");
+    writeFileSync(path, "Go Left.", "utf8");
+    const result = await runCli(["--lower", "--file", path]);
+    assert.equal(result.code, 0);
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout, "tb yrsg.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);

@@ -12,7 +12,7 @@ node tools/wu-rot13/rot13.js --decode --shift 3 "def"
 printf '%s' 'Secret' | node tools/wu-rot13/rot13.js
 ```
 
-`A-Z` and `a-z` rotate by the shift (default 13). Digits, punctuation, whitespace, and every other character stay in place. ROT13 is its own inverse. `--decode` applies the opposite shift, which matters when the shift is not 13.
+`A-Z` and `a-z` rotate by the shift (default 13). Digits, punctuation, whitespace, and every other character stay in place. ROT13 is its own inverse. `--decode` applies the opposite shift, which matters when the shift is not 13. `--lower` (or `-l`) lowercases the transformed text after the rotation.
 
 Text arguments are joined with spaces and printed with a trailing newline. With no text arguments, the program reads stdin and writes the transformed text without adding a newline. `--file` reads a UTF-8 file the same way. `--` treats the remaining arguments as text, so a value such as `--shift` can be encoded.
 

@@ -19,6 +19,7 @@ If no text is given, stdin is read and written without an added newline.
 Options:
   -s, --shift <n>    Rotate by n letters (default 13). Any integer; modulo 26.
   -d, --decode       Apply the inverse of --shift.
+  -l, --lower        Lowercase the transformed text.
   -f, --file <path>  Read input from a UTF-8 file.
   -h, --help         Print this help and exit.
   -V, --version      Print the version and exit.
@@ -65,6 +66,7 @@ export function parseArgs(argv) {
   const args = argv.slice(2);
   let shift = 13;
   let decode = false;
+  let lower = false;
   let file = null;
   let help = false;
   let version = false;
@@ -86,6 +88,10 @@ export function parseArgs(argv) {
     }
     if (arg === "-d" || arg === "--decode") {
       decode = true;
+      continue;
+    }
+    if (arg === "-l" || arg === "--lower") {
+      lower = true;
       continue;
     }
     if (arg === "-s" || arg === "--shift" || arg.startsWith("--shift=")) {
@@ -111,7 +117,7 @@ export function parseArgs(argv) {
     throw new Error("pass text or --file, not both");
   }
 
-  return { help, version, shift, decode, file, text };
+  return { help, version, shift, decode, lower, file, text };
 }
 
 function readInputFile(path) {
@@ -178,7 +184,9 @@ export async function run(argv, io = {}) {
     return 2;
   }
 
-  writeOut(caesar(input, shift) + (addNewline ? "\n" : ""));
+  let output = caesar(input, shift);
+  if (opts.lower) output = output.toLowerCase();
+  writeOut(output + (addNewline ? "\n" : ""));
   return 0;
 }
 
