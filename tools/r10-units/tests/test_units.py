@@ -1,0 +1,537 @@
+"""Tests for the length, mass, temperature, and time converter."""
+
+import contextlib
+import io
+import json
+import re
+import subprocess
+import sys
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+
+TOOL = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOL))
+
+import units
+
+
+# 15 length, 10 mass, 8 temperature, and 7 time conversions.
+CONVERSIONS = (
+    ("1", "km", "m", "1000"),
+    ("1", "m", "cm", "100"),
+    ("1", "m", "mm", "1000"),
+    ("1", "cm", "mm", "10"),
+    ("1", "in", "cm", "2.54"),
+    ("12", "in", "ft", "1"),
+    ("3", "ft", "yd", "1"),
+    ("1", "ft", "m", "0.3048"),
+    ("1", "yd", "m", "0.9144"),
+    ("1", "mi", "m", "1609.344"),
+    ("1", "mi", "km", "1.609344"),
+    ("1", "nmi", "m", "1852"),
+    ("1", "m", "nm", "1000000000"),
+    ("1", "m", "um", "1000000"),
+    ("1", "km", "cm", "100000"),
+    ("1", "kg", "g", "1000"),
+    ("1", "g", "mg", "1000"),
+    ("1", "kg", "mg", "1000000"),
+    ("1", "t", "kg", "1000"),
+    ("1", "lb", "kg", "0.45359237"),
+    ("16", "oz", "lb", "1"),
+    ("1", "oz", "g", "28.349523125"),
+    ("1", "st", "lb", "14"),
+    ("1", "st", "kg", "6.35029318"),
+    ("1", "g", "ug", "1000000"),
+    ("0", "C", "F", "32"),
+    ("100", "C", "F", "212"),
+    ("32", "F", "C", "0"),
+    ("212", "F", "C", "100"),
+    ("0", "C", "K", "273.15"),
+    ("0", "K", "C", "-273.15"),
+    ("32", "F", "K", "273.15"),
+    ("-40", "C", "F", "-40"),
+    ("1", "min", "s", "60"),
+    ("1", "h", "min", "60"),
+    ("1", "h", "s", "3600"),
+    ("1", "d", "h", "24"),
+    ("1", "wk", "d", "7"),
+    ("1", "s", "ms", "1000"),
+    ("1", "ms", "us", "1000"),
+)
+
+EXPECTED_LIST = (
+    "length\n"
+    "  nm   nanometre\n"
+    "  um   micrometre\n"
+    "  mm   millimetre\n"
+    "  cm   centimetre\n"
+    "  m    metre\n"
+    "  km   kilometre\n"
+    "  in   inch\n"
+    "  ft   foot\n"
+    "  yd   yard\n"
+    "  mi   mile\n"
+    "  nmi  nautical mile\n"
+    "\n"
+    "mass\n"
+    "  ug   microgram\n"
+    "  mg   milligram\n"
+    "  g    gram\n"
+    "  kg   kilogram\n"
+    "  t    tonne\n"
+    "  oz   ounce\n"
+    "  lb   pound\n"
+    "  st   stone\n"
+    "\n"
+    "temperature\n"
+    "  C    celsius\n"
+    "  F    fahrenheit\n"
+    "  K    kelvin\n"
+    "\n"
+    "time\n"
+    "  ns   nanosecond\n"
+    "  us   microsecond\n"
+    "  ms   millisecond\n"
+    "  s    second\n"
+    "  min  minute\n"
+    "  h    hour\n"
+    "  d    day\n"
+    "  wk   week\n"
+)
+
+
+def run_cli(*args):
+    return subprocess.run(
+        [sys.executable, str(TOOL / "units.py"), *map(str, args)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=30,
+    )
+
+
+class ConversionTests(unittest.TestCase):
+    def test_table_lists_40_conversions(self):
+        self.assertEqual(len(CONVERSIONS), 40)
+        triples = [(value, src, dst) for value, src, dst, _ in CONVERSIONS]
+        self.assertEqual(len(triples), len(set(triples)))
+        counts = {}
+        for _, src, dst, _ in CONVERSIONS:
+            source = units.resolve_unit(src)
+            target = units.resolve_unit(dst)
+            self.assertEqual(source.quantity, target.quantity)
+            counts[source.quantity] = counts.get(source.quantity, 0) + 1
+        self.assertEqual(
+            counts,
+            {"length": 15, "mass": 10, "temperature": 8, "time": 7},
+        )
+
+    def test_each_conversion_has_its_own_test(self):
+        names = [
+            name
+            for name in dir(self)
+            if re.fullmatch(r"test_\d{2}_(?:length|mass|temperature|time)_.+_to_.+", name)
+        ]
+        self.assertEqual(len(names), 40)
+
+
+def _conversion_test(value, src, dst, expected):
+    def test(self):
+        result = units.convert(value, src, dst)
+        source = units.resolve_unit(src)
+        target = units.resolve_unit(dst)
+        self.assertEqual(result.quantity, source.quantity)
+        self.assertEqual(result.from_unit, source.symbol)
+        self.assertEqual(result.to_unit, target.symbol)
+        self.assertEqual(result.input, value)
+        self.assertEqual(result.value, expected)
+        self.assertEqual(result.amount, Decimal(expected))
+        self.assertFalse(result.delta)
+        back = units.convert(result.value, dst, src)
+        self.assertEqual(back.value, value)
+        self.assertEqual(back.amount, Decimal(value))
+
+    test.__doc__ = f"{value} {src} = {expected} {dst}"
+    return test
+
+
+for _index, (_value, _src, _dst, _expected) in enumerate(CONVERSIONS, start=1):
+    _quantity = units.resolve_unit(_src).quantity
+    _name = f"test_{_index:02d}_{_quantity}_{_src}_to_{_dst}"
+    setattr(ConversionTests, _name, _conversion_test(_value, _src, _dst, _expected))
+
+
+class CatalogTests(unittest.TestCase):
+    maxDiff = None
+
+    def test_symbols_and_base_factors(self):
+        self.assertEqual(
+            [unit.symbol for unit in units.list_units()],
+            [
+                "nm", "um", "mm", "cm", "m", "km", "in", "ft", "yd", "mi", "nmi",
+                "ug", "mg", "g", "kg", "t", "oz", "lb", "st",
+                "C", "F", "K",
+                "ns", "us", "ms", "s", "min", "h", "d", "wk",
+            ],
+        )
+        factors = {
+            "nm": "1e-9",
+            "um": "1e-6",
+            "mm": "0.001",
+            "cm": "0.01",
+            "m": "1",
+            "km": "1000",
+            "in": "0.0254",
+            "ft": "0.3048",
+            "yd": "0.9144",
+            "mi": "1609.344",
+            "nmi": "1852",
+            "ug": "1e-9",
+            "mg": "0.000001",
+            "g": "0.001",
+            "kg": "1",
+            "t": "1000",
+            "oz": "0.028349523125",
+            "lb": "0.45359237",
+            "st": "6.35029318",
+            "ns": "1e-9",
+            "us": "0.000001",
+            "ms": "0.001",
+            "s": "1",
+            "min": "60",
+            "h": "3600",
+            "d": "86400",
+            "wk": "604800",
+        }
+        for symbol, factor in factors.items():
+            self.assertEqual(units.resolve_unit(symbol).factor, Decimal(factor))
+        for symbol in ("C", "F", "K"):
+            self.assertIsNone(units.resolve_unit(symbol).factor)
+
+    def test_every_registered_name_resolves(self):
+        for unit in units.list_units():
+            for name in (unit.symbol, unit.name, *unit.aliases):
+                with self.subTest(name=name):
+                    self.assertIs(units.resolve_unit(name), unit)
+                    self.assertIs(units.resolve_unit(name.upper()), unit)
+                    self.assertIs(units.resolve_unit(f"  {name}  "), unit)
+
+    def test_text_and_json_catalogs(self):
+        self.assertEqual(units.render_units(units.list_units()), EXPECTED_LIST)
+        self.assertEqual(
+            units.render_units(units.list_units("temperature")),
+            "temperature\n  C  celsius\n  F  fahrenheit\n  K  kelvin\n",
+        )
+        self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
+        payload = json.loads(units.render_units_json(units.list_units()))
+        self.assertEqual(len(payload), 30)
+        self.assertEqual(
+            payload[0],
+            {"name": "nanometre", "quantity": "length", "symbol": "nm"},
+        )
+        self.assertEqual(
+            [item["symbol"] for item in payload if item["quantity"] == "temperature"],
+            ["C", "F", "K"],
+        )
+
+    def test_unknown_quantity(self):
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: speed"):
+            units.list_units("speed")
+
+
+class BehaviorTests(unittest.TestCase):
+    def test_aliases_spelling_and_micro_signs(self):
+        cases = (
+            ("1", "kilometer", "metres", "1000"),
+            ("1", "feet", "inches", "12"),
+            ("1", "pounds", "ounces", "16"),
+            ("1", "metric ton", "kg", "1000"),
+            ("0", "degrees celsius", "kelvin", "273.15"),
+            ("0", "℃", "℉", "32"),
+            ("1", "μm", "micrometres", "1"),
+            ("1", "µs", "nanoseconds", "1000"),
+            ("1", "mcg", "ug", "1"),
+            ("1", "KM", "M", "1000"),
+            ("0", "c", "f", "32"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+
+    def test_canonical_input_and_scientific_notation(self):
+        result = units.convert("01", "km", "m")
+        self.assertEqual((result.input, result.value), ("1", "1000"))
+        result = units.convert("1.2300", "m", "cm")
+        self.assertEqual((result.input, result.value), ("1.23", "123"))
+        result = units.convert("1e3", "m", "km")
+        self.assertEqual((result.input, result.value), ("1000", "1"))
+        result = units.convert("+5", "km", "m")
+        self.assertEqual((result.input, result.value), ("5", "5000"))
+        result = units.convert("-.5", "km", "m")
+        self.assertEqual(result.value, "-500")
+        self.assertEqual(units.convert(1, "km", "m").value, "1000")
+        self.assertEqual(units.convert(Decimal("2.54"), "cm", "in").value, "1")
+
+    def test_rounding(self):
+        self.assertEqual(units.convert("100", "F", "C").value, "37.7777777778")
+        self.assertEqual(units.convert("100", "F", "C", precision=2).value, "37.78")
+        self.assertEqual(units.convert("98.6", "F", "C", precision=2).value, "37.00")
+        self.assertEqual(units.convert("1", "km", "m", precision=2).value, "1000.00")
+        self.assertEqual(units.convert("-100", "F", "C").value, "-73.3333333333")
+        self.assertEqual(units.convert("1", "F", "C", delta=True).value, "0.555555555556")
+        self.assertEqual(units.convert("100", "F", "C", sig=4).value, "37.78")
+        long = units.convert("1.234567890123456789", "m", "m")
+        self.assertEqual(long.input, "1.234567890123456789")
+        self.assertEqual(long.value, "1.23456789012")
+        self.assertEqual(units.format_number(Decimal("1.005"), precision=2), "1.01")
+        self.assertEqual(units.format_number(Decimal("-2.5"), precision=0), "-3")
+        self.assertEqual(units.format_number(Decimal("-40.25"), precision=1), "-40.3")
+        self.assertEqual(units.format_number(Decimal("-0.04"), precision=0), "0")
+        self.assertEqual(units.format_number(Decimal("0"), precision=2), "0.00")
+        kept = units.convert("1.20", "km", "m", precision=2)
+        self.assertEqual(kept.input, "1.2")
+        self.assertEqual(kept.value, "1200.00")
+
+    def test_temperature_points_and_intervals(self):
+        self.assertEqual(units.convert("98.6", "F", "C").value, "37")
+        self.assertEqual(units.convert("-100", "C", "F").value, "-148")
+        self.assertEqual(units.convert("1", "K", "C").value, "-272.15")
+        self.assertEqual(units.convert("0", "C", "F", delta=True).value, "0")
+        self.assertEqual(units.convert("1", "C", "F", delta=True).value, "1.8")
+        self.assertEqual(units.convert("1", "C", "K", delta=True).value, "1")
+        self.assertEqual(units.convert("9", "F", "C", delta=True).value, "5")
+        self.assertEqual(units.convert("1.8", "F", "C", delta=True).value, "1")
+        for symbol in ("C", "F", "K"):
+            point = units.convert("5", symbol, symbol)
+            interval = units.convert("5", symbol, symbol, delta=True)
+            self.assertEqual(point.value, "5")
+            self.assertEqual(interval.value, "5")
+            self.assertTrue(interval.delta)
+            self.assertFalse(point.delta)
+
+    def test_identity_and_derived_chains(self):
+        for unit in units.list_units():
+            sample = "0" if unit.quantity == "temperature" else "1"
+            result = units.convert(sample, unit.symbol, unit.name)
+            self.assertEqual(result.value, sample)
+        self.assertEqual(units.convert("1", "mi", "in").value, "63360")
+        self.assertEqual(units.convert("1", "st", "oz").value, "224")
+        self.assertEqual(units.convert("1", "d", "s").value, "86400")
+        self.assertEqual(units.convert("1", "wk", "s").value, "604800")
+        self.assertEqual(units.convert("1", "wk", "h").value, "168")
+
+    def test_rejected_values(self):
+        with self.assertRaisesRegex(units.UnitError, "cannot convert m \\(length\\) to kg \\(mass\\)"):
+            units.convert("1", "meters", "kilograms")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not length"):
+            units.convert("1", "m", "ft", delta=True)
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: metr \(did you mean m\?\)"):
+            units.resolve_unit("metr")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: poud \(did you mean lb\?\)"):
+            units.resolve_unit("poud")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: kilomter \(did you mean km\?\)"):
+            units.resolve_unit("kilomter")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: farenheit \(did you mean F\?\)"):
+            units.resolve_unit("farenheit")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: celcius \(did you mean C\?\)"):
+            units.resolve_unit("celcius")
+        with self.assertRaisesRegex(units.UnitError, r"\Aunknown unit: xyzzy\Z"):
+            units.resolve_unit("xyzzy")
+        with self.assertRaisesRegex(units.UnitError, "unit name is empty"):
+            units.resolve_unit("  ")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: abc"):
+            units.convert("abc", "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: 1,000"):
+            units.convert("1,000", "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: True"):
+            units.convert(True, "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "use decimal text"):
+            units.convert(1.5, "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "number is out of range"):
+            units.convert("1e1000", "m", "km")
+        with self.assertRaisesRegex(units.UnitError, "number is out of range"):
+            units.convert("1e-1000", "m", "km")
+        with self.assertRaisesRegex(units.UnitError, "use either precision or sig"):
+            units.convert("1", "m", "cm", precision=2, sig=4)
+        with self.assertRaisesRegex(units.UnitError, "precision must be a non-negative integer"):
+            units.convert("1", "m", "cm", precision=-1)
+        with self.assertRaisesRegex(units.UnitError, "sig must be a positive integer"):
+            units.convert("1", "m", "cm", sig=0)
+        with self.assertRaisesRegex(units.UnitError, "precision must be at most 100"):
+            units.convert("1", "m", "cm", precision=101)
+        with self.assertRaisesRegex(units.UnitError, "sig must be at most 40"):
+            units.convert("1", "m", "cm", sig=41)
+
+    def test_json_object(self):
+        text = units.render_json(units.convert("1", "lb", "kg"))
+        self.assertEqual(
+            json.loads(text),
+            {
+                "delta": False,
+                "from": "lb",
+                "input": "1",
+                "quantity": "mass",
+                "to": "kg",
+                "value": "0.45359237",
+            },
+        )
+        self.assertTrue(text.endswith("\n"))
+        interval = json.loads(units.render_json(units.convert("1", "C", "F", delta=True)))
+        self.assertEqual(interval["delta"], True)
+        self.assertEqual(interval["value"], "1.8")
+
+
+class CliTests(unittest.TestCase):
+    def test_cli_runs_all_40_conversions(self):
+        self.assertEqual(len(CONVERSIONS), 40)
+        for value, src, dst, expected in CONVERSIONS:
+            with self.subTest(value=value, src=src, dst=dst):
+                completed = run_cli(value, src, dst)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, expected + "\n")
+                self.assertEqual(completed.stderr, "")
+
+    def test_cli_options_json_and_negative_values(self):
+        self.assertEqual(run_cli("3", "ft", "to", "yd").stdout, "1\n")
+        self.assertEqual(run_cli("1", "kilometer", "TO", "m").stdout, "1000\n")
+        self.assertEqual(run_cli("--", "-40", "C", "F").stdout, "-40\n")
+        self.assertEqual(run_cli("-40", "C", "F").stdout, "-40\n")
+        self.assertEqual(run_cli("-.5", "km", "m").stdout, "-500\n")
+        self.assertEqual(run_cli("--precision", "2", "100", "F", "C").stdout, "37.78\n")
+        self.assertEqual(run_cli("--precision=2", "98.6", "F", "C").stdout, "37.00\n")
+        self.assertEqual(run_cli("--sig", "4", "100", "F", "C").stdout, "37.78\n")
+        self.assertEqual(run_cli("--delta", "1", "C", "F").stdout, "1.8\n")
+        self.assertEqual(run_cli("--delta", "0", "C", "F").stdout, "0\n")
+        flagged = run_cli("-40", "C", "F", "--json")
+        self.assertEqual(flagged.returncode, 0, flagged.stderr)
+        self.assertEqual(json.loads(flagged.stdout)["value"], "-40")
+        formatted = run_cli("--format", "json", "1", "lb", "kg")
+        self.assertEqual(
+            json.loads(formatted.stdout),
+            json.loads(units.render_json(units.convert("1", "lb", "kg"))),
+        )
+        both = run_cli("--json", "--format", "json", "1", "km", "m")
+        self.assertEqual(json.loads(both.stdout)["value"], "1000")
+
+    def test_cli_list_version_and_help(self):
+        listed = run_cli("--list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, EXPECTED_LIST)
+        temperature = run_cli("--list", "temperature")
+        self.assertEqual(
+            temperature.stdout,
+            "temperature\n  C  celsius\n  F  fahrenheit\n  K  kelvin\n",
+        )
+        as_json = run_cli("--json", "--list", "time")
+        symbols = [item["symbol"] for item in json.loads(as_json.stdout)]
+        self.assertEqual(symbols, ["ns", "us", "ms", "s", "min", "h", "d", "wk"])
+        version = run_cli("--version")
+        self.assertEqual(version.returncode, 0)
+        self.assertEqual(version.stdout, "units.py 0.1.0\n")
+        help_text = run_cli("--help")
+        self.assertEqual(help_text.returncode, 0)
+        self.assertIn("--delta", help_text.stdout)
+        self.assertIn("--precision", help_text.stdout)
+        self.assertIn("list [QUANTITY]", help_text.stdout)
+        self.assertIn("VALUE FROM TO", help_text.stdout)
+
+    def test_cli_errors_go_to_stderr(self):
+        cases = (
+            ((), "expected VALUE FROM TO"),
+            (("1", "km"), "expected VALUE FROM TO"),
+            (("1", "km", "m", "extra"), "expected VALUE FROM TO"),
+            (("1", "m", "kg"), "cannot convert m (length) to kg (mass)"),
+            (("abc", "m", "cm"), "invalid number: abc"),
+            (("1", "furlong", "m"), "unknown unit: furlong"),
+            (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
+            (("--list", "speed"), "unknown quantity: speed"),
+            (("--list", "length", "1"), "--list does not take a conversion"),
+            (("--delta", "--list"), "--delta does not apply to --list"),
+            (("--precision", "2", "--list"), "--list does not take rounding options"),
+            (("--json", "--format", "text", "1", "km", "m"), "--json conflicts with --format text"),
+            (("--precision", "-1", "1", "m", "cm"), "precision must be a non-negative integer"),
+            (("--sig", "0", "1", "m", "cm"), "sig must be a positive integer"),
+        )
+        for args, message in cases:
+            with self.subTest(args=args):
+                completed = run_cli(*args)
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertEqual(completed.stdout, "")
+                self.assertIn(message, completed.stderr)
+                self.assertIn("units.py: error:", completed.stderr)
+
+    def test_precision_flag(self):
+        self.assertEqual(run_cli("100", "F", "C", "--precision", "2").stdout, "37.78\n")
+        self.assertEqual(run_cli("--precision", "0", "100", "F", "C").stdout, "38\n")
+        self.assertEqual(run_cli("--precision", "3", "1", "km", "m").stdout, "1000.000\n")
+        self.assertEqual(run_cli("--precision", "4", "--delta", "1", "F", "C").stdout, "0.5556\n")
+        rounded = run_cli("--json", "--precision", "2", "98.6", "F", "C")
+        self.assertEqual(rounded.returncode, 0, rounded.stderr)
+        self.assertEqual(json.loads(rounded.stdout)["value"], "37.00")
+        self.assertEqual(json.loads(rounded.stdout)["input"], "98.6")
+        missing = run_cli("--precision")
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(missing.stdout, "")
+        self.assertIn("--precision", missing.stderr)
+
+    def test_list_command(self):
+        listed = run_cli("list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, EXPECTED_LIST)
+        self.assertEqual(listed.stdout, run_cli("--list").stdout)
+        self.assertEqual(run_cli("LIST").stdout, EXPECTED_LIST)
+        for quantity in units.QUANTITIES:
+            with self.subTest(quantity=quantity):
+                completed = run_cli("list", quantity)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, units.render_units(units.list_units(quantity)))
+                self.assertEqual(completed.stdout, run_cli("--list", quantity).stdout)
+        self.assertEqual(
+            run_cli("list", "TIME").stdout,
+            units.render_units(units.list_units("time")),
+        )
+        as_json = run_cli("list", "mass", "--json")
+        self.assertEqual(as_json.returncode, 0, as_json.stderr)
+        self.assertEqual(
+            [item["symbol"] for item in json.loads(as_json.stdout)],
+            ["ug", "mg", "g", "kg", "t", "oz", "lb", "st"],
+        )
+        self.assertEqual(
+            run_cli("--format", "json", "list", "temperature").stdout,
+            units.render_units_json(units.list_units("temperature")),
+        )
+
+    def test_list_command_errors(self):
+        cases = (
+            (("list", "speed"), "unknown quantity: speed"),
+            (("list", "length", "mass"), "list takes at most one quantity"),
+            (("list", "--precision", "2"), "list does not take rounding options"),
+            (("--precision", "2", "list"), "list does not take rounding options"),
+            (("--sig", "4", "list", "time"), "list does not take rounding options"),
+            (("--delta", "list"), "--delta does not apply to list"),
+            (("list", "--list"), "list was given twice"),
+        )
+        for args, message in cases:
+            with self.subTest(args=args):
+                completed = run_cli(*args)
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertEqual(completed.stdout, "")
+                self.assertIn(message, completed.stderr)
+                self.assertIn("units.py: error:", completed.stderr)
+
+    def test_main_matches_the_script(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = units.main(["-40", "C", "F"])
+        self.assertEqual(status, 0)
+        self.assertEqual(stdout.getvalue(), "-40\n")
+        self.assertEqual(stderr.getvalue(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

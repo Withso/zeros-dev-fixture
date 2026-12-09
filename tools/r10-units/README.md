@@ -1,0 +1,219 @@
+# units
+
+Convert length, mass, temperature, and time.
+Python 3.10 or newer is required, and the tool uses only the standard library.
+
+From the repository root:
+
+```sh
+python3 -m unittest discover -s tools/r10-units/tests -v
+python3 tools/r10-units/units.py 1 km m
+python3 tools/r10-units/units.py 98.6 F C
+python3 tools/r10-units/units.py --delta 1 C F
+```
+
+A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
+`3 ft yd` are the same conversion. Names are case-insensitive. `--version`
+prints `units.py` and the version.
+
+## Examples
+
+One kilometre in metres:
+
+```text
+1000
+```
+
+Body temperature, 98.6 F, in celsius:
+
+```text
+37
+```
+
+One hundred fahrenheit, rounded to two decimal places:
+
+```sh
+python3 tools/r10-units/units.py --precision 2 100 F C
+```
+
+```text
+37.78
+```
+
+One pound in kilograms:
+
+```sh
+python3 tools/r10-units/units.py --json 1 lb kg
+```
+
+```json
+{
+  "delta": false,
+  "from": "lb",
+  "input": "1",
+  "quantity": "mass",
+  "to": "kg",
+  "value": "0.45359237"
+}
+```
+
+`input` and `value` are decimal strings, so trailing zeros from `--precision`
+stay exact. JSON booleans record whether the conversion was a temperature interval.
+
+## Options
+
+```text
+units.py [options] VALUE FROM TO
+units.py [options] VALUE FROM to TO
+units.py [options] list [QUANTITY]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--precision N` | Exactly N digits after the decimal point, N from 0 to 100. |
+| `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
+| `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
+| `--delta` | Convert a temperature interval instead of a point on the scale. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, or `time`. `--list` is the same command. |
+| `--version` | Print `units.py 0.1.0`. |
+
+`--precision` and `--sig` cannot be combined. Options may come before or after
+the value. A leading minus belongs to the number: `-40 C F` is minus forty
+celsius in fahrenheit.
+
+## Rounding
+
+Arithmetic uses decimal numbers. Ties round away from zero.
+
+With no rounding flag, the result keeps 12 significant digits and drops
+trailing zeros after the decimal point: `1 mi km` prints `1.609344`, and
+`100 F C` prints `37.7777777778`. `--precision 2` prints `37.78` for that
+same conversion and `37.00` for `98.6 F C`. `--precision 0` prints an integer.
+
+## Units
+
+Length is based on the metre. The inch is exactly 0.0254 m, and the foot, yard,
+and mile are 12 inches, 3 feet, and 1760 yards. The nautical mile is the
+international nautical mile, 1852 m.
+
+| Unit | Symbol | Metres |
+| --- | --- | --- |
+| nanometre | nm | 0.000000001 |
+| micrometre | um | 0.000001 |
+| millimetre | mm | 0.001 |
+| centimetre | cm | 0.01 |
+| metre | m | 1 |
+| kilometre | km | 1000 |
+| inch | in | 0.0254 |
+| foot | ft | 0.3048 |
+| yard | yd | 0.9144 |
+| mile | mi | 1609.344 |
+| nautical mile | nmi | 1852 |
+
+Mass is based on the kilogram. The pound is the international avoirdupois pound,
+exactly 0.45359237 kg. The ounce is 1/16 pound and the stone is 14 pounds.
+The tonne is the metric tonne, 1000 kg.
+
+| Unit | Symbol | Kilograms |
+| --- | --- | --- |
+| microgram | ug | 0.000000001 |
+| milligram | mg | 0.000001 |
+| gram | g | 0.001 |
+| kilogram | kg | 1 |
+| tonne | t | 1000 |
+| ounce | oz | 0.028349523125 |
+| pound | lb | 0.45359237 |
+| stone | st | 6.35029318 |
+
+Temperature points use the usual offsets. Kelvin is the absolute scale.
+
+| From | To |
+| --- | --- |
+| C | F = C * 9/5 + 32, K = C + 273.15 |
+| F | C = (F - 32) * 5/9, K = C + 273.15 |
+| K | C = K - 273.15, F = C * 9/5 + 32 |
+
+`--delta` converts an interval. A change of 1 C is a change of 1 K and a change
+of 1.8 F. Zero celsius is 32 fahrenheit as a point, and a change of 0 C is a
+change of 0 F.
+
+Time is based on the second. A minute is 60 seconds, an hour is 60 minutes, a
+day is 24 hours, and a week is 7 days. Leap seconds are not a separate unit.
+
+| Unit | Symbol | Seconds |
+| --- | --- | --- |
+| nanosecond | ns | 0.000000001 |
+| microsecond | us | 0.000001 |
+| millisecond | ms | 0.001 |
+| second | s | 1 |
+| minute | min | 60 |
+| hour | h | 3600 |
+| day | d | 86400 |
+| week | wk | 604800 |
+
+Accepted names include the symbol, the singular and plural, and the other
+common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`.
+Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
+`μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
+`nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
+`usec`, and `nsec` are the milli-, micro-, and nanosecond.
+
+`units.py list` prints the catalog. `units.py list temperature` prints:
+
+```text
+temperature
+  C  celsius
+  F  fahrenheit
+  K  kelvin
+```
+
+## Numbers
+
+A number is an optional sign, digits, an optional fraction, and an optional
+exponent: `12`, `-40`, `-.5`, `+5`, `1.609344`, `1e3`. `1,000` is not a number.
+The exponent must be from -999 through 999, and 0 is allowed.
+Pass a decimal string or an integer to the library. Binary floats are rejected
+so a value such as one tenth is not changed by binary rounding.
+
+## Output
+
+Text output is the converted number and a newline. JSON is an object with
+`quantity`, `from`, `to`, `input`, `value`, and `delta`, indented and followed
+by a newline. `--format text` with `--json` is an error. The same unit on both
+sides returns the parsed number after the usual rounding.
+
+## Exit status
+
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The conversion or listing ran. |
+| `2` | Invalid arguments, number, unit, or quantity. The message is on stderr and stdout is empty. |
+
+Errors are prefixed with `units.py: error:`.
+
+## Library
+
+`units.convert(value, from_unit, to_unit, precision=None, sig=None, delta=False)`
+returns a `Conversion`. `value` is the rounded decimal text and `amount` is that
+same number as a `Decimal`. `list_units(quantity=None)` returns the catalog.
+`resolve_unit(name)` returns one `Unit`. `render_json`, `render_units`, and
+`render_units_json` format those results. `UnitError` is the expected failure.
+`main(argv)` returns the exit status.
+
+```python
+import sys
+sys.path.insert(0, "tools/r10-units")
+import units
+
+print(units.convert("1", "mi", "km").value)  # 1.609344
+```
+
+A scale unit's `factor` is the exact size in metres, kilograms, or seconds.
+Temperature units have no factor.
+
+## Limitations
+
+The converter covers length, mass, temperature, and time. The ounce and pound
+are international avoirdupois mass units. The tonne is 1000 kg. Temperatures
+below absolute zero are converted as numbers on the scale. The default result
+stops at 12 significant digits; pass `--sig` or `--precision` for another size.
