@@ -19,6 +19,7 @@ npm test
 | `-l`, `--lines` | Print the line count. |
 | `-w`, `--words` | Print the word count. |
 | `-m`, `--chars` | Print the character count. |
+| `-c`, `--bytes` | Print the UTF-8 byte count. |
 | `--json` | Print JSON instead of a text table. |
 | `--stdin` | Read UTF-8 text from standard input. |
 | `--version` | Print `wu-wc <version>` from `package.json` and exit. |
@@ -26,7 +27,7 @@ npm test
 
 Paths are relative to the current working directory. At least one file, `-`, or `--stdin` is required. Without one of those, standard input is not read. `-` and `--stdin` both mean standard input, and passing both is an error. After `--`, every remaining argument is a file path, including `-` and names that look like options.
 
-With no count flags, the text table has lines, then words, then characters. When one or more of `-l`, `-w`, and `-m` are set, only those columns are printed, still in that order. `-lwm` selects all three. `--json` always includes every count. The count flags do not change the JSON shape.
+With no count flags, the text table has lines, then words, then characters. When one or more of `-l`, `-w`, `-m`, and `-c` are set, only those columns are printed, still in that order: lines, words, characters, then bytes. `-lwm` selects the first three. `--json` always includes lines, words, characters, and bytes. The count flags do not change the JSON shape.
 
 ## Counts
 
@@ -35,6 +36,8 @@ A line is a newline character (`U+000A`). A final line with no trailing newline 
 A word is a run of characters that are not Unicode whitespace: the characters JavaScript treats as whitespace. Punctuation stays inside a word, so `don't` and `stop.` are two words and `a—b` is one. An em dash does not split a word.
 
 A character is one Unicode code point. `😀` is one character. `é` is one character, and `e` plus a combining acute accent is two. Counts are not grapheme clusters and not UTF-16 code units.
+
+A byte is one UTF-8 byte. `😀` is four bytes, and `é` is two. ASCII text has the same byte and character counts. `-c` and `--bytes` print that length. The default text table leaves it out.
 
 Each input is counted on its own. Words do not continue from one file into the next or into standard input.
 
@@ -62,7 +65,7 @@ printf 'ab c\n' | node src/cli.ts -w --stdin
 2	-
 ```
 
-`--json` prints a JSON array of `{"file","lines","words","chars"}` objects, indented by two spaces, with a trailing newline. The total is an object whose `file` is `total`.
+`--json` prints a JSON array of `{"file","lines","words","chars","bytes"}` objects, indented by two spaces, with a trailing newline. The total is an object whose `file` is `total`.
 
 ```bash
 node src/cli.ts --json samples/note.txt
@@ -74,7 +77,8 @@ node src/cli.ts --json samples/note.txt
     "file": "samples/note.txt",
     "lines": 2,
     "words": 3,
-    "chars": 14
+    "chars": 14,
+    "bytes": 14
   }
 ]
 ```

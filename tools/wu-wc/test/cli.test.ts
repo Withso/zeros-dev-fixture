@@ -199,9 +199,9 @@ describe("command line", () => {
       json.stdout,
       `${JSON.stringify(
         [
-          { file: "a.txt", lines: 1, words: 1, chars: 3 },
-          { file: "b.txt", lines: 0, words: 2, chars: 3 },
-          { file: "total", lines: 1, words: 3, chars: 6 },
+          { file: "a.txt", lines: 1, words: 1, chars: 3, bytes: 3 },
+          { file: "b.txt", lines: 0, words: 2, chars: 3, bytes: 3 },
+          { file: "total", lines: 1, words: 3, chars: 6, bytes: 6 },
         ],
         null,
         2,
@@ -213,7 +213,7 @@ describe("command line", () => {
     assert.equal(jsonFlagged.stdout, jsonOne.stdout);
     assert.equal(
       jsonOne.stdout,
-      `${JSON.stringify([{ file: "a.txt", lines: 1, words: 1, chars: 3 }], null, 2)}\n`,
+      `${JSON.stringify([{ file: "a.txt", lines: 1, words: 1, chars: 3, bytes: 3 }], null, 2)}\n`,
     );
   });
 
@@ -237,15 +237,15 @@ describe("command line", () => {
     assert.deepEqual(partial.reads, ["a.txt", "missing.txt"]);
     assert.equal(partial.stderr, "wu-wc: input file not found: missing.txt\n");
 
-    const unknown = capture(["--bytes", "a.txt"], { "a.txt": "aa\n" });
+    const unknown = capture(["--nope", "a.txt"], { "a.txt": "aa\n" });
     assert.equal(unknown.code, 1);
     assert.equal(unknown.stdout, "");
     assert.equal(unknown.reads.length, 0);
-    assert.equal(unknown.stderr, "wu-wc: unknown option: --bytes\n");
+    assert.equal(unknown.stderr, "wu-wc: unknown option: --nope\n");
 
-    const shortUnknown = capture(["-c"], {});
+    const shortUnknown = capture(["-x"], {});
     assert.equal(shortUnknown.code, 1);
-    assert.equal(shortUnknown.stderr, "wu-wc: unknown option: -c\n");
+    assert.equal(shortUnknown.stderr, "wu-wc: unknown option: -x\n");
 
     const assigned = capture(["--lines=2"], {});
     assert.equal(assigned.code, 1);
@@ -286,5 +286,53 @@ describe("command line", () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  test("prints UTF-8 bytes with -c and --bytes", () => {
+    const files = {
+      "a.txt": "caf\u00e9\n",
+      "b.txt": "\u{1F600}",
+    };
+
+    const plain = capture(["a.txt"], files);
+    assert.equal(plain.stdout, "1\t1\t5\ta.txt\n");
+
+    const long = capture(["--bytes", "a.txt"], files);
+    assert.equal(long.code, 0);
+    assert.equal(long.stderr, "");
+    assert.equal(long.stdout, "6\ta.txt\n");
+
+    const short = capture(["-c", "a.txt"], files);
+    assert.equal(short.stdout, "6\ta.txt\n");
+
+    const charsThenBytes = capture(["-c", "-m", "a.txt"], files);
+    assert.equal(charsThenBytes.stdout, "5\t6\ta.txt\n");
+
+    const linesAndBytes = capture(["-cl", "a.txt"], files);
+    assert.equal(linesAndBytes.stdout, "1\t6\ta.txt\n");
+
+    const both = capture(["-c", "a.txt", "b.txt"], files);
+    assert.equal(both.stdout, "6\ta.txt\n4\tb.txt\n10\ttotal\n");
+  });
+
+  test("includes bytes in JSON and rejects a value for --bytes", () => {
+    const help = capture(["--help"], {});
+    assert.match(help.stdout, /-c, --bytes/);
+    assert.match(help.stdout, /four bytes/);
+
+    const assigned = capture(["--bytes=4"], {});
+    assert.equal(assigned.code, 1);
+    assert.equal(assigned.stdout, "");
+    assert.equal(assigned.stderr, "wu-wc: --bytes does not take a value\n");
+
+    const files = { "a.txt": "caf\u00e9\n" };
+    const json = capture(["--json", "a.txt"], files);
+    const flagged = capture(["--bytes", "--json", "a.txt"], files);
+    assert.equal(flagged.code, 0);
+    assert.equal(flagged.stdout, json.stdout);
+    assert.equal(
+      json.stdout,
+      `${JSON.stringify([{ file: "a.txt", lines: 1, words: 1, chars: 5, bytes: 6 }], null, 2)}\n`,
+    );
   });
 });

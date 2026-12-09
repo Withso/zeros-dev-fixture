@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { countText, sumCounts } from "../src/count.ts";
+import { countBytes, countText, sumCounts } from "../src/count.ts";
 
 describe("text counts", () => {
   test("counts newlines, words, and characters", () => {
@@ -34,6 +34,16 @@ describe("text counts", () => {
     assert.deepEqual(countText("don't stop."), { lines: 0, words: 2, chars: 11 });
     assert.deepEqual(countText("a,b c-d"), { lines: 0, words: 2, chars: 7 });
     assert.deepEqual(countText("a\u2014b"), { lines: 0, words: 1, chars: 3 });
+  });
+
+  test("counts UTF-8 bytes apart from code points", () => {
+    assert.equal(countBytes(""), 0);
+    assert.equal(countBytes("hello\n"), 6);
+    assert.equal(countBytes("\u{1F600}"), 4);
+    assert.equal(countBytes("caf\u00e9"), 5);
+    assert.equal(countBytes("cafe\u0301"), 6);
+    assert.equal(countBytes("a\0b"), 3);
+    assert.throws(() => countBytes(1 as unknown as string), TypeError);
   });
 
   test("sums counts without joining words across texts", () => {

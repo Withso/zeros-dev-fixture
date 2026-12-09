@@ -1,6 +1,9 @@
+import { Buffer } from "node:buffer";
+
 // Lines are newline characters (U+000A) only.
 // Words are runs of characters that are not Unicode whitespace.
 // Characters are Unicode code points, not UTF-16 code units or graphemes.
+// Bytes are the UTF-8 length of the same text.
 
 const WHITESPACE = /\s/u;
 
@@ -34,6 +37,13 @@ export function countText(text: string): TextCounts {
     }
   }
   return { lines, words, chars };
+}
+
+export function countBytes(text: string): number {
+  if (typeof text !== "string") {
+    throw new TypeError(`text must be a string, got ${typeof text}`);
+  }
+  return Buffer.byteLength(text, "utf8");
 }
 
 export function sumCounts(counts: readonly TextCounts[]): TextCounts {

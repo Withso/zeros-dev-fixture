@@ -3,7 +3,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { countText, sumCounts } from "./count.ts";
+import { countBytes, countText, sumCounts } from "./count.ts";
 
 function readPackageVersion(): string {
   const packagePath = fileURLToPath(new URL("../package.json", import.meta.url));
@@ -33,6 +33,7 @@ const VALUELESS_FLAGS = new Set([
   "--lines",
   "--words",
   "--chars",
+  "--bytes",
 ]);
 
 export const HELP_TEXT = `Usage: wu-wc [options] [file...]
@@ -44,21 +45,24 @@ Options:
   -l, --lines     Print the line count
   -w, --words     Print the word count
   -m, --chars     Print the character count
+  -c, --bytes     Print the UTF-8 byte count
   --json          Print JSON instead of a text table
   --stdin         Read UTF-8 text from standard input
   --version       Print the version and exit
   -h, --help      Show this help
 
 With no count flags, the text table has lines, then words, then
-characters. -l, -w, and -m select columns, still in that order, and
--lwm selects all three. --json always prints lines, words, and
-characters for each input. Those flags do not change the JSON shape.
+characters. -l, -w, -m, and -c select columns, still in that order:
+lines, words, characters, then bytes. -lwm selects the first three.
+--json always prints lines, words, characters, and bytes for each
+input. Those flags do not change the JSON shape.
 
 Lines are newline characters. A last line with no newline is not
 counted. Words are runs of characters that are not Unicode whitespace,
 so punctuation stays inside a word and "don't" is one word. Characters
 are Unicode code points: one emoji is one character, and a letter plus
-a combining mark is two.
+a combining mark is two. Bytes are the UTF-8 length, so one emoji is
+four bytes.
 
 Each input is counted separately. Words do not cross files or standard
 input. Standard input is labeled "-". A final row labeled "total" is
@@ -84,6 +88,7 @@ export interface CountRow {
   lines: number;
   words: number;
   chars: number;
+  bytes: number;
 }
 
 export type InputSource = { kind: "file"; path: string } | { kind: "stdin" };
@@ -95,6 +100,7 @@ export interface CliArgs {
   lines: boolean;
   words: boolean;
   chars: boolean;
+  bytes: boolean;
   inputs: InputSource[];
 }
 
@@ -128,6 +134,7 @@ function baseArgs(): CliArgs {
     lines: false,
     words: false,
     chars: false,
+    bytes: false,
     inputs: [],
   };
 }
@@ -178,6 +185,9 @@ function applyShortCluster(cluster: string, args: CliArgs): void {
         break;
       case "m":
         args.chars = true;
+        break;
+      case "c":
+        args.bytes = true;
         break;
       case "h":
         args.help = true;
@@ -237,6 +247,10 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.chars = true;
       continue;
     }
+    if (arg === "--bytes") {
+      args.bytes = true;
+      continue;
+    }
     if (arg.startsWith("--")) {
       const name = flagName(arg);
       if (VALUELESS_FLAGS.has(name)) {
@@ -256,9 +270,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   return args;
 }
 
-type CountField = "lines" | "words" | "chars";
+type CountField = "lines" | "words" | "chars" | "bytes";
 
-function selectedFields(args: Pick<CliArgs, "lines" | "words" | "chars">): CountField[] {
+function selectedFields(args: Pick<CliArgs, "lines" | "words" | "chars" | "bytes">): CountField[] {
   const fields: CountField[] = [];
   if (args.lines) {
     fields.push("lines");
@@ -268,6 +282,9 @@ function selectedFields(args: Pick<CliArgs, "lines" | "words" | "chars">): Count
   }
   if (args.chars) {
     fields.push("chars");
+  }
+  if (args.bytes) {
+    fields.push("bytes");
   }
   if (fields.length === 0) {
     return ["lines", "words", "chars"];
@@ -286,7 +303,14 @@ function formatText(rows: readonly CountRow[], fields: readonly CountField[]): s
 }
 
 function formatJson(rows: readonly CountRow[]): string {
-  return `${JSON.stringify(rows, null, 2)}\n`;
+  const records = rows.map((row) => ({
+    file: row.file,
+    lines: row.lines,
+    words: row.words,
+    chars: row.chars,
+    bytes: row.bytes,
+  }));
+  return `${JSON.stringify(records, null, 2)}\n`;
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -348,6 +372,7 @@ function rowFor(file: string, text: string): CountRow {
     lines: counts.lines,
     words: counts.words,
     chars: counts.chars,
+    bytes: countBytes(text),
   };
 }
 
@@ -378,11 +403,16 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     }
     if (rows.length > 1) {
       const total = sumCounts(rows);
+      let bytes = 0;
+      for (const row of rows) {
+        bytes += row.bytes;
+      }
       rows.push({
         file: TOTAL_LABEL,
         lines: total.lines,
         words: total.words,
         chars: total.chars,
+        bytes,
       });
     }
     io.writeStdout(args.json ? formatJson(rows) : formatText(rows, selectedFields(args)));
