@@ -4,3 +4,10 @@ export class UsageError extends Error {
     this.name = "UsageError";
   }
 }
+
+export class ImportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ImportError";
+  }
+}
