@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_END,
   DEFAULT_START,
+  formatLintJson,
   headingPlainText,
+  lintDocuments,
   renderFolderIndex,
   slugify,
   unifiedDiff,
@@ -269,6 +271,107 @@ describe("headings", () => {
     assert.match(skipped.markdown, /- \[Install\]\(#install\)/);
     assert.doesNotMatch(skipped.markdown, /\[Guide\]/);
     assert.doesNotMatch(skipped.markdown, /\[Flags\]/);
+  });
+});
+
+describe("lint", () => {
+  test("reports empty headings, skipped levels, and duplicate titles", () => {
+    const issues = lintDocuments([
+      {
+        file: "a.md",
+        markdown: doc(["# Title", "", "#", "", "### Jump", "", "##### Wide", "", "## Back", "", "###"]),
+      },
+      {
+        file: "b.md",
+        markdown: doc(["Title", "=====", "", "### Deep"]),
+      },
+      {
+        file: "c.md",
+        markdown: doc(["# **Title**", "", "```", "### Hidden", "```", "", "## Only"]),
+      },
+      {
+        file: "d.md",
+        markdown: doc(["### First", "", "## Second", "", "guide", "-----"]),
+      },
+    ]);
+    assert.deepEqual(issues, [
+      {
+        file: "a.md",
+        line: 1,
+        rule: "duplicate-title",
+        message: "duplicate title: Title (also b.md:1, c.md:1)",
+      },
+      { file: "a.md", line: 3, rule: "empty-heading", message: "empty heading" },
+      {
+        file: "a.md",
+        line: 5,
+        rule: "skipped-heading-level",
+        message: "skipped heading level: h1 to h3 skips h2",
+      },
+      {
+        file: "a.md",
+        line: 7,
+        rule: "skipped-heading-level",
+        message: "skipped heading level: h3 to h5 skips h4",
+      },
+      { file: "a.md", line: 11, rule: "empty-heading", message: "empty heading" },
+      {
+        file: "b.md",
+        line: 1,
+        rule: "duplicate-title",
+        message: "duplicate title: Title (also a.md:1, c.md:1)",
+      },
+      {
+        file: "b.md",
+        line: 4,
+        rule: "skipped-heading-level",
+        message: "skipped heading level: h1 to h3 skips h2",
+      },
+      {
+        file: "c.md",
+        line: 1,
+        rule: "duplicate-title",
+        message: "duplicate title: Title (also a.md:1, b.md:1)",
+      },
+    ]);
+    assert.deepEqual(lintDocuments([{ file: "notes.md", markdown: doc(["# Start", "", "#### Far"]) }]), [
+      {
+        file: "notes.md",
+        line: 3,
+        rule: "skipped-heading-level",
+        message: "skipped heading level: h1 to h4 skips h2, h3",
+      },
+    ]);
+    assert.deepEqual(
+      lintDocuments([
+        { file: "one.md", markdown: doc(["## Shared"]) },
+        { file: "two.md", markdown: doc(["## Shared"]) },
+        { file: "three.md", markdown: doc(["# Guide"]) },
+        { file: "four.md", markdown: doc(["# guide"]) },
+      ]),
+      [],
+    );
+    const emptyTitles = lintDocuments([
+      { file: "left.md", markdown: doc(["#"]) },
+      { file: "right.md", markdown: doc(["#"]) },
+    ]);
+    assert.deepEqual(emptyTitles, [
+      { file: "left.md", line: 1, rule: "empty-heading", message: "empty heading" },
+      {
+        file: "left.md",
+        line: 1,
+        rule: "duplicate-title",
+        message: "duplicate title: (empty) (also right.md:1)",
+      },
+      { file: "right.md", line: 1, rule: "empty-heading", message: "empty heading" },
+      {
+        file: "right.md",
+        line: 1,
+        rule: "duplicate-title",
+        message: "duplicate title: (empty) (also left.md:1)",
+      },
+    ]);
+    assert.equal(formatLintJson(emptyTitles), `${JSON.stringify(emptyTitles, null, 2)}\n`);
   });
 });
 

@@ -174,6 +174,115 @@ export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}
   return { markdown, changed: markdown !== source, headings };
 }
 
+export interface LintIssue {
+  /** 1-based line of the heading that failed. */
+  line: number;
+  rule: "empty-heading" | "skipped-heading-level" | "duplicate-title";
+  message: string;
+}
+
+export interface LintReport extends LintIssue {
+  file: string;
+}
+
+export interface LintSource {
+  file: string;
+  markdown: string;
+}
+
+const LINT_RULE_ORDER: Record<LintIssue["rule"], number> = {
+  "empty-heading": 0,
+  "skipped-heading-level": 1,
+  "duplicate-title": 2,
+};
+
+export function lintDocuments(sources: readonly LintSource[], partial: Partial<TocOptions> = {}): LintReport[] {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const scanOptions = { ...options, insertAfter: undefined };
+  const parsed = sources.map((source) => {
+    const document = splitDocument(source.markdown);
+    return { file: source.file, headings: scan(document.lines, scanOptions).items };
+  });
+  const duplicates = duplicateTitles(parsed);
+  const reports: LintReport[] = [];
+  parsed.forEach((file, index) => {
+    const local = lintHeadings(file.headings).map((issue) => ({ file: file.file, ...issue }));
+    local.push(...(duplicates.get(index) ?? []));
+    local.sort((left, right) => left.line - right.line || LINT_RULE_ORDER[left.rule] - LINT_RULE_ORDER[right.rule]);
+    reports.push(...local);
+  });
+  return reports;
+}
+
+export function formatLintJson(issues: readonly LintReport[]): string {
+  return `${JSON.stringify(issues, null, 2)}\n`;
+}
+
+function lintHeadings(headings: readonly RawHeading[]): LintIssue[] {
+  const issues: LintIssue[] = [];
+  let previousLevel: number | undefined;
+  for (const heading of headings) {
+    if (heading.text.length === 0) {
+      issues.push({ line: heading.line, rule: "empty-heading", message: "empty heading" });
+    }
+    if (previousLevel !== undefined && heading.level > previousLevel + 1) {
+      const skipped: string[] = [];
+      for (let level = previousLevel + 1; level < heading.level; level += 1) {
+        skipped.push(`h${level}`);
+      }
+      issues.push({
+        line: heading.line,
+        rule: "skipped-heading-level",
+        message: `skipped heading level: h${previousLevel} to h${heading.level} skips ${skipped.join(", ")}`,
+      });
+    }
+    previousLevel = heading.level;
+  }
+  return issues;
+}
+
+function duplicateTitles(files: readonly { file: string; headings: readonly RawHeading[] }[]): Map<number, LintReport[]> {
+  const hits: Array<{ index: number; file: string; line: number; text: string }> = [];
+  files.forEach((file, index) => {
+    const title = file.headings.find((heading) => heading.level === 1);
+    if (title !== undefined) {
+      hits.push({ index, file: file.file, line: title.line, text: title.text });
+    }
+  });
+  const groups = new Map<string, typeof hits>();
+  for (const hit of hits) {
+    const group = groups.get(hit.text);
+    if (group === undefined) {
+      groups.set(hit.text, [hit]);
+    } else {
+      group.push(hit);
+    }
+  }
+  const extras = new Map<number, LintReport[]>();
+  for (const hit of hits) {
+    const group = groups.get(hit.text) ?? [];
+    if (group.length < 2) {
+      continue;
+    }
+    const also = group.filter((other) => other !== hit).map((other) => `${other.file}:${other.line}`);
+    const label = hit.text.length === 0 ? "(empty)" : hit.text;
+    const report: LintReport = {
+      file: hit.file,
+      line: hit.line,
+      rule: "duplicate-title",
+      message: `duplicate title: ${label} (also ${also.join(", ")})`,
+    };
+    const list = extras.get(hit.index);
+    if (list === undefined) {
+      extras.set(hit.index, [report]);
+    } else {
+      list.push(report);
+    }
+  }
+  return extras;
+}
+
 function assignSlugs(items: readonly RawHeading[]): Heading[] {
   const occurrences = new Map<string, number>();
   return items.map((item) => {

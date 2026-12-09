@@ -46,6 +46,15 @@ nested under that link. `--title` sets the index heading. `--output` is the
 index file. `--check` exits 1 when that file is missing or different.
 `--dry-run` prints the index diff.
 
+`--lint` reports heading problems and does not write. Each line is
+`<file>:<line>: <message>`, and the command exits 1 when it finds any. An
+empty heading has no visible text. A heading skips a level when it is more
+than one level deeper than the heading before it. The first heading does
+not skip. A duplicate title is the same level-1 heading text in more than
+one file. `--json` prints those results as JSON on standard output. A
+directory adds the `.md` files in that folder, sorted by name, and does not
+search subfolders.
+
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
@@ -56,6 +65,8 @@ It never writes.
 | Option | Meaning |
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
+| `--lint` | Report skipped heading levels, empty headings, and duplicate titles across files. Do not write. |
+| `--json` | Print `--lint` results as JSON on standard output. |
 | `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
