@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_END,
   DEFAULT_START,
+  checkIndex,
+  checkMarkdown,
+  formatCheckReport,
   formatLintJson,
   headingPlainText,
   lintDocuments,
@@ -372,6 +375,64 @@ describe("lint", () => {
       },
     ]);
     assert.equal(formatLintJson(emptyTitles), `${JSON.stringify(emptyTitles, null, 2)}\n`);
+  });
+});
+
+describe("check format", () => {
+  test("explains a missing list, a stale list, and an index", () => {
+    const missing = checkMarkdown("notes.md", doc(["# Title", "", "## Section"]));
+    assert.deepEqual(missing, {
+      file: "notes.md",
+      reason: "missing",
+      message: "table of contents is missing",
+      details: ["missing entry: - [Title](#title)", "missing entry:   - [Section](#section)"],
+    });
+    const stale = [
+      "# Title",
+      "",
+      "<!-- r10-markdown-toc:start -->",
+      "- [Other](#other)",
+      "<!-- r10-markdown-toc:end -->",
+      "",
+      "## Section",
+    ];
+    assert.deepEqual(checkMarkdown("notes.md", doc(stale)), {
+      file: "notes.md",
+      reason: "mismatch",
+      message: "table of contents does not match the headings",
+      details: [
+        "unexpected entry: - [Other](#other)",
+        "missing entry: - [Title](#title)",
+        "missing entry:   - [Section](#section)",
+      ],
+    });
+    const current = updateMarkdown(doc(["# Title", "", "## Section"])).markdown;
+    assert.equal(checkMarkdown("notes.md", current), undefined);
+    assert.equal(checkIndex("index.md", "# Docs\n\n- [A](a.md)\n", "# Docs\n\n- [A](a.md)\n"), undefined);
+    const absent = checkIndex("index.md", undefined, "# Docs\n\n- [A](a.md)\n");
+    assert.deepEqual(absent, {
+      file: "index.md",
+      reason: "missing",
+      message: "index is missing",
+      details: ["missing line: # Docs", "missing line: - [A](a.md)"],
+    });
+    const wrong = checkIndex("index.md", "stale\n", "# Docs\n\n- [A](a.md)\n");
+    assert.deepEqual(wrong, {
+      file: "index.md",
+      reason: "mismatch",
+      message: "index does not match",
+      details: ["unexpected line: stale", "missing line: # Docs", "missing line: - [A](a.md)"],
+    });
+    assert.deepEqual(checkIndex("index.md", "# Docs\n\n- [A](a.md)\n\n", "# Docs\n\n- [A](a.md)\n")?.details, [
+      "index whitespace differs",
+    ]);
+    assert.equal(formatCheckReport([], "json"), "[]\n");
+    assert.equal(formatCheckReport([], "markdown"), "");
+    assert.equal(
+      formatCheckReport(missing === undefined ? [] : [missing], "markdown"),
+      ["## notes.md", "", "table of contents is missing", "", "missing entry: - [Title](#title)", "missing entry:   - [Section](#section)", ""].join("\n"),
+    );
+    assert.equal(formatCheckReport(missing === undefined ? [] : [missing], "json"), `${JSON.stringify([missing], null, 2)}\n`);
   });
 });
 

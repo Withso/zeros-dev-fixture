@@ -8,13 +8,19 @@ import {
   DEFAULT_END,
   DEFAULT_START,
   TocError,
+  checkIndex,
+  checkMarkdown,
   compileExclude,
-  isTocStyle,
-  renderFolderIndex,
+  formatCheckReport,
   formatLintJson,
+  isCheckFormat,
+  isTocStyle,
   lintDocuments,
+  renderFolderIndex,
   unifiedDiff,
   updateMarkdown,
+  type CheckFormat,
+  type CheckReport,
   type IndexSource,
   type LintSource,
   type TocOptions,
@@ -44,6 +50,7 @@ Insert or update a table of contents in Markdown files.
 
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
+  --format <name>        With --check, report stale files as json or markdown
   --lint                 Report skipped levels, empty headings, and duplicate titles. Do not write
   --json                 Print --lint results as JSON on standard output
   --dry-run              Print a unified diff and do not write files
@@ -73,6 +80,15 @@ the top. Front matter is a leading --- line paired with a later --- line.
 prints nothing and exits 0 when every file is current. Otherwise it prints
 "<file>: table of contents is out of date" for each stale file and exits 1.
 It never writes. --check cannot be combined with --stdout.
+
+--check --format json and --check --format markdown print which files are
+out of date and why. The report goes to standard output. JSON is an array
+of file, reason, message, and details. Markdown is one section per file.
+A missing table of contents lists the entries that would be added. A stale
+list names each unexpected and missing entry. Current files are omitted.
+With --links-only, the report describes the index file. The command still
+exits 1 when any file is out of date, and it never writes. --format
+requires --check.
 
 --dry-run prints a unified diff of the Markdown that would be written and
 does not edit files. An unchanged file produces no diff. --insert-after
@@ -141,6 +157,8 @@ with a dash.
 Examples:
   r10-markdown-toc README.md
   r10-markdown-toc --check docs/guide.md docs/api.md
+  r10-markdown-toc --check --format json docs/guide.md
+  r10-markdown-toc --check --format markdown docs/guide.md
   r10-markdown-toc --min-level 2 --skip-title README.md
   r10-markdown-toc --max-depth 2 chapter.md
   r10-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
@@ -163,6 +181,7 @@ export interface CliArgs {
   help: boolean;
   version: boolean;
   check: boolean;
+  format?: CheckFormat;
   lint: boolean;
   json: boolean;
   dryRun: boolean;
@@ -274,6 +293,13 @@ function parseLevel(flag: string, value: string): number {
   return Number(value);
 }
 
+function parseFormat(value: string): CheckFormat {
+  if (isCheckFormat(value)) {
+    return value;
+  }
+  throw new CliError(`--format expects json or markdown, got ${value}`);
+}
+
 function parseStyle(value: string): TocStyle {
   if (isTocStyle(value)) {
     return value;
@@ -335,6 +361,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--check", arg);
+    if (arg === "--format" || arg.startsWith("--format=")) {
+      const value = readOptionValue("--format", arg, argv, index);
+      if (arg === "--format") {
+        index += 1;
+      }
+      args.format = parseFormat(value);
+      continue;
+    }
     if (arg === "--lint") {
       args.lint = true;
       continue;
@@ -489,6 +523,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   if (args.dryRun && args.stdout) {
     throw new CliError("--dry-run cannot be combined with --stdout");
   }
+  if (args.format !== undefined && !args.check) {
+    throw new CliError("--format requires --check");
+  }
   if (args.linksOnly && args.insertAfter !== undefined) {
     throw new CliError("--insert-after cannot be combined with --links-only");
   }
@@ -618,7 +655,12 @@ function writeLinksIndex(args: CliArgs, options: TocOptions, io: CliIo): number 
   }
   const current = readOutput(io, outputPath);
   if (args.check) {
-    if (current !== index) {
+    const report = checkIndex(outputPath, current, index);
+    if (args.format !== undefined) {
+      io.writeStdout(formatCheckReport(report === undefined ? [] : [report], args.format));
+      return report === undefined ? 0 : 1;
+    }
+    if (report !== undefined) {
       io.writeStderr(`${outputPath}: index is out of date\n`);
       return 1;
     }
@@ -681,6 +723,22 @@ function lintFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
   return issues.length === 0 ? 0 : 1;
 }
 
+function reportCheck(args: CliArgs, options: TocOptions, io: CliIo): number {
+  const format = args.format;
+  if (format === undefined) {
+    throw new CliError("--format requires --check");
+  }
+  const reports: CheckReport[] = [];
+  for (const filePath of args.files) {
+    const report = checkMarkdown(filePath, readTextFile(io, filePath), options);
+    if (report !== undefined) {
+      reports.push(report);
+    }
+  }
+  io.writeStdout(formatCheckReport(reports, format));
+  return reports.length === 0 ? 0 : 1;
+}
+
 function readTextFile(io: CliIo, filePath: string): string {
   try {
     const text = io.readFile(filePath);
@@ -739,6 +797,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       }
       io.writeStdout(output);
       return 0;
+    }
+    if (args.check && args.format !== undefined) {
+      return reportCheck(args, options, io);
     }
     if (args.stdout) {
       const parts: string[] = [];
