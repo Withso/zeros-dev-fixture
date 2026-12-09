@@ -1,14 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { selectLines } from "./lines.ts";
 
-const USAGE = `Usage: wu-head [-n <count>] [--tail] [file]
+const USAGE = `Usage: wu-head [-n <count>] [-N] [--tail] [file]
 
 Print the first <count> lines of a file (default 10).
 --tail prints the last <count> lines instead.
+-N prefixes each printed line with its original line number.
 Omit the file, or pass -, to read standard input.
 
 Options:
   -n, --lines <count>   How many lines to print (0 or more)
+  -N, --number          Prefix each line with its 1-based line number
   --tail                Print the last lines instead of the first
   -h, --help            Show this help`;
 
@@ -22,6 +24,7 @@ export interface RunOptions {
 interface ParsedArgs {
   count: number;
   tail: boolean;
+  number: boolean;
   file?: string;
 }
 
@@ -48,19 +51,26 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
     return 1;
   }
 
-  for (const line of selectLines(text, parsed.count, parsed.tail)) out(line);
+  for (const line of selectLines(text, parsed.count, parsed.tail)) {
+    out(parsed.number ? `${line.number}\t${line.text}` : line.text);
+  }
   return 0;
 }
 
 function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; message: string } {
   let count = 10;
   let tail = false;
+  let number = false;
   let file: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--tail") {
       tail = true;
+      continue;
+    }
+    if (arg === "--number" || arg === "-N") {
+      number = true;
       continue;
     }
 
@@ -82,7 +92,7 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
     file = arg;
   }
 
-  return { ok: true, count, tail, file };
+  return { ok: true, count, tail, number, file };
 }
 
 type CountFlag =

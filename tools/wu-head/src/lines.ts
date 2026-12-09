@@ -8,11 +8,20 @@ export function splitLines(text: string): string[] {
   return lines;
 }
 
-// `count` is a validated non-negative integer. Zero prints nothing.
-// Tail uses slice, so a count of zero must be handled before `-0` collapses to `0`.
-export function selectLines(text: string, count: number, tail: boolean): string[] {
+export interface SelectedLine {
+  /** 1-based index in the original file. */
+  number: number;
+  text: string;
+}
+
+// `count` is a validated non-negative integer. Zero selects nothing.
+export function selectLines(text: string, count: number, tail: boolean): SelectedLine[] {
   const lines = splitLines(text);
   if (count <= 0) return [];
-  if (count >= lines.length) return lines;
-  return tail ? lines.slice(-count) : lines.slice(0, count);
+  const start = tail ? Math.max(0, lines.length - count) : 0;
+  const end = tail ? lines.length : Math.min(lines.length, count);
+  return lines.slice(start, end).map((text, index) => ({
+    number: start + index + 1,
+    text,
+  }));
 }

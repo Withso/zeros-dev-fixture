@@ -153,6 +153,42 @@ test("rejects a missing file, a bad count, and unknown arguments", async () => {
   assert.deepEqual(err, []);
 });
 
+test("numbers the first lines from 1", async () => {
+  const file = await writeSample("sample.txt", "one\ntwo\nthree\n");
+  assert.equal(await runHead(["-N", "-n", "2", file]), 0);
+  assert.deepEqual(out, ["1\tone", "2\ttwo"]);
+  assert.deepEqual(err, []);
+});
+
+test("numbers tail lines with their original positions", async () => {
+  const file = await writeSample("sample.txt", "one\n\nthree\nfour\n");
+  assert.equal(await runHead(["--number", "--tail", "-n", "3", file]), 0);
+  assert.deepEqual(out, ["2\t", "3\tthree", "4\tfour"]);
+  assert.deepEqual(err, []);
+});
+
+test("numbers stdin and script output", async () => {
+  assert.equal(await runHead(["--number", "-n", "2"], "a\nb\nc\n"), 0);
+  assert.deepEqual(out, ["1\ta", "2\tb"]);
+
+  out = [];
+  assert.equal(await runHead(["-N", "-n", "0"], "a\nb\n"), 0);
+  assert.deepEqual(out, []);
+
+  const file = await writeSample("notes.txt", "l1\nl2\nl3\n");
+  const cli = join(import.meta.dirname, "../src/cli.ts");
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [
+    cli,
+    "-N",
+    "--tail",
+    "-n",
+    "1",
+    file,
+  ]);
+  assert.equal(stdout, "3\tl3\n");
+  assert.equal(stderr, "");
+});
+
 test("runs as a script", async () => {
   const file = await writeSample("notes.txt", "l1\nl2\nl3\nl4\nl5\n");
   const cli = join(import.meta.dirname, "../src/cli.ts");
