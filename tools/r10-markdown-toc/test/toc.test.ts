@@ -225,8 +225,33 @@ describe("headings", () => {
       updateMarkdown(doc(["# Alpha"]), { exclude: ["alpha"] }).headings.map((heading) => heading.text),
       ["Alpha"],
     );
-    assert.throws(() => updateMarkdown("# T\n", { exclude: ["["] }), /not a valid regular expression/);
-    assert.throws(() => updateMarkdown("# T\n", { exclude: [""] }), /must not be empty/);
+    assert.throws(() => updateMarkdown("# T\n", { exclude: ["["] }), /exclude pattern is not a valid regular expression/);
+    assert.throws(() => updateMarkdown("# T\n", { exclude: [""] }), /exclude pattern must not be empty/);
+    const picked = updateMarkdown(doc(["# API", "", "## Internal API", "", "## API", "", "### Flags"]), {
+      include: ["^API$", "Flags"],
+      exclude: ["Internal"],
+    });
+    assert.deepEqual(
+      picked.headings.map((heading) => heading.slug),
+      ["api", "api-1", "flags"],
+    );
+    assert.match(picked.markdown, /- \[API\]\(#api\)\n {2}- \[API\]\(#api-1\)\n {4}- \[Flags\]\(#flags\)/);
+    assert.doesNotMatch(picked.markdown, /\[Internal/);
+    assert.deepEqual(
+      updateMarkdown(doc(["# Title", "", "## Detail"]), { include: ["^Detail$"] }).headings.map((heading) => [heading.text, heading.slug]),
+      [["Detail", "detail"]],
+    );
+    assert.doesNotMatch(updateMarkdown(doc(["# Title", "", "## Detail"]), { include: ["^Detail$"] }).markdown, /\[Title\]/);
+    assert.deepEqual(
+      updateMarkdown(doc(["# API"]), { include: ["api"] }).headings.map((heading) => heading.text),
+      [],
+    );
+    assert.deepEqual(
+      updateMarkdown(doc(["# API"]), { include: ["API"] }).headings.map((heading) => heading.text),
+      ["API"],
+    );
+    assert.throws(() => updateMarkdown("# T\n", { include: ["["] }), /include pattern is not a valid regular expression/);
+    assert.throws(() => updateMarkdown("# T\n", { include: [""] }), /include pattern must not be empty/);
     assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);
   });
 

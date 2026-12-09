@@ -18,6 +18,8 @@ export interface TocOptions {
   maxDepth: number;
   /** bullets uses "-"; numbers uses "1.", "2.", and so on. */
   tocStyle: TocStyle;
+  /** Regular expressions matched against heading text. When any are set, a heading must match one. */
+  include: readonly string[];
   /** Regular expressions matched against heading text. Any match is omitted. */
   exclude: readonly string[];
   /** When set, and the file has no table-of-contents region, insert after this exact line. */
@@ -33,6 +35,7 @@ export const DEFAULT_OPTIONS: TocOptions = {
   minDepth: 1,
   maxDepth: 6,
   tocStyle: "bullets",
+  include: [],
   exclude: [],
   skipTitle: false,
   startMarker: DEFAULT_START,
@@ -124,6 +127,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     minDepth: partial.minDepth ?? DEFAULT_OPTIONS.minDepth,
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
     tocStyle: partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle,
+    include: partial.include ?? DEFAULT_OPTIONS.include,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     insertAfter: partial.insertAfter,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
@@ -153,6 +157,7 @@ function assertOptions(options: TocOptions): void {
   if (!isTocStyle(options.tocStyle)) {
     throw new TocError("table of contents style must be bullets or numbers");
   }
+  compileInclude(options.include);
   compileExclude(options.exclude);
   if (options.minLevel > options.maxLevel) {
     throw new TocError("minimum heading level cannot be greater than maximum heading level");
@@ -779,21 +784,30 @@ function assignSlugs(items: readonly RawHeading[]): Heading[] {
   });
 }
 
+export function compileInclude(patterns: readonly string[]): RegExp[] {
+  return compilePatterns(patterns, "include");
+}
+
 export function compileExclude(patterns: readonly string[]): RegExp[] {
+  return compilePatterns(patterns, "exclude");
+}
+
+function compilePatterns(patterns: readonly string[], kind: "include" | "exclude"): RegExp[] {
   return patterns.map((pattern) => {
     if (pattern.length === 0) {
-      throw new TocError("exclude pattern must not be empty");
+      throw new TocError(`${kind} pattern must not be empty`);
     }
     try {
       return new RegExp(pattern, "u");
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new TocError(`exclude pattern is not a valid regular expression: ${pattern} (${detail})`);
+      throw new TocError(`${kind} pattern is not a valid regular expression: ${pattern} (${detail})`);
     }
   });
 }
 
 function selectHeadings(headings: readonly Heading[], options: TocOptions): Heading[] {
+  const included = compileInclude(options.include);
   const excluded = compileExclude(options.exclude);
   const titleIndex = options.skipTitle && headings[0]?.level === 1 ? 0 : -1;
   const leveled = headings.filter((heading, index) => {
@@ -801,6 +815,9 @@ function selectHeadings(headings: readonly Heading[], options: TocOptions): Head
       return false;
     }
     if (heading.level < options.minLevel || heading.level > options.maxLevel) {
+      return false;
+    }
+    if (included.length > 0 && !included.some((pattern) => pattern.test(heading.text))) {
       return false;
     }
     return !excluded.some((pattern) => pattern.test(heading.text));

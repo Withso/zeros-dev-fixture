@@ -11,6 +11,7 @@ import {
   checkIndex,
   checkMarkdown,
   compileExclude,
+  compileInclude,
   formatCheckReport,
   formatLintJson,
   isCheckFormat,
@@ -65,6 +66,7 @@ Options:
   --min-depth <N>        Shallowest nested list level to include, from 1 to 6 (default: 1)
   --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
   --toc-style <name>     List style: bullets (default) or numbers
+  --include <pattern>    Keep headings whose text matches this regular expression
   --exclude <pattern>    Omit headings whose text matches this regular expression
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
@@ -166,25 +168,29 @@ Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on, including a heading whose
 text already ends in that suffix. Slugs count every heading, including
-headings left out by --skip-title, --min-depth, --max-depth, --exclude, or
-the level range. An empty heading is labeled "(empty)".
+headings left out by --skip-title, --min-depth, --max-depth, --include,
+--exclude, or the level range. An empty heading is labeled "(empty)".
 
---exclude drops a heading when its visible text matches the regular
-expression. The pattern is not anchored, so "Draft" also matches "Draft
-notes". Use ^ and $ to match the whole heading. Repeat --exclude to combine
-patterns. A heading is omitted when any pattern matches. Matching is
+--include keeps a heading only when its visible text matches the regular
+expression. With no --include pattern, every heading is eligible. Repeat
+--include to combine patterns. A heading is eligible when any pattern
+matches. --exclude then drops a heading when its visible text matches.
+The pattern is not anchored, so "Draft" also matches "Draft notes". Use ^
+and $ to match the whole heading. Repeat --exclude to combine patterns. A
+heading is omitted when any exclude pattern matches. Matching is
 case-sensitive.
 
 The list is nested. --toc-style bullets, the default, uses "-". --toc-style
 numbers uses "1.", "2.", and so on. Each deeper heading is indented under
 its parent. Depth 1 is the shallowest heading that remains after the other
-filters. --min-depth 1 keeps that top level. --min-depth 2 drops it and
-indents the list again from what remains. --max-depth 1 keeps only the top
+filters, including --include and --exclude. --min-depth 1 keeps that top
+level. --min-depth 2 drops it and indents the list again from what remains.
+--max-depth 1 keeps only the top
 level. --max-depth 2 adds one nested level. The defaults, 1 and 6, keep
 every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except
---exclude, which adds a pattern. --check, --lint, --json, --fix, --fix-links,
+--exclude and --include, which add a pattern. --check, --lint, --json, --fix, --fix-links,
 --stdout, --stdin, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file or standard
@@ -200,6 +206,7 @@ Examples:
   r10-markdown-toc --max-depth 2 chapter.md
   r10-markdown-toc --min-depth 2 --max-depth 3 chapter.md
   r10-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
+  r10-markdown-toc --include '^API' --exclude 'Internal' chapter.md
   r10-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r10-markdown-toc --dry-run chapter.md
   r10-markdown-toc --fix --dry-run chapter.md
@@ -242,6 +249,7 @@ export interface CliArgs {
   minDepth: number;
   maxDepth: number;
   tocStyle: TocStyle;
+  include: string[];
   exclude: string[];
   startMarker: string;
   endMarker: string;
@@ -294,6 +302,7 @@ function baseArgs(): CliArgs {
     minDepth: 1,
     maxDepth: 6,
     tocStyle: "bullets",
+    include: [],
     exclude: [],
     startMarker: DEFAULT_START,
     endMarker: DEFAULT_END,
@@ -362,9 +371,13 @@ function parseStyle(value: string): TocStyle {
   throw new CliError(`--toc-style expects bullets or numbers, got ${value}`);
 }
 
-function parseExclude(value: string): string {
+function parsePattern(kind: "include" | "exclude", value: string): string {
   try {
-    compileExclude([value]);
+    if (kind === "include") {
+      compileInclude([value]);
+    } else {
+      compileExclude([value]);
+    }
   } catch (error) {
     if (error instanceof TocError) {
       throw new CliError(error.message);
@@ -509,12 +522,20 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.tocStyle = parseStyle(value);
       continue;
     }
+    if (arg === "--include" || arg.startsWith("--include=")) {
+      const value = readOptionValue("--include", arg, argv, index);
+      if (arg === "--include") {
+        index += 1;
+      }
+      args.include.push(parsePattern("include", value));
+      continue;
+    }
     if (arg === "--exclude" || arg.startsWith("--exclude=")) {
       const value = readOptionValue("--exclude", arg, argv, index);
       if (arg === "--exclude") {
         index += 1;
       }
-      args.exclude.push(parseExclude(value));
+      args.exclude.push(parsePattern("exclude", value));
       continue;
     }
     if (arg === "--start" || arg.startsWith("--start=")) {
@@ -683,6 +704,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     minDepth: args.minDepth,
     maxDepth: args.maxDepth,
     tocStyle: args.tocStyle,
+    include: args.include,
     exclude: args.exclude,
     skipTitle: args.skipTitle,
     insertAfter: args.insertAfter,

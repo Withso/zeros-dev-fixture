@@ -53,6 +53,7 @@ describe("command line", () => {
         assert.match(text, /--min-depth <N>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
+        assert.match(text, /--include <pattern>/);
         assert.match(text, /--exclude <pattern>/);
         assert.match(text, /Repeated slugs end in -1/);
         assert.match(text, /out of date/);
@@ -173,10 +174,12 @@ describe("command line", () => {
     assert.equal(badStyle, 1);
     assert.equal(styleReads, 0);
     assert.match(style, /--toc-style expects bullets or numbers, got ordered/);
-    const parsed = parseArgs(["--toc-style", "bullets", "--toc-style=numbers", "--exclude", "Draft", "--exclude=^Old$", "a.md"]);
+    const parsed = parseArgs(["--toc-style", "bullets", "--toc-style=numbers", "--include", "API", "--include=^Flags$", "--exclude", "Draft", "--exclude=^Old$", "a.md"]);
     assert.equal(parsed.tocStyle, "numbers");
+    assert.deepEqual(parsed.include, ["API", "^Flags$"]);
     assert.deepEqual(parsed.exclude, ["Draft", "^Old$"]);
     assert.equal(parseArgs(["a.md"]).tocStyle, "bullets");
+    assert.deepEqual(parseArgs(["a.md"]).include, []);
   });
 
   test("--check reports a stale file and leaves it unchanged", () => {
@@ -306,6 +309,19 @@ describe("command line", () => {
       assert.match(result.stdout, /1\. \[Public\]\(#public\)/);
       assert.doesNotMatch(result.stdout, /\[Draft\]/);
       assert.equal(readFileSync(path, "utf8"), original);
+      const api = "# API\n\n## Internal API\n\n## Public\n\n### Flags\n";
+      writeFileSync(path, api);
+      const picked = runCli(["--stdout", "--include", "^API$", "--include", "Flags", "--exclude", "Internal", path]);
+      assert.equal(picked.status, 0, picked.stderr);
+      assert.equal(
+        picked.stdout,
+        updateMarkdown(api, { include: ["^API$", "Flags"], exclude: ["Internal"] }).markdown,
+      );
+      assert.match(picked.stdout, /\[API\]\(#api\)/);
+      assert.match(picked.stdout, /\[Flags\]\(#flags\)/);
+      assert.doesNotMatch(picked.stdout, /\[Internal/);
+      assert.doesNotMatch(picked.stdout, /\[Public\]/);
+      assert.equal(readFileSync(path, "utf8"), api);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
