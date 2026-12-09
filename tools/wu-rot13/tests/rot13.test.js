@@ -373,6 +373,89 @@ test("upper keeps stdin and file layout and rejects --lower", async () => {
   assert.match(both.stderr, /^rot13: pass --lower or --upper, not both\n$/);
 });
 
+test("append adds to an output file instead of replacing it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-append-"));
+  try {
+    const path = join(dir, "out.txt");
+    const first = await runCli(["-o", path, "Hello"]);
+    assert.equal(first.code, 0);
+    assert.equal(first.stderr, "");
+    assert.equal(first.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "Uryyb\n");
+
+    const second = await runCli(["--append", "-o", path, "World"]);
+    assert.equal(second.code, 0);
+    assert.equal(second.stderr, "");
+    assert.equal(second.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "Uryyb\nJbeyq\n");
+
+    const shortPath = join(dir, "short.txt");
+    const created = await runCli(["-a", "-o", shortPath, "Hi"]);
+    assert.equal(created.code, 0);
+    assert.equal(created.stdout, "");
+    assert.equal(readFileSync(shortPath, "utf8"), "Uv\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("append keeps shift, lower, and no-newline", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-append-flags-"));
+  try {
+    const path = join(dir, "out.txt");
+    const encoded = await runCli(["-a", "-o", path, "-n", "--shift", "1", "--lower", "Zebra"]);
+    assert.equal(encoded.code, 0);
+    assert.equal(encoded.stderr, "");
+    assert.equal(encoded.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "afcsb");
+
+    const decoded = await runCli([
+      "--append",
+      "--output",
+      path,
+      "--no-newline",
+      "--decode",
+      "--shift",
+      "1",
+      "Afcsb",
+    ]);
+    assert.equal(decoded.code, 0);
+    assert.equal(decoded.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "afcsbZebra");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("append writes stdin exactly and rejects bad use", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wu-rot13-append-stdin-"));
+  try {
+    const path = join(dir, "piped.txt");
+    const piped = await runCli(["-a", "-o", path], "AbZ\n");
+    assert.equal(piped.code, 0);
+    assert.equal(piped.stderr, "");
+    assert.equal(piped.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "NoM\n");
+
+    const again = await runCli(["--append", "--output", path], "x");
+    assert.equal(again.code, 0);
+    assert.equal(again.stdout, "");
+    assert.equal(readFileSync(path, "utf8"), "NoM\nk");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const missing = await runCli(["--append", "Hello"]);
+  assert.equal(missing.code, 2);
+  assert.equal(missing.stdout, "");
+  assert.match(missing.stderr, /^rot13: append requires --output\n$/);
+
+  const directory = await runCli(["-a", "-o", tmpdir(), "Hello"]);
+  assert.equal(directory.code, 2);
+  assert.equal(directory.stdout, "");
+  assert.match(directory.stderr, /^rot13: not a file: /);
+});
+
 test("reports usage errors on stderr and exits 2", async () => {
   const badShift = await runCli(["--shift", "3.5", "hi"]);
   assert.equal(badShift.code, 2);

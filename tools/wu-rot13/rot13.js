@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +17,7 @@ Text arguments are joined with spaces and printed with a trailing newline,
 unless --no-newline is set. If no text is given, stdin is read and written
 without an added newline. --file reads a UTF-8 file the same way and cannot
 be combined with text. --output writes the result to a file instead of stdout.
+--append adds to that file instead of replacing it.
 
 Options:
   -s, --shift <n>     Rotate by n letters (default 13). Any integer; modulo 26.
@@ -27,6 +28,7 @@ Options:
   -n, --no-newline    Do not add a trailing newline to text arguments.
   -f, --file <path>   Read input from a UTF-8 file.
   -o, --output <path> Write the transformed text to a UTF-8 file.
+  -a, --append        Append to --output instead of replacing it.
   -h, --help          Print this help and exit.
   -V, --version       Print the version and exit.
 
@@ -102,6 +104,7 @@ export function parseArgs(argv) {
   let noNewline = false;
   let file = null;
   let output = null;
+  let append = false;
   let help = false;
   let version = false;
   const text = [];
@@ -163,6 +166,10 @@ export function parseArgs(argv) {
       output = value;
       continue;
     }
+    if (arg === "-a" || arg === "--append") {
+      append = true;
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new Error(`unknown option: ${arg}`);
     }
@@ -174,6 +181,9 @@ export function parseArgs(argv) {
   }
   if (lower && upper && !help && !version) {
     throw new Error("pass --lower or --upper, not both");
+  }
+  if (append && output === null && !help && !version) {
+    throw new Error("append requires --output");
   }
 
   return {
@@ -188,6 +198,7 @@ export function parseArgs(argv) {
     noNewline,
     file,
     output,
+    append,
     text,
   };
 }
@@ -206,9 +217,10 @@ function readInputFile(path) {
   }
 }
 
-function writeOutputFile(path, contents) {
+function writeOutputFile(path, contents, append) {
   try {
-    writeFileSync(path, contents, "utf8");
+    const write = append ? appendFileSync : writeFileSync;
+    write(path, contents, "utf8");
   } catch (err) {
     if (err && err.code === "EISDIR") {
       throw new Error(`not a file: ${path}`);
@@ -279,7 +291,7 @@ export async function run(argv, io = {}) {
   output += addNewline ? "\n" : "";
   if (opts.output !== null) {
     try {
-      writeFile(opts.output, output);
+      writeFile(opts.output, output, opts.append);
     } catch (err) {
       const message = err && err.message ? err.message : String(err);
       writeErr(`rot13: ${message}\n`);
