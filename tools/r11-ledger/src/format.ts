@@ -121,3 +121,28 @@ export function formatAccountStatement(account: string, lines: StatementLine[]):
     ),
   ].join("\n");
 }
+
+export function formatFind(entries: Entry[], account?: string): string {
+  const noun = entries.length === 1 ? "entry" : "entries";
+  const journal = entries.flatMap((entry) =>
+    entry.postings
+      .filter((posting) => account === undefined || posting.account === account)
+      .map((posting) => [
+        String(entry.id),
+        entry.date,
+        entry.description,
+        posting.account,
+        posting.debit === 0 ? "" : formatAmount(posting.debit),
+        posting.credit === 0 ? "" : formatAmount(posting.credit),
+      ]),
+  );
+  return [
+    `${entries.length} matching ${noun}`,
+    "",
+    renderTable(
+      ["ID", "Date", "Description", "Account", "Debit", "Credit"],
+      journal,
+      ["left", "left", "left", "left", "right", "right"],
+    ),
+  ].join("\n");
+}
