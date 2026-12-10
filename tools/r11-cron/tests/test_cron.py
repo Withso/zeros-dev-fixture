@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from r11_cron import CronError, explain, next_runs, parse  # noqa: E402
+from r11_cron import CronError, explain, next_runs, parse, validate_text  # noqa: E402
 
 
 def _case(name, expression, tz, start, expected):
@@ -679,6 +680,30 @@ class CliTests(unittest.TestCase):
         self.assertIn("no calendar schedule", result.stderr)
         self.assertEqual(result.stdout, "")
 
+    def test_cli_validate_reports_each_invalid_expression(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text(INVALID_LIST, encoding="utf-8")
+            result = self._run("validate", str(path))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout.splitlines(), [issue.format() for issue in validate_text(INVALID_LIST)])
+
+    def test_cli_validate_accepts_a_clean_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text("# ok\n\n@daily\n0 0 L * *\n", encoding="utf-8")
+            result = self._run("validate", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "")
+
+    def test_cli_validate_missing_file(self):
+        result = self._run("validate", "no-such-cron-list.txt")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cannot read", result.stderr)
+        self.assertEqual(result.stdout, "")
+
 
 EXPLANATIONS = (
     ("* * * * *", "Every minute."),
@@ -993,6 +1018,61 @@ class ModifierTests(unittest.TestCase):
             with self.subTest(expression=expression):
                 with self.assertRaises(CronError):
                     parse(expression)
+
+
+INVALID_LIST = """\
+# production schedules
+@daily
+
+0 9 * * 1-5
+0 0 L * *
+0 12 * * 5#3
+60 0 * * *
+0 24 * * *
+0 0 32 * *
+0 0 * 13 *
+0 0 * * 8
+0 0 L-31 * *
+0 0 * * 5#6
+*/0 * * * *
+* * *
+@reboot
+"""
+
+
+class ValidateTests(unittest.TestCase):
+    def test_reports_field_and_reason_for_each_invalid_line(self):
+        issues = validate_text(INVALID_LIST)
+        self.assertEqual(
+            [(issue.line, issue.field, issue.reason, issue.expression) for issue in issues],
+            [
+                (7, "minute", "value 60 is outside 0-59", "60 0 * * *"),
+                (8, "hour", "value 24 is outside 0-23", "0 24 * * *"),
+                (9, "day-of-month", "value 32 is outside 1-31", "0 0 32 * *"),
+                (10, "month", "value 13 is outside 1-12", "0 0 * 13 *"),
+                (11, "day-of-week", "value 8 is outside 0-7", "0 0 * * 8"),
+                (12, "day-of-month", "last-day offset 31 is outside 1-30", "0 0 L-31 * *"),
+                (13, "day-of-week", "weekday occurrence 6 is outside 1-5", "0 0 * * 5#6"),
+                (14, "minute", "invalid step '0'", "*/0 * * * *"),
+                (
+                    15,
+                    "expression",
+                    "expected 5 fields (minute hour day-of-month month day-of-week), got 3",
+                    "* * *",
+                ),
+                (16, "expression", "@reboot has no calendar schedule", "@reboot"),
+            ],
+        )
+
+    def test_format_includes_line_expression_field_and_reason(self):
+        issue = validate_text("60 0 * * *\n")[0]
+        self.assertEqual(issue.format(), "1: 60 0 * * *: minute: value 60 is outside 0-59")
+
+    def test_blank_lines_and_comments_are_not_errors(self):
+        self.assertEqual(validate_text("# only a comment\n\n   \n@hourly\n"), [])
+
+    def test_valid_modifiers_are_accepted(self):
+        self.assertEqual(validate_text("0 0 LW * *\n0 12 * * FRI#3\n0 0 15W * 5L\n"), [])
 
 
 if __name__ == "__main__":

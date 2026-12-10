@@ -23,6 +23,7 @@ import heapq
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Longest gap between two occurrences of a satisfiable cron calendar day in
@@ -92,7 +93,17 @@ DOWS = {
 
 
 class CronError(ValueError):
-    """The expression, timezone, or requested schedule cannot be resolved."""
+    """The expression, timezone, or requested schedule cannot be resolved.
+
+    ``field`` names the cron field when the error is about one field, or
+    ``expression`` when the whole line is invalid. ``reason`` is the detail
+    without the field label.
+    """
+
+    def __init__(self, message: str, *, field: str | None = None, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -163,17 +174,26 @@ def parse(expression: str) -> CronSchedule:
     """Parse a five-field cron expression or a ``@`` alias."""
     raw = expression.strip()
     if not raw:
-        raise CronError("cron expression is empty")
+        raise CronError(
+            "cron expression is empty",
+            field="expression",
+            reason="cron expression is empty",
+        )
     lowered = raw.lower()
     if lowered == "@reboot":
-        raise CronError("@reboot has no calendar schedule")
+        raise CronError(
+            "@reboot has no calendar schedule",
+            field="expression",
+            reason="@reboot has no calendar schedule",
+        )
     normalized = ALIASES.get(lowered, raw)
     fields = normalized.split()
     if len(fields) != 5:
-        raise CronError(
+        reason = (
             "expected 5 fields (minute hour day-of-month month day-of-week), "
-            f"got {len(fields)}: {expression!r}"
+            f"got {len(fields)}"
         )
+        raise CronError(f"{reason}: {expression!r}", field="expression", reason=reason)
     minute_f, hour_f, dom_f, month_f, dow_f = fields
     dom_days, dom_last, dom_offsets, dom_nearest, dom_last_weekday = _parse_dom_field(dom_f)
     dow_days, dow_last, dow_nth = _parse_dow_field(dow_f)
@@ -265,10 +285,12 @@ def next_runs(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the next run times, or describe an expression with ``explain``."""
+    """Print the next run times, explain an expression, or validate a file."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
+    if args and args[0] == "validate":
+        return _validate_command(args[1:])
     return _next_command(args)
 
 
@@ -292,6 +314,65 @@ def _explain_command(argv: list[str]) -> int:
     return 0
 
 
+@dataclass(frozen=True)
+class ValidationIssue:
+    """One expression from a file that ``parse`` rejected."""
+
+    line: int
+    expression: str
+    field: str
+    reason: str
+
+    def format(self) -> str:
+        return f"{self.line}: {self.expression}: {self.field}: {self.reason}"
+
+
+def validate_text(text: str) -> list[ValidationIssue]:
+    """Return a ``ValidationIssue`` for each invalid expression in ``text``.
+
+    Blank lines and lines whose first non-whitespace character is ``#`` are
+    skipped. Line numbers match the file, counting those skipped lines.
+    """
+    issues: list[ValidationIssue] = []
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        expression = raw_line.strip()
+        if not expression or expression.startswith("#"):
+            continue
+        try:
+            parse(expression)
+        except CronError as exc:
+            issues.append(
+                ValidationIssue(
+                    line=number,
+                    expression=expression,
+                    field=exc.field or "expression",
+                    reason=exc.reason or str(exc),
+                )
+            )
+    return issues
+
+
+def _validate_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r11-cron validate",
+        description="Check cron expressions in a file, one per line.",
+    )
+    parser.add_argument(
+        "path",
+        help="file of expressions; blank lines and # comments are ignored",
+    )
+    args = parser.parse_args(argv)
+    try:
+        text = Path(args.path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        print(f"cannot read {args.path}: {exc}", file=sys.stderr)
+        return 2
+    issues = validate_text(text)
+    for issue in issues:
+        print(issue.format())
+    return 1 if issues else 0
+
+
 def _next_command(argv: list[str]) -> int:
     """Print the next run times, one ISO-8601 timestamp per line."""
     parser = argparse.ArgumentParser(
@@ -302,6 +383,7 @@ def _next_command(argv: list[str]) -> int:
             "  r11-cron '*/15 9-17 * * 1-5' --count 8 --tz America/New_York\n"
             "  r11-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r11-cron explain '0 9 * * MON-FRI'\n"
+            "  r11-cron validate cron-list.txt\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -390,7 +472,7 @@ def _parse_dom_field(field: str) -> tuple[frozenset[int], bool, frozenset[int], 
         if not days and not last and not offsets and not nearest and not last_weekday:
             raise CronError("empty field")
     except CronError as exc:
-        raise CronError(f"invalid day-of-month field {field!r}: {exc}") from exc
+        raise _invalid_field("day-of-month", field, exc) from exc
     return frozenset(days), last, frozenset(offsets), frozenset(nearest), last_weekday
 
 
@@ -426,7 +508,7 @@ def _parse_dow_field(field: str) -> tuple[frozenset[int], frozenset[int], frozen
         if not days and not last and not nth:
             raise CronError("empty field")
     except CronError as exc:
-        raise CronError(f"invalid day-of-week field {field!r}: {exc}") from exc
+        raise _invalid_field("day-of-week", field, exc) from exc
     return frozenset(days), frozenset(last), frozenset(nth)
 
 
@@ -534,8 +616,13 @@ def _parse_field(
         if not values:
             raise CronError("empty field")
     except CronError as exc:
-        raise CronError(f"invalid {kind} field {field!r}: {exc}") from exc
+        raise _invalid_field(kind, field, exc) from exc
     return frozenset(values)
+
+
+def _invalid_field(kind: str, field: str, exc: CronError) -> CronError:
+    reason = exc.reason or str(exc)
+    return CronError(f"invalid {kind} field {field!r}: {reason}", field=kind, reason=reason)
 
 
 def _parse_part(
