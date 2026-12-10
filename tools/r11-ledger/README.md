@@ -122,6 +122,16 @@ Total            6700.50  6700.50        0.00
 
 That date includes the January opening, rent, and consulting entries, and leaves out the February coffee purchase. The Debits and Credits totals are equal.
 
+## Stats
+
+`stats` summarizes every account that has postings in an inclusive date range. Each row shows the posting count, the gross debits, the gross credits, the average posting amount, and the largest posting. The average rounds half up to the nearest cent. When two postings share the largest amount, the earlier one stays. `--from` and `--to` may be given alone. `--json` prints the same figures as JSON. `stats` does not create or rewrite the ledger.
+
+```sh
+node src/cli.ts --file ./year.json stats --from 2026-01-01 --to 2026-01-31
+```
+
+A range with no entries prints `No entries from 2026-03-01 to 2026-03-31.` An empty JSON result is `{ "accounts": [] }`.
+
 ## Report by month
 
 `report <YYYY-MM>` lists the journal lines in that calendar month, then the gross debits and credits of each account. `report --month 2026-01` is the same command. Lines are ordered by date, then by id. The JSON file keeps insertion order.
@@ -305,7 +315,7 @@ Resolution order:
 2. `$R11_LEDGER_FILE`
 3. `~/.r11-ledger.json`
 
-`account`, `balance`, `trial-balance`, `reconcile`, `find`, `report`, `export`, `budget list`, `budget alerts`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, `budget set`, `budget remove`, `close-period`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
+`account`, `balance`, `trial-balance`, `stats`, `reconcile`, `find`, `report`, `export`, `budget list`, `budget alerts`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, `budget set`, `budget remove`, `close-period`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
