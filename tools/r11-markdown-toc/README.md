@@ -58,13 +58,18 @@ search subfolders.
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
-It never writes.
+It never writes. `--check --format json` and `--check --format markdown`
+print which files are out of date and why. The report goes to standard
+output. A missing table of contents lists the entries that would be added.
+A stale list names each unexpected and missing entry. Current files are
+omitted. With `--links-only`, the report describes the index file.
 
 ## Options
 
 | Option | Meaning |
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
+| `--format <name>` | With `--check`, report stale files as `json` or `markdown`, including why each one is out of date. |
 | `--lint` | Report skipped heading levels, empty headings, and duplicate titles across files. Do not write. |
 | `--json` | Print `--lint` results as JSON on standard output. |
 | `--dry-run` | Print a unified diff of the update and do not write. |

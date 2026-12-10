@@ -158,7 +158,15 @@ function assertOptions(options: TocOptions): void {
   }
 }
 
-export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}): UpdateResult {
+interface PreparedUpdate {
+  options: TocOptions;
+  region: Region | null;
+  block: string[];
+  markdown: string;
+  headings: Heading[];
+}
+
+function prepareUpdate(source: string, partial: Partial<TocOptions>): PreparedUpdate {
   const options = resolveOptions(partial);
   assertOptions(options);
   const document = splitDocument(source);
@@ -170,8 +178,121 @@ export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}
     scanned.region === null
       ? insertBlock(document.lines, scanned.insertAt, block)
       : replaceRegion(document.lines, scanned.region, block);
-  const markdown = joinDocument(document, lines);
-  return { markdown, changed: markdown !== source, headings };
+  return { options, region: scanned.region, block, markdown: joinDocument(document, lines), headings };
+}
+
+export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}): UpdateResult {
+  const prepared = prepareUpdate(source, partial);
+  return { markdown: prepared.markdown, changed: prepared.markdown !== source, headings: prepared.headings };
+}
+
+export const CHECK_FORMATS = ["json", "markdown"] as const;
+
+export type CheckFormat = (typeof CHECK_FORMATS)[number];
+
+export function isCheckFormat(value: string): value is CheckFormat {
+  return (CHECK_FORMATS as readonly string[]).includes(value);
+}
+
+export interface CheckReport {
+  file: string;
+  reason: "missing" | "mismatch";
+  message: string;
+  details: string[];
+}
+
+export function checkMarkdown(file: string, source: string, partial: Partial<TocOptions> = {}): CheckReport | undefined {
+  const document = splitDocument(source);
+  const prepared = prepareUpdate(source, partial);
+  if (prepared.markdown === source) {
+    return undefined;
+  }
+  const expected = tocEntries(prepared.block, prepared.options);
+  if (prepared.region === null) {
+    return {
+      file,
+      reason: "missing",
+      message: "table of contents is missing",
+      details: expected.map((line) => `missing entry: ${line}`),
+    };
+  }
+  const actual = tocEntries(document.lines.slice(prepared.region.start, prepared.region.end + 1), prepared.options);
+  return {
+    file,
+    reason: "mismatch",
+    message: "table of contents does not match the headings",
+    details: entryDiff(actual, expected, "entry", "table of contents whitespace differs"),
+  };
+}
+
+export function checkIndex(file: string, before: string | undefined, after: string): CheckReport | undefined {
+  if (before === after) {
+    return undefined;
+  }
+  const expected = contentLines(after);
+  if (before === undefined) {
+    return {
+      file,
+      reason: "missing",
+      message: "index is missing",
+      details: expected.map((line) => `missing line: ${line}`),
+    };
+  }
+  return {
+    file,
+    reason: "mismatch",
+    message: "index does not match",
+    details: entryDiff(contentLines(before), expected, "line", "index whitespace differs"),
+  };
+}
+
+export function formatCheckReport(reports: readonly CheckReport[], format: CheckFormat): string {
+  if (format === "json") {
+    return `${JSON.stringify(reports, null, 2)}\n`;
+  }
+  if (reports.length === 0) {
+    return "";
+  }
+  return `${reports
+    .map((report) => {
+      const lines = [`## ${report.file}`, "", report.message];
+      if (report.details.length > 0) {
+        lines.push("", ...report.details);
+      }
+      return lines.join("\n");
+    })
+    .join("\n\n")}\n`;
+}
+
+function tocEntries(lines: readonly string[], options: TocOptions): string[] {
+  return lines
+    .map((line) => line.trimEnd())
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed !== "" && trimmed !== options.startMarker && trimmed !== options.endMarker;
+    });
+}
+
+function contentLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+}
+
+function entryDiff(actual: readonly string[], expected: readonly string[], noun: "entry" | "line", blankMessage: string): string[] {
+  const details: string[] = [];
+  for (const op of editScript(actual, expected)) {
+    if (op.type === "delete") {
+      details.push(`unexpected ${noun}: ${op.line}`);
+    } else if (op.type === "insert") {
+      details.push(`missing ${noun}: ${op.line}`);
+    }
+  }
+  if (details.length === 0) {
+    details.push(blankMessage);
+  }
+  return details;
 }
 
 export interface LintIssue {
