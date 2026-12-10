@@ -14,10 +14,11 @@ const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 const fixturesDir = join(packageRoot, "fixtures");
 const expectedDir = join(fixturesDir, "expected");
 
-function runCli(args: readonly string[], cwd?: string): { status: number | null; stdout: string; stderr: string } {
+function runCli(args: readonly string[], cwd?: string, input?: string): { status: number | null; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
     encoding: "utf8",
+    input,
     timeout: 15_000,
   });
   return {
@@ -44,6 +45,7 @@ describe("command line", () => {
         assert.match(text, /--dry-run/);
         assert.match(text, /^  --fix /m);
         assert.match(text, /--fix-links/);
+        assert.match(text, /--stdin/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
         assert.match(text, /--output <file>/);
@@ -125,6 +127,10 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--fix", "--stdout", "a.md"]), /--fix cannot be combined with --stdout/);
     assert.throws(() => parseArgs(["--fix", "--links-only", "--output", "index.md", "docs"]), /--fix cannot be combined with --links-only/);
     assert.throws(() => parseArgs(["--fix", "--fix-links", "a.md"]), /--fix cannot be combined with --fix-links/);
+    assert.throws(() => parseArgs(["--stdin=1"]), /--stdin does not take a value/);
+    assert.throws(() => parseArgs(["--stdin", "a.md"]), /pass files or --stdin, not both/);
+    assert.throws(() => parseArgs(["--stdin", "--links-only", "--stdout"]), /--stdin cannot be combined with --links-only/);
+    assert.throws(() => parseArgs(["--stdin", "--fix-links"]), /--stdin cannot be combined with --fix-links/);
     assert.throws(() => parseArgs(["--fix-links=1", "a.md"]), /--fix-links does not take a value/);
     assert.throws(() => parseArgs(["--fix-links", "--check", "a.md"]), /--fix-links cannot be combined with --check/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
@@ -539,6 +545,76 @@ describe("command line", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  test("--stdin reads one document and can check, lint, and fix it", () => {
+    const original = "# Title\n\n## Section\n";
+    let reads = 0;
+    let stdout = "";
+    const code = main(["--stdin"], {
+      readFile(): string {
+        reads += 1;
+        return "";
+      },
+      readStdin(): string {
+        return original;
+      },
+      writeStdout(text: string): void {
+        stdout += text;
+      },
+      writeStderr(): void {
+        assert.fail("stdin update should not write stderr");
+      },
+      writeFile(): void {
+        assert.fail("stdin update should not write a file");
+      },
+    });
+    assert.equal(code, 0);
+    assert.equal(reads, 0);
+    assert.equal(stdout, updateMarkdown(original).markdown);
+
+    const updated = runCli(["--stdin"], undefined, original);
+    assert.equal(updated.status, 0, updated.stderr);
+    assert.equal(updated.stdout, updateMarkdown(original).markdown);
+    const stale = runCli(["--check", "--stdin"], undefined, original);
+    assert.equal(stale.status, 1);
+    assert.equal(stale.stdout, "");
+    assert.equal(stale.stderr, "standard input: table of contents is out of date\n");
+    const current = runCli(["--check", "--stdin"], undefined, updated.stdout);
+    assert.equal(current.status, 0, current.stderr);
+    assert.equal(current.stdout, "");
+    const json = runCli(["--check", "--format", "json", "--stdin"], undefined, original);
+    assert.equal(json.status, 1);
+    assert.equal(json.stderr, "");
+    const reports = JSON.parse(json.stdout) as Array<{ file: string; reason: string }>;
+    assert.equal(reports[0]?.file, "stdin");
+    assert.equal(reports[0]?.reason, "missing");
+    const diff = runCli(["--dry-run", "--stdin"], undefined, original);
+    assert.equal(diff.status, 0, diff.stderr);
+    assert.ok(diff.stdout.startsWith("--- stdin\n+++ stdin\n"));
+    const placed = runCli(["--stdin", "--insert-after", "Intro."], undefined, "# Title\n\nIntro.\n\n## Section\n");
+    assert.equal(placed.status, 0, placed.stderr);
+    assert.equal(
+      placed.stdout,
+      updateMarkdown("# Title\n\nIntro.\n\n## Section\n", { insertAfter: "Intro." }).markdown,
+    );
+    const lint = runCli(["--lint", "--stdin"], undefined, "# Title\n\n### Jump\n");
+    assert.equal(lint.status, 1);
+    assert.equal(lint.stdout, "");
+    assert.equal(lint.stderr, "stdin:3: skipped heading level: h1 to h3 skips h2\n");
+    const fixed = runCli(["--fix", "--stdin"], undefined, "# Title\n\n### Jump\n");
+    assert.equal(fixed.status, 0, fixed.stderr);
+    assert.equal(fixed.stdout, "# Title\n\n## Jump\n");
+    const fixDiff = runCli(["--fix", "--dry-run", "--stdin"], undefined, "# Title\n\n### Jump\n");
+    assert.equal(fixDiff.status, 0, fixDiff.stderr);
+    assert.match(fixDiff.stdout, /^--- stdin\n\+\+\+ stdin\n/);
+    assert.match(fixDiff.stdout, /\n-### Jump\n\+## Jump\n/);
+    const binary = runCli(["--stdin"], undefined, "# Title\n\0");
+    assert.equal(binary.status, 1);
+    assert.equal(binary.stderr, "r11-markdown-toc: binary standard input\n");
+    const missing = runCli([]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Pass a file or --stdin/);
   });
 
   test("the readme table of contents is current", () => {

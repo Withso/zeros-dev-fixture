@@ -32,7 +32,14 @@ already current is left untouched.
 node src/cli.ts README.md docs/guide.md
 node src/cli.ts --stdout chapter.md
 node src/cli.ts --check fixtures/current.md fixtures/stale.md
+node src/cli.ts --stdin < chapter.md
 ```
+
+`--stdin` reads one Markdown document and writes the updated document to
+standard output. It does not take file arguments. `--check` reports
+`standard input` when that document is out of date. `--lint`, `--dry-run`,
+and `--check --format` label it `stdin`. `--fix` writes the repaired
+document to standard output.
 
 `--dry-run` prints a unified diff and does not edit the file. `--insert-after`
 places a new table of contents after the first matching line. A line inside
@@ -90,6 +97,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |
 | `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
+| `--stdin` | Read one Markdown document from standard input and write the result to standard output. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
 | `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
