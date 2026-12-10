@@ -256,9 +256,52 @@ function renderEntries(headings: readonly Heading[], style: TocStyle): string[] 
     for (let index = 0; index < depth; index += 1) {
       columns += markerWidths[index] ?? gapWidth;
     }
-    const label = heading.text.length === 0 ? "(empty)" : heading.text.replace(/[\\[\]]/g, (character) => `\\${character}`);
+    const label = linkLabel(heading.text);
     return `${" ".repeat(columns)}${marker} [${label}](#${heading.slug})`;
   });
+}
+
+export interface IndexSource {
+  /** Link target relative to the index, with forward slashes. */
+  href: string;
+  /** Used when the file has no heading to show. */
+  fallbackLabel: string;
+  markdown: string;
+}
+
+export function renderFolderIndex(
+  sources: readonly IndexSource[],
+  title: string,
+  partial: Partial<TocOptions> = {},
+): string {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const lines: string[] = [];
+  let fileNumber = 0;
+  for (const source of sources) {
+    const described = updateMarkdown(source.markdown, { ...options, skipTitle: false });
+    const selected = options.skipTitle ? updateMarkdown(source.markdown, options).headings : described.headings;
+    const titleHeading = described.headings[0];
+    const label = titleHeading === undefined ? source.fallbackLabel : linkLabel(titleHeading.text);
+    const nested =
+      titleHeading === undefined ? selected : selected.filter((heading) => heading.line !== titleHeading.line);
+    fileNumber += 1;
+    const marker = options.tocStyle === "numbers" ? `${fileNumber}.` : "-";
+    lines.push(`${marker} [${label}](${source.href})`);
+    const pad = " ".repeat(marker.length + 1);
+    for (const line of renderEntries(nested, options.tocStyle)) {
+      lines.push(`${pad}${line.replace(/\]\(#([^)]*)\)/g, (_match, slug: string) => `](${source.href}#${slug})`)}`);
+    }
+  }
+  if (lines.length === 0) {
+    return `# ${title}\n`;
+  }
+  return `# ${title}\n\n${lines.join("\n")}\n`;
+}
+
+function linkLabel(text: string): string {
+  const label = text.length === 0 ? "(empty)" : text;
+  return label.replace(/[\\[\]]/g, (character) => `\\${character}`);
 }
 
 function splitDocument(source: string): DocumentParts {

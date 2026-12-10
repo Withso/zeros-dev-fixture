@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -39,6 +39,9 @@ describe("command line", () => {
         assert.match(text, /Usage: r11-markdown-toc/);
         assert.match(text, /--check/);
         assert.match(text, /--dry-run/);
+        assert.match(text, /--links-only/);
+        assert.match(text, /--title <text>/);
+        assert.match(text, /--output <file>/);
         assert.match(text, /--insert-after <text>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
@@ -99,6 +102,9 @@ describe("command line", () => {
     assert.match(dryStderr, /--dry-run cannot be combined with --check/);
     assert.equal(parseArgs(["--insert-after", "first", "--insert-after=<!-- toc -->", "a.md"]).insertAfter, "<!-- toc -->");
     assert.throws(() => parseArgs(["--dry-run=1", "a.md"]), /--dry-run does not take a value/);
+    assert.throws(() => parseArgs(["--title", "Docs", "a.md"]), /--title requires --links-only/);
+    assert.throws(() => parseArgs(["--links-only", "docs"]), /--links-only requires --output or --stdout/);
+    assert.throws(() => parseArgs(["--links-only=1", "docs"]), /--links-only does not take a value/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
     let bad = "";
@@ -299,6 +305,48 @@ describe("command line", () => {
       const result = runCli(args);
       assert.equal(result.status, 1, args.join(" "));
       assert.match(result.stderr, pattern);
+    }
+  });
+
+  test("--links-only writes a titled index for a folder and can check it", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+    try {
+      const docs = join(directory, "docs");
+      const nested = join(docs, "nested");
+      mkdirSync(nested, { recursive: true });
+      writeFileSync(join(docs, "b.md"), "# Beta\n\n## Later\n");
+      writeFileSync(join(docs, "a.md"), "# Alpha\n\n## First\n");
+      writeFileSync(join(nested, "skip.md"), "# Nested\n");
+      writeFileSync(join(docs, "index.md"), "stale\n");
+      const index = join(docs, "index.md");
+      const preview = runCli(["--links-only", "--title", "Docs", "--output", index, "--dry-run", docs]);
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.match(preview.stdout, /^-stale$/m);
+      assert.match(preview.stdout, /^\+# Docs$/m);
+      assert.equal(readFileSync(join(docs, "a.md"), "utf8"), "# Alpha\n\n## First\n");
+      assert.equal(readFileSync(index, "utf8"), "stale\n");
+
+      const written = runCli(["--links-only", "--title", "Docs", "--output", index, docs]);
+      assert.equal(written.status, 0, written.stderr);
+      assert.equal(written.stdout, `updated ${index}\n`);
+      const expected = [
+        "# Docs",
+        "",
+        "- [Alpha](a.md)",
+        "  - [First](a.md#first)",
+        "- [Beta](b.md)",
+        "  - [Later](b.md#later)",
+        "",
+      ].join("\n");
+      assert.equal(readFileSync(index, "utf8"), expected);
+      const clean = runCli(["--links-only", "--title", "Docs", "--output", index, "--check", docs]);
+      assert.equal(clean.status, 0, clean.stderr);
+      const stale = runCli(["--links-only", "--title", "Other", "--output", index, "--check", docs]);
+      assert.equal(stale.status, 1);
+      assert.equal(stale.stderr, `${index}: index is out of date\n`);
+      assert.equal(readFileSync(index, "utf8"), expected);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 
