@@ -15,6 +15,8 @@ Commands:
         Print postings as CSV
   import <file.csv>
         Append entries from a CSV file in the export format
+  reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]
+        Post a reversing entry for that id (--description is an alias of --desc)
   help
         Show this help (also: -h, --help)
 

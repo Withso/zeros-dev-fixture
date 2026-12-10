@@ -1,5 +1,6 @@
 export { parseAmount } from "./amount.ts";
 export { isRealDate, isRealMonth, parseDate, parseMonth } from "./dates.ts";
+export { parseEntryId } from "./id.ts";
 export { assertPostingCount, MAX_POSTINGS } from "./limits.ts";
 export { parseStorePath } from "./paths.ts";
 export { buildPostings, type PostingInput } from "./postings.ts";
