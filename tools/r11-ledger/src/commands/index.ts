@@ -1,3 +1,4 @@
+import { accountCommand } from "./account.ts";
 import { addCommand } from "./add.ts";
 import { balanceCommand } from "./balance.ts";
 import { exportCommand } from "./export.ts";
@@ -6,6 +7,7 @@ import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
 
 export const ledgerCommands = {
+  account: accountCommand,
   add: addCommand,
   balance: balanceCommand,
   report: reportCommand,

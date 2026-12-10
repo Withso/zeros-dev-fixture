@@ -184,6 +184,28 @@ node src/cli.ts --file ./book.json reverse 1 --date 2026-01-16 --desc "Void Janu
 
 Postings stay in their original order, with the sides exchanged. Reversing the only open activity leaves `No open balances.` A missing id leaves the file unchanged. When the default description would be longer than 200 characters, pass `--desc`.
 
+## Account statement
+
+`account <name>` lists every posting to that account in date order, then by id, with a running balance. A debit balance ends in `DR`. A credit balance ends in `CR`. `--from` and `--to` are inclusive. The name is matched after the same trimming as `add`, and it is case-sensitive.
+
+```sh
+node src/cli.ts --file ./year.json account Assets:Cash --from 2026-01-01 --to 2026-01-31
+```
+
+```text
+Assets:Cash (3 postings)
+
+Date        ID  Description        Debit   Credit     Balance
+----------  --  ---------------  -------  -------  ----------
+2026-01-01  1   Opening balance  5000.00           5000.00 DR
+2026-01-15  2   January rent              1200.00  3800.00 DR
+2026-01-31  3   Consulting        500.50           4300.50 DR
+----------  --  ---------------  -------  -------  ----------
+Total                            5500.50  1200.00  4300.50 DR
+```
+
+January cash received 5000.00 and 500.50 and paid 1200.00, so the ending debit balance is 4300.50. An account with no selected postings prints `No postings for Assets:Cash.` A range with no rows names the dates. `account` does not create or rewrite the ledger.
+
 ## Storage
 
 Resolution order:
@@ -192,7 +214,7 @@ Resolution order:
 2. `$R11_LEDGER_FILE`
 3. `~/.r11-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, and a successful `import` of at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
+`account`, `balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, and a successful `import` of at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

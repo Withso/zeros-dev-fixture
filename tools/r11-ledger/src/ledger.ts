@@ -85,3 +85,40 @@ export function accountActivity(entries: Entry[]): TrialRow[] {
     left.account < right.account ? -1 : left.account > right.account ? 1 : 0,
   );
 }
+
+export interface StatementLine {
+  date: string;
+  id: number;
+  description: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+export interface StatementRange {
+  from?: string;
+  to?: string;
+}
+
+// Running balance is debit-positive, matching the trial balance net.
+export function accountStatement(entries: Entry[], account: string, range: StatementRange = {}): StatementLine[] {
+  const lines: StatementLine[] = [];
+  let balance = 0;
+  for (const entry of entries.slice().sort(compareEntries)) {
+    if (range.from !== undefined && entry.date < range.from) continue;
+    if (range.to !== undefined && entry.date > range.to) continue;
+    for (const posting of entry.postings) {
+      if (posting.account !== account) continue;
+      balance = addCents(balance, subtractCents(posting.debit, posting.credit));
+      lines.push({
+        date: entry.date,
+        id: entry.id,
+        description: entry.description,
+        debit: posting.debit,
+        credit: posting.credit,
+        balance,
+      });
+    }
+  }
+  return lines;
+}
