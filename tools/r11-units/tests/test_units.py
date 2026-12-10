@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, and time converter."""
+"""Tests for the length, mass, temperature, time, and speed converter."""
 
 import contextlib
 import io
@@ -63,42 +63,50 @@ CONVERSIONS = (
 
 EXPECTED_LIST = (
     "length\n"
-    "  nm   nanometre\n"
-    "  um   micrometre\n"
-    "  mm   millimetre\n"
-    "  cm   centimetre\n"
-    "  m    metre\n"
-    "  km   kilometre\n"
-    "  in   inch\n"
-    "  ft   foot\n"
-    "  yd   yard\n"
-    "  mi   mile\n"
-    "  nmi  nautical mile\n"
+    "  nm    nanometre\n"
+    "  um    micrometre\n"
+    "  mm    millimetre\n"
+    "  cm    centimetre\n"
+    "  m     metre\n"
+    "  km    kilometre\n"
+    "  in    inch\n"
+    "  ft    foot\n"
+    "  yd    yard\n"
+    "  mi    mile\n"
+    "  nmi   nautical mile\n"
     "\n"
     "mass\n"
-    "  ug   microgram\n"
-    "  mg   milligram\n"
-    "  g    gram\n"
-    "  kg   kilogram\n"
-    "  t    tonne\n"
-    "  oz   ounce\n"
-    "  lb   pound\n"
-    "  st   stone\n"
+    "  ug    microgram\n"
+    "  mg    milligram\n"
+    "  g     gram\n"
+    "  kg    kilogram\n"
+    "  t     tonne\n"
+    "  oz    ounce\n"
+    "  lb    pound\n"
+    "  st    stone\n"
     "\n"
     "temperature\n"
-    "  C    celsius\n"
-    "  F    fahrenheit\n"
-    "  K    kelvin\n"
+    "  C     celsius\n"
+    "  F     fahrenheit\n"
+    "  K     kelvin\n"
     "\n"
     "time\n"
-    "  ns   nanosecond\n"
-    "  us   microsecond\n"
-    "  ms   millisecond\n"
-    "  s    second\n"
-    "  min  minute\n"
-    "  h    hour\n"
-    "  d    day\n"
-    "  wk   week\n"
+    "  ns    nanosecond\n"
+    "  us    microsecond\n"
+    "  ms    millisecond\n"
+    "  s     second\n"
+    "  min   minute\n"
+    "  h     hour\n"
+    "  d     day\n"
+    "  wk    week\n"
+    "\n"
+    "speed\n"
+    "  m/s   metre per second\n"
+    "  cm/s  centimetre per second\n"
+    "  ft/s  foot per second\n"
+    "  km/h  kilometre per hour\n"
+    "  mph   mile per hour\n"
+    "  kn    knot\n"
 )
 
 
@@ -175,6 +183,7 @@ class CatalogTests(unittest.TestCase):
                 "ug", "mg", "g", "kg", "t", "oz", "lb", "st",
                 "C", "F", "K",
                 "ns", "us", "ms", "s", "min", "h", "d", "wk",
+                "m/s", "cm/s", "ft/s", "km/h", "mph", "kn",
             ],
         )
         factors = {
@@ -207,7 +216,9 @@ class CatalogTests(unittest.TestCase):
             "wk": "604800",
         }
         for symbol, factor in factors.items():
-            self.assertEqual(units.resolve_unit(symbol).factor, Decimal(factor))
+            unit = units.resolve_unit(symbol)
+            self.assertEqual(unit.factor, Decimal(factor))
+            self.assertEqual(unit.per, Decimal(1))
         for symbol in ("C", "F", "K"):
             self.assertIsNone(units.resolve_unit(symbol).factor)
 
@@ -227,7 +238,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 30)
+        self.assertEqual(len(payload), 36)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -238,8 +249,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: speed"):
-            units.list_units("speed")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: energy"):
+            units.list_units("energy")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -385,6 +396,75 @@ class BehaviorTests(unittest.TestCase):
         self.assertEqual(interval["value"], "1.8")
 
 
+class SpeedTests(unittest.TestCase):
+    def test_exact_ratios(self):
+        cases = (
+            ("1", "m/s", "km/h", "3.6"),
+            ("1", "km/h", "m/s", "0.277777777778"),
+            ("1", "mph", "km/h", "1.609344"),
+            ("1", "mph", "m/s", "0.44704"),
+            ("1", "kn", "km/h", "1.852"),
+            ("1", "ft/s", "m/s", "0.3048"),
+            ("1", "m/s", "cm/s", "100"),
+            ("60", "mph", "km/h", "96.56064"),
+            ("1", "ft/s", "mph", "0.681818181818"),
+            ("1", "knots", "km/h", "1.852"),
+            ("1", "kph", "miles per hour", "0.621371192237"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "speed")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+
+    def test_rounded_displays_and_round_trips(self):
+        rounded = (
+            ("1", "m/s", "ft/s", "3.28083989501"),
+            ("1", "m/s", "mph", "2.23693629205"),
+            ("1", "kn", "m/s", "0.514444444444"),
+            ("1", "mph", "kn", "0.868976241901"),
+        )
+        for value, src, dst, expected in rounded:
+            with self.subTest(src=src, dst=dst):
+                self.assertEqual(units.convert(value, src, dst).value, expected)
+        for value, src, dst, expected in (
+            ("1", "m/s", "km/h", "3.6"),
+            ("3.6", "km/h", "m/s", "1"),
+            ("0.44704", "m/s", "mph", "1"),
+            ("1.852", "km/h", "kn", "1"),
+            ("96.56064", "km/h", "mph", "60"),
+        ):
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_speed_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("km/h").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("km/h").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("mph").factor, Decimal("1609.344"))
+        self.assertEqual(units.resolve_unit("mph").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("kn").factor, Decimal(1852))
+        self.assertEqual(units.resolve_unit("kn").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("m/s").per, Decimal(1))
+        self.assertEqual(units.resolve_unit("cm/s").factor, Decimal("0.01"))
+        self.assertEqual(units.resolve_unit("ft/s").factor, Decimal("0.3048"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert m/s \(speed\) to m \(length\)"):
+            units.convert("1", "m/s", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not speed"):
+            units.convert("1", "mph", "km/h", delta=True)
+
+    def test_cli_speed(self):
+        self.assertEqual(run_cli("1", "m/s", "km/h").stdout, "3.6\n")
+        self.assertEqual(run_cli("60", "mph", "to", "km/h").stdout, "96.56064\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "m/s", "ft/s").stdout, "3.28\n")
+        listed = run_cli("list", "speed")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("speed")))
+        self.assertEqual(listed.stdout, run_cli("--list", "speed").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -448,7 +528,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "speed"), "unknown quantity: speed"),
+            (("--list", "energy"), "unknown quantity: energy"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -507,7 +587,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "speed"), "unknown quantity: speed"),
+            (("list", "energy"), "unknown quantity: energy"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),

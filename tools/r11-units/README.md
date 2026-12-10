@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, and time.
+Convert length, mass, temperature, time, and speed.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -10,6 +10,7 @@ python3 -m unittest discover -s tools/r11-units/tests -v
 python3 tools/r11-units/units.py 1 km m
 python3 tools/r11-units/units.py 98.6 F C
 python3 tools/r11-units/units.py --delta 1 C F
+python3 tools/r11-units/units.py 60 mph km/h
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -74,7 +75,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, or `time`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, or `speed`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -151,8 +152,32 @@ day is 24 hours, and a week is 7 days. Leap seconds are not a separate unit.
 | day | d | 86400 |
 | week | wk | 604800 |
 
+Speed is based on metres per second. A kilometre per hour is 1000 m / 3600 s,
+a mile per hour uses the mile defined above, and a knot is one nautical mile
+per hour.
+
+| Unit | Symbol | Metres per second |
+| --- | --- | --- |
+| metre per second | m/s | 1 |
+| centimetre per second | cm/s | 0.01 |
+| foot per second | ft/s | 0.3048 |
+| kilometre per hour | km/h | 1000/3600 |
+| mile per hour | mph | 0.44704 |
+| knot | kn | 1852/3600 |
+
+Sixty miles per hour is 96.56064 kilometres per hour:
+
+```sh
+python3 tools/r11-units/units.py 60 mph km/h
+```
+
+```text
+96.56064
+```
+
 Accepted names include the symbol, the singular and plural, and the other
-common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`.
+common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
+`kph`, and `knots`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -208,12 +233,13 @@ import units
 print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
-A scale unit's `factor` is the exact size in metres, kilograms, or seconds.
-Temperature units have no factor.
+A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
+or metres per second. `per` is 3600 for kilometres per hour, miles per hour,
+and knots, and 1 for every other scale unit. Temperature units have no factor.
 
 ## Limitations
 
-The converter covers length, mass, temperature, and time. The ounce and pound
+The converter covers length, mass, temperature, time, and speed. The ounce and pound
 are international avoirdupois mass units. The tonne is 1000 kg. Temperatures
 below absolute zero are converted as numbers on the scale. The default result
 stops at 12 significant digits; pass `--sig` or `--precision` for another size.
