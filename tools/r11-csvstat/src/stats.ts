@@ -24,6 +24,21 @@ export function analyzeCsv(csv: string): ColumnStats[] {
   return summarizeRows(headers, rows);
 }
 
+/** Columns named in `names`, in that order. A later repeat of a name is dropped. */
+export function selectColumns(stats: readonly ColumnStats[], names: readonly string[]): ColumnStats[] {
+  const byName = new Map(stats.map((stat) => [stat.column, stat]));
+  const selected: ColumnStats[] = [];
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) continue;
+    const stat = byName.get(name);
+    if (stat === undefined) throw new Error(`Unknown column ${JSON.stringify(name)}.`);
+    seen.add(name);
+    selected.push(stat);
+  }
+  return selected;
+}
+
 /** Same statistics for each distinct value of `column`, in first-seen order. */
 export function groupCsv(csv: string, column: string): GroupStats[] {
   const { headers, rows } = readTable(csv);

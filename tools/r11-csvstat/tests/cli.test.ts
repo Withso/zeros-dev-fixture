@@ -128,6 +128,7 @@ test("explains usage and rejects unknown arguments", async () => {
     assert.match(out[0] ?? "", /median/);
     assert.match(out[0] ?? "", /--json/);
     assert.match(out[0] ?? "", /--group-by/);
+    assert.match(out[0] ?? "", /--columns/);
     assert.deepEqual(err, []);
   }
 
@@ -282,6 +283,79 @@ test("groups a fixture in text and JSON", async () => {
   );
 });
 
+test("limits the report to the requested columns", async () => {
+  const people = join(fixtureDir, "people.csv");
+  const selected = await runCli(["--columns", "age,name", people]);
+  assert.equal(selected.status, 0);
+  assert.deepEqual(selected.err, []);
+  assert.match(selected.out.join("\n"), /age\s+4\s+30\s+45\s+36\.75\s+36\s+3/);
+  assert.deepEqual(
+    selected.out.filter((line) => /^(name|age|city)\s/.test(line)).map((line) => line.split(/\s+/)[0]),
+    ["age", "name"],
+  );
+
+  const json = await runCli([people, "--columns= age , name ", "--json"]);
+  assert.equal(json.status, 0);
+  const columns = JSON.parse(json.out.join("\n")) as Array<{ column: string }>;
+  assert.deepEqual(
+    columns.map((column) => column.column),
+    ["age", "name"],
+  );
+
+  const repeated = await runCli(["--columns", "city", "--columns", "age,city", "--json", people]);
+  assert.deepEqual(
+    (JSON.parse(repeated.out.join("\n")) as Array<{ column: string }>).map((column) => column.column),
+    ["city", "age"],
+  );
+
+  const grouped = await runCli(["--group-by", "city", "--columns", "age", "--json", people]);
+  assert.equal(grouped.status, 0);
+  const groups = JSON.parse(grouped.out.join("\n")) as Array<{
+    group: string;
+    columns: Array<{ column: string; median: number }>;
+  }>;
+  assert.deepEqual(
+    groups.map((group) => [group.group, group.columns.map((column) => column.column), group.columns[0]?.median]),
+    [
+      ["London", ["age"], 33],
+      ["New York", ["age"], 45],
+      ["Beijing", ["age"], 36],
+    ],
+  );
+
+  const headerOnly = await runCli(["--columns", "name", join(fixtureDir, "header-only.csv")]);
+  assert.equal(headerOnly.status, 0);
+  assert.match(headerOnly.out.join("\n"), /name\s+0\s+-\s+-\s+-\s+-\s+0/);
+  assert.equal(headerOnly.out.some((line) => line.startsWith("age")), false);
+});
+
+test("rejects a missing, empty, or unknown column selection", async () => {
+  const people = join(fixtureDir, "people.csv");
+  const missing = await runCli([people, "--columns"]);
+  assert.equal(missing.status, 1);
+  assert.deepEqual(missing.out, []);
+  assert.match(missing.err[0] ?? "", /--columns: missing column/);
+  assert.match(missing.err[0] ?? "", /Usage: r11-csvstat/);
+
+  const blank = await runCli(["--columns=", people]);
+  assert.equal(blank.status, 1);
+  assert.match(blank.err[0] ?? "", /--columns: missing column/);
+
+  const hole = await runCli(["--columns", "age,,name", people]);
+  assert.equal(hole.status, 1);
+  assert.match(hole.err[0] ?? "", /--columns: empty column name/);
+
+  const unknown = await runCli(["--json", "--columns", "Age", people]);
+  assert.equal(unknown.status, 1);
+  assert.deepEqual(unknown.out, []);
+  assert.match(unknown.err[0] ?? "", /Unknown column "Age"/);
+
+  const grouped = await runCli(["--group-by", "name", "--columns", "missing", join(fixtureDir, "header-only.csv")]);
+  assert.equal(grouped.status, 1);
+  assert.deepEqual(grouped.out, []);
+  assert.match(grouped.err[0] ?? "", /Unknown column "missing"/);
+});
+
 test("group-by rejects a missing, repeated, or unknown column", async () => {
   const people = join(fixtureDir, "people.csv");
   const missing = await runCli([people, "--group-by"]);
@@ -321,6 +395,15 @@ test("the script prints JSON and grouped statistics", async () => {
   assert.equal(grouped.stderr, "");
   assert.match(grouped.stdout, /^group "London"\n/);
   assert.match(grouped.stdout, /group "Beijing"\n/);
+
+  const selected = await exec(process.execPath, [cli, "--columns", "age,name", "--json", file], {
+    encoding: "utf8",
+  });
+  assert.equal(selected.stderr, "");
+  assert.deepEqual(
+    (JSON.parse(selected.stdout) as Array<{ column: string }>).map((column) => column.column),
+    ["age", "name"],
+  );
 });
 
 function escapeRegExp(value: string): string {
