@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, and data.
+Convert length, mass, temperature, time, speed, volume, area, data, and energy.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -14,6 +14,7 @@ python3 tools/r11-units/units.py 60 mph km/h
 python3 tools/r11-units/units.py 1 gal L
 python3 tools/r11-units/units.py 1 ha m2
 python3 tools/r11-units/units.py 1 MiB MB
+python3 tools/r11-units/units.py 1 kWh MJ
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -78,7 +79,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, or `data`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, or `energy`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -266,9 +267,36 @@ python3 tools/r11-units/units.py 1 MiB MB
 1.048576
 ```
 
+Energy is based on the joule. A thermochemical calorie is exactly 4.184 J, so
+a kilocalorie is 4184 J. A watt hour is 3600 J, and a kilowatt hour is 3.6 MJ.
+The BTU is the International Table BTU, exactly 1055.05585262 J. Names ignore
+case, so `calorie` and `Calorie` are both the 4.184 J calorie. Food calories
+are `kcal`.
+
+| Unit | Symbol | Joules |
+| --- | --- | --- |
+| joule | J | 1 |
+| kilojoule | kJ | 1000 |
+| megajoule | MJ | 1000000 |
+| calorie | cal | 4.184 |
+| kilocalorie | kcal | 4184 |
+| watt hour | Wh | 3600 |
+| kilowatt hour | kWh | 3600000 |
+| British thermal unit | BTU | 1055.05585262 |
+
+One kilowatt hour is 3.6 megajoules:
+
+```sh
+python3 tools/r11-units/units.py 1 kWh MJ
+```
+
+```text
+3.6
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, and `megabyte`.
+`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, and `joule`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -325,17 +353,17 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, cubic metres, square metres, or bytes. `per` is 3600 for
-kilometres per hour, miles per hour, and knots, and 1 for every other scale
-unit. Temperature units have no factor.
+metres per second, cubic metres, square metres, bytes, or joules. `per` is
+3600 for kilometres per hour, miles per hour, and knots, and 1 for every other
+scale unit. Temperature units have no factor.
 
 ## Limitations
 
-The converter covers length, mass, temperature, time, speed, volume, area, and
-data. Decimal byte prefixes are powers of 1000, and binary prefixes are powers
-of 1024. The ounce and pound are international avoirdupois mass units. The
-tonne is 1000 kg.
-Gallons, quarts, pints, cups, and fluid ounces are US liquid measures.
-Temperatures below absolute zero are converted as numbers on the scale. The
-default result stops at 12 significant digits; pass `--sig` or `--precision`
-for another size.
+The converter covers length, mass, temperature, time, speed, volume, area,
+data, and energy. Decimal byte prefixes are powers of 1000, and binary
+prefixes are powers of 1024. The ounce and pound are international
+avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
+and fluid ounces are US liquid measures. A calorie is the thermochemical
+calorie, and food calories are kilocalories. Temperatures below absolute zero
+are converted as numbers on the scale. The default result stops at 12
+significant digits; pass `--sig` or `--precision` for another size.

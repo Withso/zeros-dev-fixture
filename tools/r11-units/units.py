@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, and data.
+"""Convert length, mass, temperature, time, speed, volume, area, data, and energy.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r11-units/README.md.
@@ -33,7 +33,7 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area", "data")
+QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area", "data", "energy")
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -61,6 +61,12 @@ _KIBIBYTE = Decimal(1024)
 _MEBIBYTE = _KIBIBYTE ** 2
 _GIBIBYTE = _KIBIBYTE ** 3
 _TEBIBYTE = _KIBIBYTE ** 4
+# Thermochemical calorie is exactly 4.184 J. The BTU is the International Table BTU.
+_CALORIE_J = Decimal("4.184")
+_KILOCALORIE_J = Decimal(1000) * _CALORIE_J
+_WATT_HOUR_J = Decimal(3600)
+_KILOWATT_HOUR_J = Decimal(1000) * _WATT_HOUR_J
+_BTU_J = Decimal("1055.05585262")
 
 _POUND_KG = Decimal("0.45359237")
 _OUNCE_KG = _POUND_KG / Decimal(16)
@@ -93,8 +99,9 @@ examples:
   units.py 1 gal L
   units.py 1 ac m2
   units.py 1 MiB MB
+  units.py 1 kWh MJ
   units.py list
-  units.py list data
+  units.py list energy
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -105,6 +112,7 @@ Speed uses metres per second, including mph, km/h, and knots.
 Volume uses cubic metres. Litres are metric, and gallons are US liquid gallons.
 Area uses square metres. An acre is 43560 square feet.
 Data uses bytes. kB is 1000 bytes and KiB is 1024. Megabits are written Mbit.
+Energy uses joules. A calorie is 4.184 J, and a kilowatt hour is 3.6 MJ.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r11-units/README.md.
@@ -120,9 +128,9 @@ class Unit:
     """One named unit.
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
-    seconds, metres per second, cubic metres, square metres, or bytes. ``per``
-    is 1 except when a speed is defined per hour. Temperature units have no
-    factor because the scales use offsets.
+    seconds, metres per second, cubic metres, square metres, bytes, or joules.
+    ``per`` is 1 except when a speed is defined per hour. Temperature units
+    have no factor because the scales use offsets.
     """
 
     symbol: str
@@ -367,6 +375,14 @@ _UNITS: tuple[Unit, ...] = (
     _unit("MiB", "mebibyte", "data", _MEBIBYTE, "mebibytes"),
     _unit("GiB", "gibibyte", "data", _GIBIBYTE, "gibibytes"),
     _unit("TiB", "tebibyte", "data", _TEBIBYTE, "tebibytes"),
+    _unit("J", "joule", "energy", "1", "joules"),
+    _unit("kJ", "kilojoule", "energy", "1000", "kilojoules"),
+    _unit("MJ", "megajoule", "energy", "1000000", "megajoules"),
+    _unit("cal", "calorie", "energy", _CALORIE_J, "calories"),
+    _unit("kcal", "kilocalorie", "energy", _KILOCALORIE_J, "kilocalories"),
+    _unit("Wh", "watt hour", "energy", _WATT_HOUR_J, "watt-hour", "watt hours"),
+    _unit("kWh", "kilowatt hour", "energy", _KILOWATT_HOUR_J, "kilowatt-hour", "kilowatt hours"),
+    _unit("BTU", "british thermal unit", "energy", _BTU_J, "british thermal units"),
 )
 
 
@@ -740,7 +756,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, area, or data",
+        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, area, data, or energy",
     )
     parser.add_argument(
         "terms",
