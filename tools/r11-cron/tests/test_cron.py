@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -703,6 +704,105 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("cannot read", result.stderr)
         self.assertEqual(result.stdout, "")
+
+    def test_cli_next_json(self):
+        result = self._run(
+            "@daily",
+            "-n",
+            "2",
+            "--tz",
+            "UTC",
+            "--from",
+            "2026-05-01T00:00:00Z",
+            "--inclusive",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "@daily",
+                "timezone": "UTC",
+                "runs": ["2026-05-01T00:00:00+00:00", "2026-05-02T00:00:00+00:00"],
+            },
+        )
+
+    def test_cli_next_json_error(self):
+        result = self._run("not-a-cron", "--json", "--tz", "UTC")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expression"], "not-a-cron")
+        self.assertEqual(payload["timezone"], "UTC")
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertIn("expected 5 fields", payload["error"]["reason"])
+
+    def test_cli_next_json_unknown_timezone(self):
+        result = self._run("@hourly", "--json", "--tz", "Mars/Olympus")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "timezone")
+        self.assertEqual(payload["error"]["reason"], "unknown timezone: Mars/Olympus")
+
+    def test_cli_explain_json(self):
+        result = self._run("explain", "0 9 * * 1-5", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "0 9 * * 1-5",
+                "description": "At 9:00 AM on Monday through Friday.",
+            },
+        )
+
+    def test_cli_explain_json_error(self):
+        result = self._run("explain", "@reboot", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expression"], "@reboot")
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["error"]["reason"], "@reboot has no calendar schedule")
+
+    def test_cli_validate_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text(INVALID_LIST, encoding="utf-8")
+            result = self._run("validate", str(path), "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(
+            payload["errors"],
+            [
+                {
+                    "line": issue.line,
+                    "expression": issue.expression,
+                    "field": issue.field,
+                    "reason": issue.reason,
+                }
+                for issue in validate_text(INVALID_LIST)
+            ],
+        )
+
+    def test_cli_validate_json_when_clean(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text("# ok\n\n@daily\n0 0 L * *\n", encoding="utf-8")
+            result = self._run("validate", "--json", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"ok": True, "errors": []})
+
+    def test_cli_validate_json_missing_file(self):
+        result = self._run("validate", "--json", "no-such-cron-list.txt")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("cannot read", payload["error"])
 
 
 EXPLANATIONS = (
