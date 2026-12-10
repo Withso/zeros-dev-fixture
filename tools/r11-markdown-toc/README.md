@@ -100,6 +100,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--stdin` | Read one Markdown document from standard input and write the result to standard output. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |
 | `--max-level <N>` | Largest heading level to include, from 1 to 6. The default is 6. |
+| `--min-depth <N>` | Shallowest nested list level to keep, from 1 to 6. The default is 1. |
 | `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
 | `--toc-style <name>` | `bullets` (default) or `numbers`. |
 | `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
@@ -132,8 +133,10 @@ The list is nested. `--toc-style bullets`, the default, uses `-`.
 `--toc-style numbers` uses `1.`, `2.`, and so on. Each deeper heading is
 indented under its parent. Depth is counted from the shallowest heading
 that remains after `--min-level`, `--max-level`, `--skip-title`, and
-`--exclude`. `--max-depth 1` keeps only that top level. `--max-depth 2`
-adds one nested level. The default, 6, keeps every level.
+`--exclude`. `--min-depth 2` drops that top level, and the list is indented
+again from what remains. `--max-depth 1` keeps only the top level.
+`--max-depth 2` adds one nested level. The defaults, 1 and 6, keep every
+level. `--min-depth` cannot be greater than `--max-depth`.
 
 `--exclude '^Draft'` drops every heading whose text matches that regular
 expression. Patterns are unanchored and case-sensitive, so `Draft` also
@@ -141,8 +144,9 @@ matches `Draft notes`. Repeated `--exclude` options are combined. An
 excluded heading stays in the document and still uses its anchor.
 
 Repeated heading text gets unique anchors: the first is unchanged, and later
-copies end in `-1`, `-2`, and so on. A heading omitted by `--max-depth` or
-`--exclude` still uses its anchor. An empty heading is labeled `(empty)`.
+copies end in `-1`, `-2`, and so on. A heading omitted by `--min-depth`,
+`--max-depth`, or `--exclude` still uses its anchor. An empty heading is
+labeled `(empty)`.
 
 ## Fixtures
 
