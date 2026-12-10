@@ -231,31 +231,96 @@ def next_runs(
     ``start`` are included only when ``inclusive`` is true. Each result is
     timezone-aware.
     """
-    if isinstance(count, bool) or not isinstance(count, int):
-        raise CronError("count must be an integer")
-    if count < 1:
-        raise CronError("count must be >= 1")
-    if count > MAX_COUNT:
-        raise CronError(f"count must be <= {MAX_COUNT}")
-
+    _check_count(count)
     schedule = parse(expression)
     zone = _load_zone(tz)
-    if start is None:
-        moment = datetime.now(zone)
-    elif start.tzinfo is None:
-        moment = start.replace(tzinfo=zone)
-    else:
-        moment = start.astimezone(zone)
+    moment = _moment_in_zone(start, zone)
+    runs = _collect_runs(schedule, zone, moment, inclusive=inclusive, count=count, end=None)
+    if len(runs) < count:
+        raise _labeled(
+            f"found {len(runs)} run(s) within the search horizon for {schedule.expression!r}",
+            "expression",
+        )
+    return runs
 
+
+def runs_between(
+    expression: str,
+    start: datetime,
+    end: datetime,
+    tz: str | ZoneInfo = "UTC",
+    limit: int = 100,
+) -> tuple[list[datetime], bool]:
+    """Return runs from ``start`` through ``end``, and whether ``limit`` cut the list short.
+
+    Both endpoints are inclusive. A naive timestamp is read in ``tz``. The
+    result uses the same daylight-saving rules as ``next_runs``: a missing
+    civil time is skipped, and a repeated hour contributes one run per real
+    instant.
+    """
+    _check_count(limit, field="limit")
+    schedule = parse(expression)
+    zone = _load_zone(tz)
+    start_at = _moment_in_zone(start, zone)
+    end_at = _moment_in_zone(end, zone)
+    if _as_utc(end_at) < _as_utc(start_at):
+        raise _labeled("end is before start", "end")
+    found = _collect_runs(
+        schedule,
+        zone,
+        start_at,
+        inclusive=True,
+        count=limit + 1,
+        end=end_at,
+    )
+    truncated = len(found) > limit
+    return found[:limit], truncated
+
+
+def _check_count(count: int, field: str = "count") -> None:
+    if isinstance(count, bool) or not isinstance(count, int):
+        raise _labeled(f"{field} must be an integer", field)
+    if count < 1:
+        raise _labeled(f"{field} must be >= 1", field)
+    if count > MAX_COUNT:
+        raise _labeled(f"{field} must be <= {MAX_COUNT}", field)
+
+
+def _moment_in_zone(moment: datetime | None, zone: ZoneInfo) -> datetime:
+    if moment is None:
+        return datetime.now(zone)
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=zone)
+    return moment.astimezone(zone)
+
+
+def _collect_runs(
+    schedule: CronSchedule,
+    zone: ZoneInfo,
+    moment: datetime,
+    *,
+    inclusive: bool,
+    count: int,
+    end: datetime | None,
+) -> list[datetime]:
+    """Return up to ``count`` runs, optionally stopping after ``end`` (inclusive)."""
     local = moment.astimezone(zone)
     cursor = datetime(local.year, local.month, local.day, local.hour, local.minute)
-    try:
-        limit = cursor + MAX_GAP * count
-    except OverflowError:
-        limit = datetime(9999, 12, 31, 23, 59)
+    if end is None:
+        try:
+            horizon = cursor + MAX_GAP * count
+        except OverflowError:
+            horizon = datetime(9999, 12, 31, 23, 59)
+    else:
+        # Two days past the end still covers the second copy of a repeated hour.
+        end_local = end.astimezone(zone).replace(tzinfo=None)
+        try:
+            horizon = end_local + timedelta(days=2)
+        except OverflowError:
+            horizon = datetime(9999, 12, 31, 23, 59)
     cap = datetime(9999, 12, 31, 23, 59)
-    if limit > cap:
-        limit = cap
+    if horizon > cap:
+        horizon = cap
 
     # A repeated DST hour makes local time non-monotonic: the second
     # occurrence of 01:30 is after 01:59 of the first occurrence. Buffer
@@ -264,34 +329,33 @@ def next_runs(
     heap: list[tuple[datetime, int, datetime]] = []
     sequence = 0
     results: list[datetime] = []
+    end_utc = None if end is None else _as_utc(end)
 
     while len(results) < count:
-        match = _next_wall(schedule, cursor, limit)
+        match = _next_wall(schedule, cursor, horizon)
         if match is None:
             break
         for instant in _wall_instants(match.year, match.month, match.day, match.hour, match.minute, zone):
             heapq.heappush(heap, (instant.astimezone(timezone.utc), sequence, instant))
             sequence += 1
         cursor = match + timedelta(minutes=1)
-        _emit_ready(heap, _earliest_real_instant(cursor, zone), moment, inclusive, results, count)
+        if _emit_ready(heap, _earliest_real_instant(cursor, zone), moment, inclusive, results, count, end_utc):
+            return results
 
     if len(results) < count:
-        _emit_ready(heap, _earliest_real_instant(limit, zone), moment, inclusive, results, count)
-
-    if len(results) < count:
-        raise CronError(
-            f"found {len(results)} run(s) within the search horizon for {schedule.expression!r}"
-        )
+        _emit_ready(heap, _earliest_real_instant(horizon, zone), moment, inclusive, results, count, end_utc)
     return results
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the next run times, explain an expression, or validate a file."""
+    """Print the next run times, explain an expression, validate a file, or list a range."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
     if args and args[0] == "validate":
         return _validate_command(args[1:])
+    if args and args[0] == "between":
+        return _between_command(args[1:])
     return _next_command(args)
 
 
@@ -400,6 +464,65 @@ def _validate_command(argv: list[str]) -> int:
     return 1 if issues else 0
 
 
+def _between_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r11-cron between",
+        description="List every run of a cron expression between two timestamps.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument("--from", dest="start", required=True, help="first timestamp, inclusive")
+    parser.add_argument("--to", dest="end", required=True, help="last timestamp, inclusive")
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and naive timestamps use (default: UTC)",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="maximum number of runs to print (default: 100)",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        start = _parse_start(args.start, zone)
+        end = _parse_start(args.end, zone)
+        runs, truncated = runs_between(args.expression, start, end, tz=zone, limit=args.limit)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={
+                "expression": args.expression,
+                "timezone": args.tz,
+                "start": args.start,
+                "end": args.end,
+            },
+        )
+        return 2
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "start": start.isoformat(timespec="seconds"),
+                "end": end.isoformat(timespec="seconds"),
+                "truncated": truncated,
+                "runs": stamps,
+            }
+        )
+    else:
+        for stamp in stamps:
+            print(stamp)
+    return 0
+
+
 def _next_command(argv: list[str]) -> int:
     """Print the next run times, one ISO-8601 timestamp per line."""
     parser = argparse.ArgumentParser(
@@ -411,6 +534,7 @@ def _next_command(argv: list[str]) -> int:
             "  r11-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r11-cron explain '0 9 * * MON-FRI'\n"
             "  r11-cron validate cron-list.txt\n"
+            "  r11-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
             "  r11-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -899,17 +1023,24 @@ def _emit_ready(
     inclusive: bool,
     results: list[datetime],
     count: int,
-) -> None:
-    """Move buffered instants that are strictly before ``watermark`` into ``results``."""
+    end_utc: datetime | None = None,
+) -> bool:
+    """Move buffered instants that are strictly before ``watermark`` into ``results``.
+
+    Return true when an instant falls after ``end_utc`` and the search can stop.
+    """
     threshold = _as_utc(watermark)
     start_utc = _as_utc(start)
     while heap and heap[0][0] < threshold and len(results) < count:
         instant_utc, _sequence, instant = heapq.heappop(heap)
         if results and instant_utc <= _as_utc(results[-1]):
             continue
+        if end_utc is not None and instant_utc > end_utc:
+            return True
         if inclusive:
             keep = instant_utc >= start_utc
         else:
             keep = instant_utc > start_utc
         if keep:
             results.append(instant)
+    return False
