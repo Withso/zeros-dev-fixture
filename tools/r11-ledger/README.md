@@ -227,6 +227,16 @@ Total                            5500.50  1200.00  4300.50 DR
 
 January cash received 5000.00 and 500.50 and paid 1200.00, so the ending debit balance is 4300.50. An account with no selected postings prints `No postings for Assets:Cash.` A range with no rows names the dates. `account` does not create or rewrite the ledger.
 
+## Reconcile
+
+`reconcile <account> <statement.csv>` matches that account's postings to a bank statement. A match is the same date and the same amount. A positive statement amount is a debit, and a negative amount is a credit. The description is shown but not used for matching. `--from` and `--to` are inclusive and apply to both the ledger and the statement. Each statement row is used at most once.
+
+```sh
+node src/cli.ts --file ./year.json reconcile Assets:Cash ./bank.csv --from 2026-01-01 --to 2026-01-31
+```
+
+The statement header is `date,description,amount`. A fully matched account prints `Reconciled N lines. No unmatched entries.` Otherwise the command lists unmatched ledger postings and unmatched statement rows. `reconcile` does not create or rewrite the ledger.
+
 ## Find entries
 
 `find <text>` lists journal lines whose description contains that text. The match is case-sensitive. Separate words are joined, so `find January rent` searches for `January rent`. `--month` keeps one calendar month. `--account` keeps entries that post to that account and prints only that account's lines. Results follow date, then id.
@@ -295,7 +305,7 @@ Resolution order:
 2. `$R11_LEDGER_FILE`
 3. `~/.r11-ledger.json`
 
-`account`, `balance`, `trial-balance`, `find`, `report`, `export`, `budget list`, `budget alerts`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, `budget set`, `budget remove`, `close-period`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
+`account`, `balance`, `trial-balance`, `reconcile`, `find`, `report`, `export`, `budget list`, `budget alerts`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, `budget set`, `budget remove`, `close-period`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

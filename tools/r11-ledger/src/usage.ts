@@ -13,6 +13,8 @@ Commands:
         Show gross debits, credits, and balance as of a date (also: trial-balance --as-of <YYYY-MM-DD>)
   account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
         Show one account's postings and running balance
+  reconcile <account> <statement.csv> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
+        Match one account's postings to a bank statement
   find <text> [--account <name>] [--month <YYYY-MM>]
         Show entries whose description contains the text
   report <YYYY-MM>
