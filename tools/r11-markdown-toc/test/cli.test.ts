@@ -42,6 +42,7 @@ describe("command line", () => {
         assert.match(text, /--lint/);
         assert.match(text, /--json/);
         assert.match(text, /--dry-run/);
+        assert.match(text, /--fix-links/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
         assert.match(text, /--output <file>/);
@@ -117,6 +118,8 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--format", "json", "a.md"]), /--format requires --check/);
     assert.throws(() => parseArgs(["--format", "yaml", "a.md"]), /--format expects json or markdown, got yaml/);
     assert.equal(parseArgs(["--check", "--format", "markdown", "--format=json", "a.md"]).format, "json");
+    assert.throws(() => parseArgs(["--fix-links=1", "a.md"]), /--fix-links does not take a value/);
+    assert.throws(() => parseArgs(["--fix-links", "--check", "a.md"]), /--fix-links cannot be combined with --check/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
     let bad = "";
@@ -467,6 +470,27 @@ describe("command line", () => {
       assert.ok(indexJson[0]?.details.includes("unexpected line: stale"));
       assert.equal(readFileSync(notes, "utf8"), original);
       assert.equal(readFileSync(index, "utf8"), "stale\n");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("--fix-links rewrites broken heading links and reports them", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = ["# Install", "", "See [docs](#instal) and [web](https://example.com#instal).", "", "```", "[skip](#instal)", "```", ""].join("\n");
+      writeFileSync(path, original);
+      const result = runCli(["--fix-links", path]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, `${path}:3: #instal -> #install\n`);
+      const updated = readFileSync(path, "utf8");
+      assert.equal(updated, ["# Install", "", "See [docs](#install) and [web](https://example.com#instal).", "", "```", "[skip](#instal)", "```", ""].join("\n"));
+      assert.doesNotMatch(updated, /r11-markdown-toc:start/);
+      const again = runCli(["--fix-links", path]);
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "");
+      assert.equal(readFileSync(path, "utf8"), updated);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
