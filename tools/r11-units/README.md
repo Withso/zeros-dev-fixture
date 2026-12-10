@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, and torque.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, and density.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -21,6 +21,7 @@ python3 tools/r11-units/units.py 1 kgf N
 python3 tools/r11-units/units.py 60 rpm Hz
 python3 tools/r11-units/units.py 180 deg rad
 python3 tools/r11-units/units.py 1 lbf·ft N·m
+python3 tools/r11-units/units.py 1 g/cm3 kg/m3
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -85,7 +86,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, or `torque`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, or `density`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -460,10 +461,41 @@ python3 tools/r11-units/units.py 1 lbf·ft N·m
 1.35581794833
 ```
 
+Density is based on the kilogram per cubic metre. A gram per cubic centimetre,
+a gram per millilitre, and a kilogram per litre are the same size, 1000 kg/m³.
+A gram per litre is 1 kg/m³. A tonne per cubic metre is 1000 kg/m³. Pounds per
+cubic foot, per cubic inch, and per gallon use the pound and the volumes
+defined above. Specific gravity uses 1 g/cm³ as its reference, so a specific
+gravity of 1 is 1000 kg/m³. `ppg` is pounds per gallon.
+
+| Unit | Symbol | Kilograms per cubic metre |
+| --- | --- | --- |
+| kilogram per cubic metre | kg/m3 | 1 |
+| gram per cubic centimetre | g/cm3 | 1000 |
+| gram per millilitre | g/mL | 1000 |
+| gram per litre | g/L | 1 |
+| kilogram per litre | kg/L | 1000 |
+| tonne per cubic metre | t/m3 | 1000 |
+| pound per cubic foot | lb/ft3 | pound / cubic foot |
+| pound per cubic inch | lb/in3 | pound / cubic inch |
+| pound per gallon | lb/gal | pound / US gallon |
+| ounce per gallon | oz/gal | ounce / US gallon |
+| specific gravity | SG | 1000 |
+
+One gram per cubic centimetre is 1000 kilograms per cubic metre:
+
+```sh
+python3 tools/r11-units/units.py 1 g/cm3 kg/m3
+```
+
+```text
+1000
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, `watt`, `newton`, `hertz`, `degree`, and `newton-metre`.
+`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, and `density`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -521,14 +553,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
 metres per second, cubic metres, square metres, bytes, joules, pascals, watts,
-newtons, hertz, radians, or newton-metres. `per` is 3600 for units defined per hour and 60 for
+newtons, hertz, radians, newton-metres, or kilograms per cubic metre. `per` is 3600 for units defined per hour and 60 for
 revolutions per minute and beats per minute. Every other scale unit uses 1.
 Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, power, force, frequency, angle, and torque. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, force, frequency, angle, torque, and density. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

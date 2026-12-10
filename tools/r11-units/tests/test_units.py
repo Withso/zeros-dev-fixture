@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, and torque."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, and density."""
 
 import contextlib
 import io
@@ -217,6 +217,19 @@ EXPECTED_LIST = (
     '  lbf·in  pound-force inch\n'
     '  ozf·in  ounce-force inch\n'
     '  dyn·cm  dyne centimetre\n'
+    '\n'
+    'density\n'
+    '  kg/m3   kilogram per cubic metre\n'
+    '  g/cm3   gram per cubic centimetre\n'
+    '  g/mL    gram per millilitre\n'
+    '  g/L     gram per litre\n'
+    '  kg/L    kilogram per litre\n'
+    '  t/m3    tonne per cubic metre\n'
+    '  lb/ft3  pound per cubic foot\n'
+    '  lb/in3  pound per cubic inch\n'
+    '  lb/gal  pound per gallon\n'
+    '  oz/gal  ounce per gallon\n'
+    '  SG      specific gravity\n'
 )
 
 
@@ -305,6 +318,7 @@ class CatalogTests(unittest.TestCase):
                 "Hz", "kHz", "MHz", "GHz", "THz", "rps", "rpm", "bpm",
                 "rad", "deg", "amin", "asec", "gon", "turn",
                 "N·m", "kN·m", "N·cm", "kgf·m", "kgf·cm", "lbf·ft", "lbf·in", "ozf·in", "dyn·cm",
+                "kg/m3", "g/cm3", "g/mL", "g/L", "kg/L", "t/m3", "lb/ft3", "lb/in3", "lb/gal", "oz/gal", "SG",
             ],
         )
         factors = {
@@ -362,7 +376,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 126)
+        self.assertEqual(len(payload), 137)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -373,8 +387,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: density"):
-            units.list_units("density")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: luminance"):
+            units.list_units("luminance")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1182,6 +1196,75 @@ class TorqueTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "torque").stdout)
 
 
+class DensityTests(unittest.TestCase):
+    def test_exact_density_ratios(self):
+        cases = (
+            ("1", "g/cm3", "kg/m3", "1000"),
+            ("1", "g/mL", "g/cm3", "1"),
+            ("1", "kg/L", "g/cm3", "1"),
+            ("1", "g/L", "kg/m3", "1"),
+            ("1", "t/m3", "kg/m3", "1000"),
+            ("1000", "kg/m3", "g/cm3", "1"),
+            ("1", "g/cc", "kg/m³", "1000"),
+            ("1", "SG", "g/cm3", "1"),
+            ("1", "SG", "kg/m3", "1000"),
+            ("1", "lb/ft3", "kg/m3", "16.018463374"),
+            ("1", "lb/in3", "kg/m3", "27679.9047102"),
+            ("1", "lb/gal", "kg/m3", "119.826427317"),
+            ("1", "lb/gal", "g/mL", "0.119826427317"),
+            ("1", "ppg", "lb/gal", "1"),
+            ("1", "oz/gal", "g/mL", "0.00748915170731"),
+            ("1", "lb/ft3", "lb/gal", "0.133680555556"),
+            ("1", "g/cm3", "lb/gal", "8.34540445202"),
+            ("8.34", "lb/gal", "g/cm3", "0.999352403823"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "density")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_water_density_in_pounds_per_cubic_foot_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "g/cm3", "lb/ft3").value, "62.4279605761")
+
+    def test_density_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("kg/m3").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("g/cm3").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("g/mL").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("g/L").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kg/L").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("t/m3").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("SG").factor, Decimal(1000))
+        with localcontext() as ctx:
+            ctx.prec = 160
+            pound = Decimal("0.45359237")
+            inch = Decimal("0.0254")
+            foot = inch * 12
+            gallon = Decimal(231) * inch ** 3
+            self.assertEqual(units.resolve_unit("lb/ft3").factor, pound / foot ** 3)
+            self.assertEqual(units.resolve_unit("lb/in3").factor, pound / inch ** 3)
+            self.assertEqual(units.resolve_unit("lb/gal").factor, pound / gallon)
+            self.assertEqual(units.resolve_unit("oz/gal").factor, pound / 16 / gallon)
+        for unit in units.list_units("density"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("g/cc"), units.resolve_unit("g/cm3"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert kg/m3 \(density\) to kg \(mass\)"):
+            units.convert("1", "kg/m3", "kg")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not density"):
+            units.convert("1", "g/cm3", "kg/m3", delta=True)
+
+    def test_cli_density(self):
+        self.assertEqual(run_cli("1", "g/cm3", "kg/m3").stdout, "1000\n")
+        self.assertEqual(run_cli("1", "lb/gal", "to", "g/mL").stdout, "0.119826427317\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "lb/ft3", "kg/m3").stdout, "16.02\n")
+        listed = run_cli("list", "density")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("density")))
+        self.assertEqual(listed.stdout, run_cli("--list", "density").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1245,7 +1328,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "density"), "unknown quantity: density"),
+            (("--list", "luminance"), "unknown quantity: luminance"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1304,7 +1387,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "density"), "unknown quantity: density"),
+            (("list", "luminance"), "unknown quantity: luminance"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),

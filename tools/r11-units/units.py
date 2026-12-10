@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, and torque.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, and density.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r11-units/README.md.
@@ -49,6 +49,7 @@ QUANTITIES = (
     "frequency",
     "angle",
     "torque",
+    "density",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -101,6 +102,14 @@ _POUND_FORCE_FOOT = _POUND_FORCE_N * _FOOT_M
 _POUND_FORCE_INCH = _POUND_FORCE_N * _INCH_M
 _OUNCE_FORCE_INCH = _OUNCE_FORCE_N * _INCH_M
 _DYNE_CENTIMETRE = Decimal("1e-7")
+# Density is kilograms per cubic metre. Customary units divide the mass by the
+# volume already defined above, at enough precision for --precision 100.
+with localcontext() as _ctx:
+    _ctx.prec = 160
+    _POUND_PER_FT3 = _POUND_KG / _CUBIC_FOOT_M3
+    _POUND_PER_IN3 = _POUND_KG / _CUBIC_INCH_M3
+    _POUND_PER_GAL = _POUND_KG / _GALLON_M3
+    _OUNCE_PER_GAL = _OUNCE_KG / _GALLON_M3
 # Mechanical horsepower is 550 ft·lbf/s. Metric horsepower is 75 kgf·m/s.
 _MECHANICAL_HP_W = Decimal(550) * _FOOT_M * _POUND_FORCE_N
 _METRIC_HP_W = Decimal(75) * _STANDARD_GRAVITY
@@ -154,8 +163,9 @@ examples:
   units.py 60 rpm Hz
   units.py 180 deg rad
   units.py 1 lbf·ft N·m
+  units.py 1 g/cm3 kg/m3
   units.py list
-  units.py list torque
+  units.py list density
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -173,6 +183,7 @@ Force uses newtons. kN is a kilonewton; kn is a knot.
 Frequency uses hertz. One revolution per minute is 1/60 Hz.
 Angle uses radians. 180 degrees is pi radians, and 360 degrees is one turn.
 Torque uses newton-metres. Nm is a newton-metre; nm is still a nanometre.
+Density uses kilograms per cubic metre. One gram per cubic centimetre is 1000.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r11-units/README.md.
@@ -189,7 +200,8 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, watts, newtons, hertz, radians, or newton-metres. ``per`` is 3600 when the unit is defined
+    pascals, watts, newtons, hertz, radians, newton-metres, or kilograms per
+    cubic metre. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -670,6 +682,109 @@ _UNITS: tuple[Unit, ...] = (
         "dyne centimetres",
         "dyne centimeters",
     ),
+    _unit(
+        "kg/m3",
+        "kilogram per cubic metre",
+        "density",
+        "1",
+        "kg/m³",
+        "kg/m^3",
+        "kilogram per cubic meter",
+        "kilograms per cubic metre",
+        "kilograms per cubic meter",
+    ),
+    _unit(
+        "g/cm3",
+        "gram per cubic centimetre",
+        "density",
+        "1000",
+        "g/cc",
+        "g/cm³",
+        "g/cm^3",
+        "gram per cubic centimeter",
+        "grams per cubic centimetre",
+        "grams per cubic centimeter",
+    ),
+    _unit(
+        "g/mL",
+        "gram per millilitre",
+        "density",
+        "1000",
+        "g/ml",
+        "gram per milliliter",
+        "grams per millilitre",
+        "grams per milliliter",
+    ),
+    _unit(
+        "g/L",
+        "gram per litre",
+        "density",
+        "1",
+        "g/l",
+        "gram per liter",
+        "grams per litre",
+        "grams per liter",
+    ),
+    _unit(
+        "kg/L",
+        "kilogram per litre",
+        "density",
+        "1000",
+        "kg/l",
+        "kilogram per liter",
+        "kilograms per litre",
+        "kilograms per liter",
+    ),
+    _unit(
+        "t/m3",
+        "tonne per cubic metre",
+        "density",
+        "1000",
+        "t/m³",
+        "tonne per cubic meter",
+        "tonnes per cubic metre",
+    ),
+    _unit(
+        "lb/ft3",
+        "pound per cubic foot",
+        "density",
+        _POUND_PER_FT3,
+        "lb/ft³",
+        "pounds per cubic foot",
+        "pound per cubic feet",
+    ),
+    _unit(
+        "lb/in3",
+        "pound per cubic inch",
+        "density",
+        _POUND_PER_IN3,
+        "lb/in³",
+        "pounds per cubic inch",
+    ),
+    _unit(
+        "lb/gal",
+        "pound per gallon",
+        "density",
+        _POUND_PER_GAL,
+        "ppg",
+        "pounds per gallon",
+        "pound per US gallon",
+    ),
+    _unit(
+        "oz/gal",
+        "ounce per gallon",
+        "density",
+        _OUNCE_PER_GAL,
+        "ounces per gallon",
+        "ounce per US gallon",
+    ),
+    _unit(
+        "SG",
+        "specific gravity",
+        "density",
+        "1000",
+        "specific gravities",
+    ),
 )
 
 
@@ -1054,7 +1169,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_units",
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
-            "time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, or torque"
+            "time, speed, volume, area, data, energy, pressure, power, force, "
+            "frequency, angle, torque, or density"
         ),
     )
     parser.add_argument(
