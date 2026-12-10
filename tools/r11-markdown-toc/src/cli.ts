@@ -1,0 +1,418 @@
+#!/usr/bin/env node
+
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import {
+  DEFAULT_END,
+  DEFAULT_START,
+  TocError,
+  updateMarkdown,
+  type TocOptions,
+} from "./toc.ts";
+
+function readPackageVersion(): string {
+  const packagePath = fileURLToPath(new URL("../package.json", import.meta.url));
+  const parsed: unknown = JSON.parse(readFileSync(packagePath, "utf8"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("version" in parsed) ||
+    typeof parsed.version !== "string" ||
+    parsed.version.length === 0
+  ) {
+    throw new Error("package.json is missing a version");
+  }
+  return parsed.version;
+}
+
+export const VERSION = readPackageVersion();
+
+export const HELP_TEXT = `Usage: r11-markdown-toc [options] [file...]
+
+Insert or update a table of contents in Markdown files.
+
+Options:
+  --check                Do not write. Exit 1 if a table of contents would change
+  --stdout               Print updated Markdown instead of editing files
+  --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
+  --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
+  --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
+  --skip-title           Omit the first heading when it is a level-1 title
+  --start <text>         Opening marker line (default: ${DEFAULT_START})
+  --end <text>           Closing marker line (default: ${DEFAULT_END})
+  --version              Print the version and exit
+  -h, --help             Show this help
+
+The table of contents is the list between the opening and closing markers.
+When those markers are already in the file, everything between them is
+replaced. When they are absent, they are inserted after the first heading.
+A file with no headings gets the markers after YAML front matter, or at
+the top. Front matter is a leading --- line paired with a later --- line.
+
+--check compares each file with the Markdown that would be written. It
+prints nothing and exits 0 when every file is current. Otherwise it prints
+"<file>: table of contents is out of date" for each stale file and exits 1.
+It never writes. --check cannot be combined with --stdout.
+
+Without --stdout or --check, a file is written only when its contents would
+change. Each written path is reported as "updated <file>". The original
+final newline is preserved. An empty file is given one.
+
+Headings are ATX (# through ######) and setext (a paragraph followed by a
+line of === or ---). A setext paragraph may span several lines; those lines
+are joined with spaces. A blank line ends the paragraph. Headings inside
+fenced code, indented code, block quotes, lists, HTML comments, and an
+existing table of contents are ignored.
+
+Link text is the heading with inline Markdown removed. The fragment is a
+GitHub-style slug: lowercase, punctuation removed, spaces turned into
+hyphens. Repeated slugs end in -1, -2, and so on, including a heading whose
+text already ends in that suffix. Slugs count every heading, including
+headings left out by --skip-title, --max-depth, or the level range. An
+empty heading is labeled "(empty)".
+
+The list is nested. Each deeper heading is indented two spaces per level,
+relative to the shallowest heading that remains after the other filters.
+Depth 1 is that top level. --max-depth 1 keeps only it. --max-depth 2 adds
+one nested level. The default, 6, keeps every nested level. --min-level
+cannot be greater than --max-level. The last value wins when an option is
+repeated. --check, --stdout, and --skip-title do not take values.
+
+Paths are relative to the current working directory. A file that contains a
+null byte is binary and is rejected. Pass -- before a path that starts
+with a dash.
+
+Examples:
+  r11-markdown-toc README.md
+  r11-markdown-toc --check docs/guide.md docs/api.md
+  r11-markdown-toc --min-level 2 --skip-title README.md
+  r11-markdown-toc --max-depth 2 chapter.md
+  r11-markdown-toc --stdout chapter.md
+`;
+
+export class CliError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CliError";
+  }
+}
+
+export interface CliArgs {
+  help: boolean;
+  version: boolean;
+  check: boolean;
+  stdout: boolean;
+  skipTitle: boolean;
+  minLevel: number;
+  maxLevel: number;
+  maxDepth: number;
+  startMarker: string;
+  endMarker: string;
+  files: string[];
+}
+
+export interface CliIo {
+  readFile(filePath: string): string;
+  writeStdout(text: string): void;
+  writeStderr(text: string): void;
+  writeFile(filePath: string, text: string): void;
+}
+
+const defaultIo: CliIo = {
+  readFile(filePath: string): string {
+    return readFileSync(filePath, "utf8");
+  },
+  writeStdout(text: string): void {
+    process.stdout.write(text);
+  },
+  writeStderr(text: string): void {
+    process.stderr.write(text);
+  },
+  writeFile(filePath: string, text: string): void {
+    writeFileSync(filePath, text, "utf8");
+  },
+};
+
+function baseArgs(): CliArgs {
+  return {
+    help: false,
+    version: false,
+    check: false,
+    stdout: false,
+    skipTitle: false,
+    minLevel: 1,
+    maxLevel: 6,
+    maxDepth: 6,
+    startMarker: DEFAULT_START,
+    endMarker: DEFAULT_END,
+    files: [],
+  };
+}
+
+function hasFlagBeforeEnd(argv: readonly string[], flag: string): boolean {
+  for (const arg of argv) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === flag) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasHelpFlag(argv: readonly string[]): boolean {
+  for (const arg of argv) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === "--help" || arg === "-h") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function readOptionValue(flag: string, arg: string, argv: readonly string[], index: number): string {
+  const prefix = `${flag}=`;
+  if (arg.startsWith(prefix)) {
+    const value = arg.slice(prefix.length);
+    if (value.length === 0) {
+      throw new CliError(`missing value for ${flag}`);
+    }
+    return value;
+  }
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--") || /^-[A-Za-z]/.test(value)) {
+    throw new CliError(`missing value for ${flag}`);
+  }
+  return value;
+}
+
+function parseLevel(flag: string, value: string): number {
+  if (!/^[1-6]$/.test(value)) {
+    throw new CliError(`${flag} expects an integer from 1 to 6, got ${value}`);
+  }
+  return Number(value);
+}
+
+function parseMarker(flag: string, value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || value.includes("\n") || value.includes("\r")) {
+    throw new CliError(`${flag} expects a non-empty single-line marker`);
+  }
+  return trimmed;
+}
+
+function rejectValue(flag: string, arg: string): void {
+  if (arg.startsWith(`${flag}=`)) {
+    throw new CliError(`${flag} does not take a value`);
+  }
+}
+
+export function parseArgs(argv: readonly string[]): CliArgs {
+  if (hasHelpFlag(argv)) {
+    return { ...baseArgs(), help: true };
+  }
+  if (hasFlagBeforeEnd(argv, "--version")) {
+    return { ...baseArgs(), version: true };
+  }
+  const args = baseArgs();
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === undefined) {
+      continue;
+    }
+    if (arg === "--") {
+      args.files.push(...argv.slice(index + 1));
+      break;
+    }
+    if (arg.startsWith("--version=")) {
+      throw new CliError("--version does not take a value");
+    }
+    if (arg.startsWith("--help=")) {
+      throw new CliError("--help does not take a value");
+    }
+    if (arg === "--check") {
+      args.check = true;
+      continue;
+    }
+    rejectValue("--check", arg);
+    if (arg === "--stdout") {
+      args.stdout = true;
+      continue;
+    }
+    rejectValue("--stdout", arg);
+    if (arg === "--skip-title") {
+      args.skipTitle = true;
+      continue;
+    }
+    rejectValue("--skip-title", arg);
+    if (arg === "--min-level" || arg.startsWith("--min-level=")) {
+      const value = readOptionValue("--min-level", arg, argv, index);
+      if (arg === "--min-level") {
+        index += 1;
+      }
+      args.minLevel = parseLevel("--min-level", value);
+      continue;
+    }
+    if (arg === "--max-level" || arg.startsWith("--max-level=")) {
+      const value = readOptionValue("--max-level", arg, argv, index);
+      if (arg === "--max-level") {
+        index += 1;
+      }
+      args.maxLevel = parseLevel("--max-level", value);
+      continue;
+    }
+    if (arg === "--max-depth" || arg.startsWith("--max-depth=")) {
+      const value = readOptionValue("--max-depth", arg, argv, index);
+      if (arg === "--max-depth") {
+        index += 1;
+      }
+      args.maxDepth = parseLevel("--max-depth", value);
+      continue;
+    }
+    if (arg === "--start" || arg.startsWith("--start=")) {
+      const value = readOptionValue("--start", arg, argv, index);
+      if (arg === "--start") {
+        index += 1;
+      }
+      args.startMarker = parseMarker("--start", value);
+      continue;
+    }
+    if (arg === "--end" || arg.startsWith("--end=")) {
+      const value = readOptionValue("--end", arg, argv, index);
+      if (arg === "--end") {
+        index += 1;
+      }
+      args.endMarker = parseMarker("--end", value);
+      continue;
+    }
+    if (arg.startsWith("-") && arg !== "-") {
+      throw new CliError(`unknown option: ${arg}`);
+    }
+    args.files.push(arg);
+  }
+  if (args.minLevel > args.maxLevel) {
+    throw new CliError("--min-level cannot be greater than --max-level");
+  }
+  if (args.startMarker === args.endMarker) {
+    throw new CliError("--start and --end must be different");
+  }
+  if (args.check && args.stdout) {
+    throw new CliError("--check cannot be combined with --stdout");
+  }
+  return args;
+}
+
+function optionsFromArgs(args: CliArgs): TocOptions {
+  return {
+    minLevel: args.minLevel,
+    maxLevel: args.maxLevel,
+    maxDepth: args.maxDepth,
+    skipTitle: args.skipTitle,
+    startMarker: args.startMarker,
+    endMarker: args.endMarker,
+  };
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const { code } = error;
+  return typeof code === "string" ? code : undefined;
+}
+
+function readTextFile(io: CliIo, filePath: string): string {
+  try {
+    const text = io.readFile(filePath);
+    if (text.includes("\0")) {
+      throw new CliError(`binary input file: ${filePath}`);
+    }
+    return text;
+  } catch (error) {
+    if (error instanceof CliError || error instanceof TocError) {
+      throw error;
+    }
+    const code = errorCode(error);
+    if (code === "ENOENT") {
+      throw new CliError(`input file not found: ${filePath}`);
+    }
+    if (code === "EISDIR") {
+      throw new CliError(`input file is a directory: ${filePath}`);
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      throw new CliError(`unreadable input file: ${filePath} (permission denied)`);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot read input file ${filePath}: ${detail}`);
+  }
+}
+
+export function main(argv: readonly string[], io: CliIo = defaultIo): number {
+  try {
+    const args = parseArgs(argv);
+    if (args.help) {
+      io.writeStdout(HELP_TEXT);
+      return 0;
+    }
+    if (args.version) {
+      io.writeStdout(`r11-markdown-toc ${VERSION}\n`);
+      return 0;
+    }
+    if (args.files.length === 0) {
+      io.writeStderr("r11-markdown-toc: no input files\n");
+      io.writeStderr('Pass a file. Try "r11-markdown-toc --help" for usage.\n');
+      return 1;
+    }
+    const options = optionsFromArgs(args);
+    if (args.stdout) {
+      const parts: string[] = [];
+      for (const filePath of args.files) {
+        parts.push(updateMarkdown(readTextFile(io, filePath), options).markdown);
+      }
+      io.writeStdout(parts.join(""));
+      return 0;
+    }
+    let stale = false;
+    for (const filePath of args.files) {
+      const updated = updateMarkdown(readTextFile(io, filePath), options);
+      if (args.check) {
+        if (updated.changed) {
+          stale = true;
+          io.writeStderr(`${filePath}: table of contents is out of date\n`);
+        }
+        continue;
+      }
+      if (updated.changed) {
+        io.writeFile(filePath, updated.markdown);
+        io.writeStdout(`updated ${filePath}\n`);
+      }
+    }
+    return stale ? 1 : 0;
+  } catch (error) {
+    if (error instanceof CliError || error instanceof TocError) {
+      io.writeStderr(`r11-markdown-toc: ${error.message}\n`);
+      return 1;
+    }
+    throw error;
+  }
+}
+
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) {
+    return false;
+  }
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(entry);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  process.exitCode = main(process.argv.slice(2));
+}

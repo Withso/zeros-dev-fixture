@@ -1,0 +1,219 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { VERSION, main, parseArgs } from "../src/cli.ts";
+import { updateMarkdown } from "../src/toc.ts";
+
+const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const fixturesDir = join(packageRoot, "fixtures");
+const expectedDir = join(fixturesDir, "expected");
+
+function runCli(args: readonly string[], cwd?: string): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [cliPath, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: `${result.stderr ?? ""}${result.error?.message ?? ""}`,
+  };
+}
+
+describe("command line", () => {
+  test("shows help and version without reading files", () => {
+    let reads = 0;
+    const help = main(["--help", "missing.md"], {
+      readFile(): string {
+        reads += 1;
+        return "";
+      },
+      writeStdout(text: string): void {
+        assert.match(text, /Usage: r11-markdown-toc/);
+        assert.match(text, /--check/);
+        assert.match(text, /--max-depth <N>/);
+        assert.match(text, /Repeated slugs end in -1/);
+        assert.match(text, /out of date/);
+      },
+      writeStderr(): void {
+        assert.fail("help should not write stderr");
+      },
+      writeFile(): void {
+        assert.fail("help should not write a file");
+      },
+    });
+    assert.equal(help, 0);
+    assert.equal(reads, 0);
+    const version = runCli(["--version"]);
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout, `r11-markdown-toc ${VERSION}\n`);
+  });
+
+  test("rejects a bad invocation before reading files", () => {
+    let reads = 0;
+    let stderr = "";
+    const code = main(["--check", "--stdout", "a.md"], {
+      readFile(): string {
+        reads += 1;
+        return "";
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        stderr += text;
+      },
+      writeFile(): void {
+        reads += 1;
+      },
+    });
+    assert.equal(code, 1);
+    assert.equal(reads, 0);
+    assert.match(stderr, /--check cannot be combined with --stdout/);
+    assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
+    assert.equal(parseArgs([]).maxDepth, 6);
+    let bad = "";
+    const rejected = main(["--max-depth", "0", "a.md"], {
+      readFile(): string {
+        return "# A\n";
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        bad += text;
+      },
+      writeFile(): void {
+        assert.fail("invalid --max-depth should not write");
+      },
+    });
+    assert.equal(rejected, 1);
+    assert.match(bad, /--max-depth expects an integer from 1 to 6, got 0/);
+  });
+
+  test("--check reports a stale file and leaves it unchanged", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = "# Title\n\n## Section\n";
+      writeFileSync(path, original);
+      const stale = runCli(["--check", path]);
+      assert.equal(stale.status, 1);
+      assert.equal(stale.stdout, "");
+      assert.equal(stale.stderr, `${path}: table of contents is out of date\n`);
+      assert.equal(readFileSync(path, "utf8"), original);
+
+      const updated = runCli([path]);
+      assert.equal(updated.status, 0, updated.stderr);
+      assert.equal(updated.stdout, `updated ${path}\n`);
+      assert.equal(readFileSync(path, "utf8"), updateMarkdown(original).markdown);
+
+      const current = runCli(["--check", path]);
+      assert.equal(current.status, 0, current.stderr);
+      assert.equal(current.stdout, "");
+      assert.equal(current.stderr, "");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("updates each fixture to its expected document", () => {
+    for (const name of ["guide", "setext", "duplicates", "fenced", "nested", "no-headings", "front-matter"]) {
+      const input = readFileSync(join(fixturesDir, `${name}.md`), "utf8");
+      const expected = readFileSync(join(expectedDir, `${name}.md`), "utf8");
+      const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+      try {
+        const copy = join(directory, `${name}.md`);
+        writeFileSync(copy, input);
+        const result = runCli([copy]);
+        assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+        assert.equal(readFileSync(copy, "utf8"), expected, name);
+        const again = runCli(["--check", copy]);
+        assert.equal(again.status, 0, again.stderr);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("checks the current fixture and rejects the stale one", () => {
+    const currentPath = join(fixturesDir, "current.md");
+    const stalePath = join(fixturesDir, "stale.md");
+    const currentBefore = readFileSync(currentPath, "utf8");
+    const staleBefore = readFileSync(stalePath, "utf8");
+    const clean = runCli(["--check", currentPath]);
+    assert.equal(clean.status, 0, clean.stderr);
+    const dirty = runCli(["--check", currentPath, stalePath]);
+    assert.equal(dirty.status, 1);
+    assert.equal(dirty.stderr, `${stalePath}: table of contents is out of date\n`);
+    assert.equal(readFileSync(currentPath, "utf8"), currentBefore);
+    assert.equal(readFileSync(stalePath, "utf8"), staleBefore);
+  });
+
+  test("fails on a missing path and a directory", () => {
+    const missing = runCli(["does-not-exist.md"], packageRoot);
+    assert.equal(missing.status, 1);
+    assert.equal(missing.stderr, "r11-markdown-toc: input file not found: does-not-exist.md\n");
+    const directory = runCli([fixturesDir]);
+    assert.equal(directory.status, 1);
+    assert.match(directory.stderr, /input file is a directory:/);
+  });
+
+  test("--max-depth limits the nested fixture without editing it", () => {
+    const nested = join(fixturesDir, "nested.md");
+    const source = readFileSync(nested, "utf8");
+    const result = runCli(["--max-depth", "2", "--stdout", nested]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, updateMarkdown(source, { maxDepth: 2 }).markdown);
+    assert.match(result.stdout, /\[Two\]\(#two\)/);
+    assert.match(result.stdout, /\[Two again\]\(#two-again\)/);
+    assert.doesNotMatch(result.stdout, /#three/);
+    assert.equal(readFileSync(nested, "utf8"), source);
+  });
+
+  test("--max-depth rewrites the list and --check uses that depth", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      writeFileSync(path, "# Notes\n\n## Section\n\n### Detail\n");
+      const updated = runCli(["--max-depth", "1", path]);
+      assert.equal(updated.status, 0, updated.stderr);
+      const text = readFileSync(path, "utf8");
+      assert.match(text, /- \[Notes\]\(#notes\)/);
+      assert.doesNotMatch(text, /\[Section\]/);
+      assert.doesNotMatch(text, /\[Detail\]/);
+      const current = runCli(["--check", "--max-depth", "1", path]);
+      assert.equal(current.status, 0, current.stderr);
+      assert.equal(current.stderr, "");
+      const deeper = runCli(["--check", "--max-depth", "2", path]);
+      assert.equal(deeper.status, 1);
+      assert.equal(deeper.stderr, `${path}: table of contents is out of date\n`);
+      assert.equal(readFileSync(path, "utf8"), text);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects a missing or out-of-range --max-depth before reading a file", () => {
+    const cases: Array<[string[], RegExp]> = [
+      [["--max-depth"], /missing value for --max-depth/],
+      [["--max-depth="], /missing value for --max-depth/],
+      [["--max-depth", "--stdout", "a.md"], /missing value for --max-depth/],
+      [["--max-depth", "7", "a.md"], /--max-depth expects an integer from 1 to 6, got 7/],
+      [["--max-depth=1.5", "a.md"], /--max-depth expects an integer from 1 to 6, got 1.5/],
+    ];
+    for (const [args, pattern] of cases) {
+      const result = runCli(args);
+      assert.equal(result.status, 1, args.join(" "));
+      assert.match(result.stderr, pattern);
+    }
+  });
+
+  test("the readme table of contents is current", () => {
+    const result = runCli(["--check", "README.md"], packageRoot);
+    assert.equal(result.status, 0, result.stderr);
+  });
+});
