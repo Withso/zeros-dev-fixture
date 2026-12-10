@@ -129,6 +129,7 @@ test("explains usage and rejects unknown arguments", async () => {
     assert.match(out[0] ?? "", /--json/);
     assert.match(out[0] ?? "", /--group-by/);
     assert.match(out[0] ?? "", /--columns/);
+    assert.match(out[0] ?? "", /--delimiter/);
     assert.deepEqual(err, []);
   }
 
@@ -356,6 +357,87 @@ test("rejects a missing, empty, or unknown column selection", async () => {
   assert.match(grouped.err[0] ?? "", /Unknown column "missing"/);
 });
 
+test("reads a tab-separated fixture and a semicolon file", async () => {
+  const scores = join(fixtureDir, "scores.tsv");
+  const table = await runCli(["-d", "\\t", scores]);
+  assert.equal(table.status, 0);
+  assert.deepEqual(table.err, []);
+  assert.match(table.out.join("\n"), /score\s+3\s+1\s+3\s+2\s+2\s+3/);
+  assert.match(table.out.join("\n"), /city\s+3\s+-\s+-\s+-\s+-\s+2/);
+
+  const json = await runCli(["--delimiter=\t", "--json", "--columns", "score,name", scores]);
+  assert.equal(json.status, 0);
+  assert.deepEqual(
+    (JSON.parse(json.out.join("\n")) as Array<{ column: string; median: number }>).map((column) => [
+      column.column,
+      column.median,
+    ]),
+    [
+      ["score", 2],
+      ["name", null],
+    ],
+  );
+
+  const semi = join(fixtureDir, "semicolon.csv");
+  const grouped = await runCli(["--group-by", "name", "-d;", "--json", semi]);
+  assert.equal(grouped.status, 0);
+  const groups = JSON.parse(grouped.out.join("\n")) as Array<{ group: string; columns: Array<{ column: string; median: number | null }> }>;
+  assert.deepEqual(
+    groups.map((group) => [group.group, group.columns.find((column) => column.column === "qty")?.median]),
+    [
+      ["widget", 2],
+      ["gizmo", 4],
+    ],
+  );
+
+  const plain = await runCli(["--json", "-"], "a;b\n1;2\n");
+  assert.equal(plain.status, 0);
+  assert.deepEqual(
+    (JSON.parse(plain.out.join("\n")) as Array<{ column: string; count: number }>).map((column) => [
+      column.column,
+      column.count,
+    ]),
+    [["a;b", 1]],
+  );
+  const split = await runCli(["-d", ";", "--json", "-"], "a;b\n1;2\n");
+  assert.equal(split.status, 0);
+  assert.deepEqual(
+    (JSON.parse(split.out.join("\n")) as Array<{ column: string; max: number | null }>).map((column) => [
+      column.column,
+      column.max,
+    ]),
+    [
+      ["a", 1],
+      ["b", 2],
+    ],
+  );
+});
+
+test("rejects a missing, invalid, or repeated delimiter", async () => {
+  const scores = join(fixtureDir, "scores.tsv");
+  const missing = await runCli([scores, "-d"]);
+  assert.equal(missing.status, 1);
+  assert.deepEqual(missing.out, []);
+  assert.match(missing.err[0] ?? "", /-d: missing delimiter/);
+  assert.match(missing.err[0] ?? "", /Usage: r11-csvstat/);
+
+  const empty = await runCli(["--delimiter=", scores]);
+  assert.equal(empty.status, 1);
+  assert.match(empty.err[0] ?? "", /--delimiter: missing delimiter/);
+
+  const wide = await runCli(["-d", ";;", scores]);
+  assert.equal(wide.status, 1);
+  assert.match(wide.err[0] ?? "", /-d: invalid delimiter ;;/);
+
+  const quote = await runCli(["--delimiter", '"', scores]);
+  assert.equal(quote.status, 1);
+  assert.ok((quote.err[0] ?? "").includes('--delimiter: invalid delimiter "'));
+
+  const twice = await runCli(["-d", ",", "--delimiter=;", scores]);
+  assert.equal(twice.status, 1);
+  assert.match(twice.err[0] ?? "", /--delimiter: specified more than once/);
+});
+
 test("group-by rejects a missing, repeated, or unknown column", async () => {
   const people = join(fixtureDir, "people.csv");
   const missing = await runCli([people, "--group-by"]);
@@ -395,6 +477,16 @@ test("the script prints JSON and grouped statistics", async () => {
   assert.equal(grouped.stderr, "");
   assert.match(grouped.stdout, /^group "London"\n/);
   assert.match(grouped.stdout, /group "Beijing"\n/);
+
+  const tsv = await exec(process.execPath, [cli, "-d", "\\t", "--json", join(fixtureDir, "scores.tsv")], {
+    encoding: "utf8",
+  });
+  assert.equal(tsv.stderr, "");
+  assert.equal(
+    (JSON.parse(tsv.stdout) as Array<{ column: string; median: number | null }>).find((column) => column.column === "score")
+      ?.median,
+    2,
+  );
 
   const selected = await exec(process.execPath, [cli, "--columns", "age,name", "--json", file], {
     encoding: "utf8",

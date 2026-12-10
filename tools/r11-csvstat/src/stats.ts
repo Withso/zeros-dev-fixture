@@ -19,8 +19,8 @@ export interface GroupStats {
 }
 
 /** Per-column counts and numeric aggregates. The first record is the header. */
-export function analyzeCsv(csv: string): ColumnStats[] {
-  const { headers, rows } = readTable(csv);
+export function analyzeCsv(csv: string, delimiter = ","): ColumnStats[] {
+  const { headers, rows } = readTable(csv, delimiter);
   return summarizeRows(headers, rows);
 }
 
@@ -40,8 +40,8 @@ export function selectColumns(stats: readonly ColumnStats[], names: readonly str
 }
 
 /** Same statistics for each distinct value of `column`, in first-seen order. */
-export function groupCsv(csv: string, column: string): GroupStats[] {
-  const { headers, rows } = readTable(csv);
+export function groupCsv(csv: string, column: string, delimiter = ","): GroupStats[] {
+  const { headers, rows } = readTable(csv, delimiter);
   const index = headers.indexOf(column);
   if (index === -1) throw new Error(`Unknown column ${JSON.stringify(column)}.`);
 
@@ -64,8 +64,8 @@ interface Table {
   rows: string[][];
 }
 
-function readTable(csv: string): Table {
-  const [rawHeaders, ...rows] = parseCsv(csv);
+function readTable(csv: string, delimiter: string): Table {
+  const [rawHeaders, ...rows] = parseCsv(csv, delimiter);
   if (rawHeaders === undefined) {
     throw new Error("CSV file must contain a header row.");
   }

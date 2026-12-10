@@ -7,6 +7,19 @@ import { parseCsv } from "../src/csv.ts";
 const fixtureDir = join(import.meta.dirname, "fixtures");
 const readFixture = (name: string) => readFile(join(fixtureDir, name), "utf8");
 
+test("splits on a custom delimiter and keeps that character inside quotes", () => {
+  assert.deepEqual(parseCsv('a;b\n"1,2";3\n', ";"), [
+    ["a", "b"],
+    ["1,2", "3"],
+  ]);
+  assert.deepEqual(parseCsv("a\tb\n1\t2\n", "\t"), [
+    ["a", "b"],
+    ["1", "2"],
+  ]);
+  assert.throws(() => parseCsv("a", ";;"), /Delimiter must be one character/);
+  assert.throws(() => parseCsv("a", '"'), /Delimiter must be one character/);
+});
+
 test("parses quotes, blank lines, CR breaks, and an empty final field", () => {
   assert.deepEqual(parseCsv('a,b\n"x,y","say ""hi"""\n'), [
     ["a", "b"],
@@ -103,13 +116,13 @@ const invalidCases = [
     name: "text after a closing quote",
     csv: 'a,b\n1,"bad"junk\n',
     message:
-      "Invalid CSV at line 2, record 2, field 2: Unexpected character after a closing quote; expected a comma, newline, or end of file.",
+      "Invalid CSV at line 2, record 2, field 2: Unexpected character after a closing quote; expected a separator, newline, or end of file.",
   },
   {
     name: "whitespace after a closing quote",
     csv: 'a,b\n1,"bad" \n',
     message:
-      "Invalid CSV at line 2, record 2, field 2: Unexpected character after a closing quote; expected a comma, newline, or end of file.",
+      "Invalid CSV at line 2, record 2, field 2: Unexpected character after a closing quote; expected a separator, newline, or end of file.",
   },
   {
     name: "an unclosed quote at EOF",
@@ -130,7 +143,7 @@ const invalidCases = [
     name: "a bad closing quote after an embedded CRLF",
     csv: 'a,b\r\n1,"one\r\ntwo"x\r\n',
     message:
-      "Invalid CSV at line 3, record 2, field 2: Unexpected character after a closing quote; expected a comma, newline, or end of file.",
+      "Invalid CSV at line 3, record 2, field 2: Unexpected character after a closing quote; expected a separator, newline, or end of file.",
   },
   {
     name: "a malformed quote in the header",

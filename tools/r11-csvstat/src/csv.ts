@@ -1,26 +1,32 @@
-// Comma-separated records with doubled quotes and embedded newlines.
-// A leading UTF-8 BOM is ignored. Blank lines between records are skipped.
-// NUL bytes and rows that do not match the header width are errors.
+// Delimiter-separated records with doubled quotes and embedded newlines.
+// The delimiter defaults to a comma. A leading UTF-8 BOM is ignored.
+// Blank lines between records are skipped. NUL bytes and rows that do not
+// match the header width are errors.
 
 const UNEXPECTED_QUOTE =
   'Unexpected quote in an unquoted field; quote the entire field and escape embedded quotes as "".';
 const AFTER_QUOTE =
-  "Unexpected character after a closing quote; expected a comma, newline, or end of file.";
+  "Unexpected character after a closing quote; expected a separator, newline, or end of file.";
 const UNCLOSED = "Unclosed quoted field at end of file.";
 
 interface Cursor {
   readonly text: string;
+  readonly delimiter: string;
   index: number;
   line: number;
 }
 
 interface Field {
   value: string;
-  terminator: "comma" | "row" | "eof";
+  terminator: "separator" | "row" | "eof";
   endLine: number;
 }
 
-export function parseCsv(csv: string): string[][] {
+export function parseCsv(csv: string, delimiter = ","): string[][] {
+  if (delimiter.length !== 1 || delimiter === '"' || delimiter === "\n" || delimiter === "\r" || delimiter === "\0") {
+    throw new Error("Delimiter must be one character other than a quote, newline, or NUL.");
+  }
+
   let text = csv;
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
 
@@ -29,7 +35,7 @@ export function parseCsv(csv: string): string[][] {
     throw new Error(`Invalid CSV at line ${lineNumberAt(text, nul)}: NUL bytes are not allowed.`);
   }
 
-  const cursor: Cursor = { text, index: 0, line: 1 };
+  const cursor: Cursor = { text, delimiter, index: 0, line: 1 };
   const rows: string[][] = [];
   let width: number | undefined;
 
@@ -60,7 +66,7 @@ function parseRecord(cursor: Cursor, record: number): { fields: string[]; endLin
     const field = parseField(cursor, record, fields.length + 1);
     fields.push(field.value);
     endLine = field.endLine;
-    if (field.terminator !== "comma") return { fields, endLine };
+    if (field.terminator !== "separator") return { fields, endLine };
     cursor.index += 1;
   }
 }
@@ -75,7 +81,7 @@ function parsePlain(cursor: Cursor, record: number, field: number): Field {
   while (cursor.index < cursor.text.length) {
     const ch = cursor.text[cursor.index]!;
     if (ch === '"') throw csvError(cursor.line, record, field, UNEXPECTED_QUOTE);
-    if (ch === ",") return { value: parts.join(""), terminator: "comma", endLine: cursor.line };
+    if (ch === cursor.delimiter) return { value: parts.join(""), terminator: "separator", endLine: cursor.line };
     const nl = newlineLength(cursor.text, cursor.index);
     if (nl > 0) {
       const endLine = cursor.line;
@@ -104,8 +110,8 @@ function parseQuoted(cursor: Cursor, record: number, field: number): Field {
       if (cursor.index >= cursor.text.length) {
         return { value: parts.join(""), terminator: "eof", endLine: cursor.line };
       }
-      if (cursor.text[cursor.index] === ",") {
-        return { value: parts.join(""), terminator: "comma", endLine: cursor.line };
+      if (cursor.text[cursor.index] === cursor.delimiter) {
+        return { value: parts.join(""), terminator: "separator", endLine: cursor.line };
       }
       const nl = newlineLength(cursor.text, cursor.index);
       if (nl > 0) {
