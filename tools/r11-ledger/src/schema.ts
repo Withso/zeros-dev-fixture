@@ -177,5 +177,20 @@ export function parseLedger(path: string, parsed: unknown): LedgerData {
     const budgets = parsed.budgets.map((budget, index) => readBudget(path, budget, index, seenBudgets));
     if (budgets.length > 0) data.budgets = budgets;
   }
+  if (parsed.closedPeriods !== undefined) {
+    if (!Array.isArray(parsed.closedPeriods)) fail(path, `"closedPeriods" must be an array`);
+    const seenPeriods = new Set<string>();
+    const closedPeriods: string[] = [];
+    for (let index = 0; index < parsed.closedPeriods.length; index++) {
+      const value = parsed.closedPeriods[index];
+      if (typeof value !== "string" || !isRealMonth(value)) {
+        fail(path, `closedPeriods[${index}] must be YYYY-MM`);
+      }
+      if (seenPeriods.has(value)) fail(path, `duplicate closed period ${value}`);
+      seenPeriods.add(value);
+      closedPeriods.push(value);
+    }
+    if (closedPeriods.length > 0) data.closedPeriods = closedPeriods;
+  }
   return data;
 }

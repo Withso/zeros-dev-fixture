@@ -1,5 +1,6 @@
 import { entryAlertText } from "../budget.ts";
 import { parseAddArgs } from "../input/add.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { entryTotal } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
 import { load, save } from "../store.ts";
@@ -8,6 +9,7 @@ import type { Entry } from "../types.ts";
 export function addCommand(args: string[], path: string): string {
   const input = parseAddArgs(args);
   const data = load(path);
+  assertPeriodOpen(data.closedPeriods, input.date);
   const nextId = data.nextId + 1;
   if (!Number.isSafeInteger(data.nextId) || data.nextId < 1 || !Number.isSafeInteger(nextId)) {
     throw new Error("The next entry id is too large.");

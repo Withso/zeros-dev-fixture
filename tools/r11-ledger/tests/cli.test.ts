@@ -397,6 +397,7 @@ test("help, unknown commands, and file selection", () => {
     "account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]",
     "find <text> [--account <name>] [--month <YYYY-MM>]",
     "report <YYYY-MM>",
+    "close-period <YYYY-MM>",
     "export [--month <YYYY-MM>]",
     "import <file.csv>",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
