@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, and volume.
+Convert length, mass, temperature, time, speed, volume, and area.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -12,6 +12,7 @@ python3 tools/r11-units/units.py 98.6 F C
 python3 tools/r11-units/units.py --delta 1 C F
 python3 tools/r11-units/units.py 60 mph km/h
 python3 tools/r11-units/units.py 1 gal L
+python3 tools/r11-units/units.py 1 ha m2
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -76,7 +77,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, or `volume`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, or `area`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -205,9 +206,36 @@ python3 tools/r11-units/units.py 1 gal L
 3.785411784
 ```
 
+Area is based on the square metre. A hectare is 10,000 m². Square inches,
+feet, yards, and miles use the lengths above. An acre is the international
+acre, 43,560 square feet, which is 640 to the square mile.
+
+| Unit | Symbol | Square metres |
+| --- | --- | --- |
+| square millimetre | mm2 | 0.000001 |
+| square centimetre | cm2 | 0.0001 |
+| square metre | m2 | 1 |
+| hectare | ha | 10000 |
+| square kilometre | km2 | 1000000 |
+| square inch | in2 | 0.00064516 |
+| square foot | ft2 | 0.09290304 |
+| square yard | yd2 | 0.83612736 |
+| acre | ac | 4046.8564224 |
+| square mile | mi2 | 2589988.110336 |
+
+One hectare is 10,000 square metres:
+
+```sh
+python3 tools/r11-units/units.py 1 ha m2
+```
+
+```text
+10000
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, `knots`, `liter`, and `cc`.
+`kph`, `knots`, `liter`, `cc`, `hectare`, and `acre`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -264,14 +292,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, or cubic metres. `per` is 3600 for kilometres per hour,
-miles per hour, and knots, and 1 for every other scale unit. Temperature units
-have no factor.
+metres per second, cubic metres, or square metres. `per` is 3600 for kilometres
+per hour, miles per hour, and knots, and 1 for every other scale unit.
+Temperature units have no factor.
 
 ## Limitations
 
-The converter covers length, mass, temperature, time, speed, and volume. The
-ounce and pound are international avoirdupois mass units. The tonne is 1000 kg.
+The converter covers length, mass, temperature, time, speed, volume, and area.
+The ounce and pound are international avoirdupois mass units. The tonne is 1000 kg.
 Gallons, quarts, pints, cups, and fluid ounces are US liquid measures.
 Temperatures below absolute zero are converted as numbers on the scale. The
 default result stops at 12 significant digits; pass `--sig` or `--precision`
