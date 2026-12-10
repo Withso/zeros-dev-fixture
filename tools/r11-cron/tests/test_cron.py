@@ -1,0 +1,797 @@
+"""Tests for r11-cron. The parametrized schedule cases are 30 distinct expressions."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from r11_cron import CronError, explain, next_runs, parse  # noqa: E402
+
+
+def _case(name, expression, tz, start, expected):
+    return {
+        "name": name,
+        "expression": expression,
+        "tz": tz,
+        "start": start,
+        "expected": expected,
+    }
+
+
+# Each case asks for the first five runs strictly after `start`.
+CASES = [
+    _case(
+        "every_minute",
+        "* * * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T00:01:00+00:00",
+            "2026-01-01T00:02:00+00:00",
+            "2026-01-01T00:03:00+00:00",
+            "2026-01-01T00:04:00+00:00",
+            "2026-01-01T00:05:00+00:00",
+        ],
+    ),
+    _case(
+        "hourly_alias",
+        "@hourly",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T01:00:00+00:00",
+            "2026-01-01T02:00:00+00:00",
+            "2026-01-01T03:00:00+00:00",
+            "2026-01-01T04:00:00+00:00",
+            "2026-01-01T05:00:00+00:00",
+        ],
+    ),
+    _case(
+        "daily_alias",
+        "@daily",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-02T00:00:00+00:00",
+            "2026-01-03T00:00:00+00:00",
+            "2026-01-04T00:00:00+00:00",
+            "2026-01-05T00:00:00+00:00",
+            "2026-01-06T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "weekly_sunday",
+        "0 0 * * 0",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-04T00:00:00+00:00",
+            "2026-01-11T00:00:00+00:00",
+            "2026-01-18T00:00:00+00:00",
+            "2026-01-25T00:00:00+00:00",
+            "2026-02-01T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "sunday_as_seven",
+        "0 0 * * 7",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-04T00:00:00+00:00",
+            "2026-01-11T00:00:00+00:00",
+            "2026-01-18T00:00:00+00:00",
+            "2026-01-25T00:00:00+00:00",
+            "2026-02-01T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "monthly_first",
+        "0 0 1 * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-02-01T00:00:00+00:00",
+            "2026-03-01T00:00:00+00:00",
+            "2026-04-01T00:00:00+00:00",
+            "2026-05-01T00:00:00+00:00",
+            "2026-06-01T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "yearly_alias",
+        "@yearly",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2027-01-01T00:00:00+00:00",
+            "2028-01-01T00:00:00+00:00",
+            "2029-01-01T00:00:00+00:00",
+            "2030-01-01T00:00:00+00:00",
+            "2031-01-01T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "first_and_fifteenth",
+        "30 4 1,15 * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T04:30:00+00:00",
+            "2026-01-15T04:30:00+00:00",
+            "2026-02-01T04:30:00+00:00",
+            "2026-02-15T04:30:00+00:00",
+            "2026-03-01T04:30:00+00:00",
+        ],
+    ),
+    _case(
+        "dom_or_dow",
+        "30 4 1,15 * 5",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T04:30:00+00:00",
+            "2026-01-02T04:30:00+00:00",
+            "2026-01-09T04:30:00+00:00",
+            "2026-01-15T04:30:00+00:00",
+            "2026-01-16T04:30:00+00:00",
+        ],
+    ),
+    _case(
+        "every_fifteen_minutes",
+        "*/15 * * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T00:15:00+00:00",
+            "2026-01-01T00:30:00+00:00",
+            "2026-01-01T00:45:00+00:00",
+            "2026-01-01T01:00:00+00:00",
+            "2026-01-01T01:15:00+00:00",
+        ],
+    ),
+    _case(
+        "business_hours",
+        "0 9-17 * * 1-5",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T09:00:00+00:00",
+            "2026-01-01T10:00:00+00:00",
+            "2026-01-01T11:00:00+00:00",
+            "2026-01-01T12:00:00+00:00",
+            "2026-01-01T13:00:00+00:00",
+        ],
+    ),
+    _case(
+        "weekday_midnights",
+        "0 0 * * MON-FRI",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-02T00:00:00+00:00",
+            "2026-01-05T00:00:00+00:00",
+            "2026-01-06T00:00:00+00:00",
+            "2026-01-07T00:00:00+00:00",
+            "2026-01-08T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "minute_list",
+        "15,45 0 * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T00:15:00+00:00",
+            "2026-01-01T00:45:00+00:00",
+            "2026-01-02T00:15:00+00:00",
+            "2026-01-02T00:45:00+00:00",
+            "2026-01-03T00:15:00+00:00",
+        ],
+    ),
+    _case(
+        "leap_day",
+        "0 0 29 2 *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2028-02-29T00:00:00+00:00",
+            "2032-02-29T00:00:00+00:00",
+            "2036-02-29T00:00:00+00:00",
+            "2040-02-29T00:00:00+00:00",
+            "2044-02-29T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "monday_noon",
+        "0 12 * * MON",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-05T12:00:00+00:00",
+            "2026-01-12T12:00:00+00:00",
+            "2026-01-19T12:00:00+00:00",
+            "2026-01-26T12:00:00+00:00",
+            "2026-02-02T12:00:00+00:00",
+        ],
+    ),
+    _case(
+        "thirty_first",
+        "0 0 31 * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-31T00:00:00+00:00",
+            "2026-03-31T00:00:00+00:00",
+            "2026-05-31T00:00:00+00:00",
+            "2026-07-31T00:00:00+00:00",
+            "2026-08-31T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "january_and_july",
+        "0 0 1 JAN,JUL *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-07-01T00:00:00+00:00",
+            "2027-01-01T00:00:00+00:00",
+            "2027-07-01T00:00:00+00:00",
+            "2028-01-01T00:00:00+00:00",
+            "2028-07-01T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "every_six_hours",
+        "0 */6 * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T06:00:00+00:00",
+            "2026-01-01T12:00:00+00:00",
+            "2026-01-01T18:00:00+00:00",
+            "2026-01-02T00:00:00+00:00",
+            "2026-01-02T06:00:00+00:00",
+        ],
+    ),
+    _case(
+        "minute_range_step",
+        "0-30/10 8 * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T08:00:00+00:00",
+            "2026-01-01T08:10:00+00:00",
+            "2026-01-01T08:20:00+00:00",
+            "2026-01-01T08:30:00+00:00",
+            "2026-01-02T08:00:00+00:00",
+        ],
+    ),
+    _case(
+        "new_years_eve",
+        "59 23 31 12 *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-12-31T23:59:00+00:00",
+            "2027-12-31T23:59:00+00:00",
+            "2028-12-31T23:59:00+00:00",
+            "2029-12-31T23:59:00+00:00",
+            "2030-12-31T23:59:00+00:00",
+        ],
+    ),
+    _case(
+        "wrapped_hours",
+        "0 22-2 * * *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T01:00:00+00:00",
+            "2026-01-01T02:00:00+00:00",
+            "2026-01-01T22:00:00+00:00",
+            "2026-01-01T23:00:00+00:00",
+            "2026-01-02T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "wrapped_weekend",
+        "0 0 * * FRI-MON",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-02T00:00:00+00:00",
+            "2026-01-03T00:00:00+00:00",
+            "2026-01-04T00:00:00+00:00",
+            "2026-01-05T00:00:00+00:00",
+            "2026-01-09T00:00:00+00:00",
+        ],
+    ),
+    _case(
+        "june_fifteenth",
+        "0 12 15 JUN *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-06-15T12:00:00+00:00",
+            "2027-06-15T12:00:00+00:00",
+            "2028-06-15T12:00:00+00:00",
+            "2029-06-15T12:00:00+00:00",
+            "2030-06-15T12:00:00+00:00",
+        ],
+    ),
+    _case(
+        "new_year_first_hour",
+        "*/20 0 1 1 *",
+        "UTC",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T00:20:00+00:00",
+            "2026-01-01T00:40:00+00:00",
+            "2027-01-01T00:00:00+00:00",
+            "2027-01-01T00:20:00+00:00",
+            "2027-01-01T00:40:00+00:00",
+        ],
+    ),
+    _case(
+        "tokyo_weekday_evening",
+        "0 22 * * 1-5",
+        "Asia/Tokyo",
+        "2026-01-01T00:00:00",
+        [
+            "2026-01-01T22:00:00+09:00",
+            "2026-01-02T22:00:00+09:00",
+            "2026-01-05T22:00:00+09:00",
+            "2026-01-06T22:00:00+09:00",
+            "2026-01-07T22:00:00+09:00",
+        ],
+    ),
+    _case(
+        "new_york_spring_gap",
+        "30 2 * * *",
+        "America/New_York",
+        "2026-03-07T00:00:00",
+        [
+            "2026-03-07T02:30:00-05:00",
+            "2026-03-09T02:30:00-04:00",
+            "2026-03-10T02:30:00-04:00",
+            "2026-03-11T02:30:00-04:00",
+            "2026-03-12T02:30:00-04:00",
+        ],
+    ),
+    _case(
+        "new_york_fall_repeat",
+        "30 1 * * *",
+        "America/New_York",
+        "2026-10-31T12:00:00",
+        [
+            "2026-11-01T01:30:00-04:00",
+            "2026-11-01T01:30:00-05:00",
+            "2026-11-02T01:30:00-05:00",
+            "2026-11-03T01:30:00-05:00",
+            "2026-11-04T01:30:00-05:00",
+        ],
+    ),
+    _case(
+        "london_spring_gap",
+        "45 1 * * *",
+        "Europe/London",
+        "2026-03-28T00:00:00",
+        [
+            "2026-03-28T01:45:00+00:00",
+            "2026-03-30T01:45:00+01:00",
+            "2026-03-31T01:45:00+01:00",
+            "2026-04-01T01:45:00+01:00",
+            "2026-04-02T01:45:00+01:00",
+        ],
+    ),
+    _case(
+        "los_angeles_weekday_morning",
+        "0 9 * * 1-5",
+        "America/Los_Angeles",
+        "2026-12-07T00:00:00",
+        [
+            "2026-12-07T09:00:00-08:00",
+            "2026-12-08T09:00:00-08:00",
+            "2026-12-09T09:00:00-08:00",
+            "2026-12-10T09:00:00-08:00",
+            "2026-12-11T09:00:00-08:00",
+        ],
+    ),
+    _case(
+        "auckland_new_year",
+        "0 0 1 1 *",
+        "Pacific/Auckland",
+        "2026-01-01T00:00:00",
+        [
+            "2027-01-01T00:00:00+13:00",
+            "2028-01-01T00:00:00+13:00",
+            "2029-01-01T00:00:00+13:00",
+            "2030-01-01T00:00:00+13:00",
+            "2031-01-01T00:00:00+13:00",
+        ],
+    ),
+]
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
+
+
+class ExpressionTests(unittest.TestCase):
+    def test_thirty_distinct_expressions(self):
+        self.assertEqual(len(CASES), 30)
+        expressions = [case["expression"] for case in CASES]
+        self.assertEqual(len(set(expressions)), 30)
+        names = [case["name"] for case in CASES]
+        self.assertEqual(len(set(names)), 30)
+
+    def test_next_runs_for_each_expression(self):
+        for case in CASES:
+            with self.subTest(case=case["name"]):
+                runs = next_runs(
+                    case["expression"],
+                    5,
+                    tz=case["tz"],
+                    start=datetime.fromisoformat(case["start"]),
+                )
+                self.assertEqual([_stamp(run) for run in runs], case["expected"])
+                self.assertTrue(all(run.tzinfo is not None for run in runs))
+                utcs = [run.astimezone(timezone.utc) for run in runs]
+                self.assertEqual(utcs, sorted(utcs))
+
+
+class ScheduleSemanticsTests(unittest.TestCase):
+    def test_inclusive_keeps_exact_start(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = next_runs("@daily", 3, tz="UTC", start=start, inclusive=True)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-02T00:00:00+00:00",
+                "2026-01-03T00:00:00+00:00",
+            ],
+        )
+
+    def test_inclusive_does_not_rewind_to_earlier_second(self):
+        start = datetime(2026, 1, 1, 0, 0, 30, tzinfo=timezone.utc)
+        runs = next_runs("* * * * *", 1, tz="UTC", start=start, inclusive=True)
+        self.assertEqual(_stamp(runs[0]), "2026-01-01T00:01:00+00:00")
+
+    def test_dom_step_is_restricted_and_ored_with_dow(self):
+        # `*/1` is every day of the month, but it is not `*`, so the weekday
+        # field is OR-ed with it and the schedule runs every day.
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = next_runs("0 0 */1 * MON", 4, tz="UTC", start=start)
+        self.assertEqual(
+            [run.date().isoformat() for run in runs],
+            ["2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"],
+        )
+
+    def test_question_mark_dow_is_unrestricted(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = next_runs("0 0 15 * ?", 4, tz="UTC", start=start)
+        self.assertEqual(
+            [run.date().isoformat() for run in runs],
+            ["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"],
+        )
+
+    def test_wrapped_months(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = next_runs("0 0 1 NOV-FEB *", 5, tz="UTC", start=start)
+        self.assertEqual(
+            [run.date().isoformat() for run in runs],
+            ["2026-02-01", "2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01"],
+        )
+
+    def test_leap_day_skips_non_leap_century(self):
+        start = datetime(2096, 1, 1, tzinfo=timezone.utc)
+        runs = next_runs("0 0 29 FEB *", 3, tz="UTC", start=start)
+        self.assertEqual(
+            [run.date().isoformat() for run in runs],
+            ["2096-02-29", "2104-02-29", "2108-02-29"],
+        )
+
+    def test_aliases_match_their_expansions(self):
+        start = datetime(2026, 3, 1, 12, 30, tzinfo=timezone.utc)
+        pairs = (
+            ("@hourly", "0 * * * *"),
+            ("@daily", "0 0 * * *"),
+            ("@midnight", "0 0 * * *"),
+            ("@weekly", "0 0 * * 0"),
+            ("@monthly", "0 0 1 * *"),
+            ("@yearly", "0 0 1 1 *"),
+            ("@annually", "0 0 1 1 *"),
+        )
+        for alias, canonical in pairs:
+            with self.subTest(alias=alias):
+                self.assertEqual(
+                    next_runs(alias, 4, tz="UTC", start=start),
+                    next_runs(canonical, 4, tz="UTC", start=start),
+                )
+
+    def test_aware_start_converts_into_schedule_zone(self):
+        start = datetime.fromisoformat("2026-06-15T04:00:00+00:00")
+        exclusive = next_runs("0 0 * * *", 1, tz="America/New_York", start=start)
+        inclusive = next_runs("0 0 * * *", 1, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(_stamp(exclusive[0]), "2026-06-16T00:00:00-04:00")
+        self.assertEqual(_stamp(inclusive[0]), "2026-06-15T00:00:00-04:00")
+
+    def test_spring_forward_skips_missing_minutes(self):
+        start = datetime.fromisoformat("2026-03-08T01:59:00-05:00")
+        runs = next_runs("* * * * *", 3, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-03-08T01:59:00-05:00",
+                "2026-03-08T03:00:00-04:00",
+                "2026-03-08T03:01:00-04:00",
+            ],
+        )
+
+    def test_fall_back_repeats_the_hour_in_order(self):
+        start = datetime.fromisoformat("2026-11-01T01:00:00-04:00")
+        runs = next_runs("* * * * *", 62, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(_stamp(runs[0]), "2026-11-01T01:00:00-04:00")
+        self.assertEqual(_stamp(runs[59]), "2026-11-01T01:59:00-04:00")
+        self.assertEqual(_stamp(runs[60]), "2026-11-01T01:00:00-05:00")
+        self.assertEqual(_stamp(runs[61]), "2026-11-01T01:01:00-05:00")
+
+    def test_second_fold_is_the_next_run_after_the_first(self):
+        start = datetime.fromisoformat("2026-11-01T01:30:00-04:00")
+        runs = next_runs("30 1 * * *", 2, tz="America/New_York", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-11-01T01:30:00-05:00", "2026-11-02T01:30:00-05:00"],
+        )
+
+    def test_sunday_name_matches_numeric_sunday(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(
+            next_runs("0 4 * * SUN", 3, tz="UTC", start=start),
+            next_runs("0 4 * * 0", 3, tz="UTC", start=start),
+        )
+
+    def test_whitespace_between_fields_is_ignored(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(
+            next_runs("0   0  * * *", 2, tz="UTC", start=start),
+            next_runs("@daily", 2, tz="UTC", start=start),
+        )
+
+
+class ErrorTests(unittest.TestCase):
+    def test_invalid_expressions(self):
+        samples = [
+            "",
+            "   ",
+            "* * *",
+            "0 0 * * * *",
+            "60 0 * * *",
+            "0 24 * * *",
+            "0 0 0 * *",
+            "0 0 32 * *",
+            "0 0 * 0 *",
+            "0 0 * 13 *",
+            "0 0 * * 8",
+            "0 0 * * fred",
+            "*/0 * * * *",
+            "1-2-3 * * * *",
+            "1, * * * *",
+            "@reboot",
+            "not a cron",
+        ]
+        for expression in samples:
+            with self.subTest(expression=expression):
+                with self.assertRaises(CronError):
+                    parse(expression)
+
+    def test_impossible_day_never_runs(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with self.assertRaises(CronError):
+            next_runs("0 0 31 2 *", 1, tz="UTC", start=start)
+
+    def test_unknown_timezone(self):
+        with self.assertRaises(CronError):
+            next_runs("@daily", 1, tz="Not/AZone", start=datetime(2026, 1, 1))
+
+    def test_count_must_be_positive(self):
+        with self.assertRaises(CronError):
+            next_runs("@daily", 0, tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    def test_zero_through_seven_is_every_weekday(self):
+        schedule = parse("0 0 * * 0-7")
+        self.assertEqual(schedule.days_of_week, frozenset(range(7)))
+
+
+class CliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r11_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_prints_iso_times(self):
+        result = self._run(
+            "@daily",
+            "-n",
+            "2",
+            "--tz",
+            "UTC",
+            "--from",
+            "2026-05-01T00:00:00Z",
+            "--inclusive",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["2026-05-01T00:00:00+00:00", "2026-05-02T00:00:00+00:00"],
+        )
+
+    def test_cli_reports_bad_expression(self):
+        result = self._run("not-a-cron", "--tz", "UTC")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("expected 5 fields", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_cli_reports_unknown_timezone(self):
+        result = self._run("@hourly", "--tz", "Mars/Olympus")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unknown timezone", result.stderr)
+
+    def test_cli_count_flag(self):
+        result = self._run(
+            "0 * * * *",
+            "--count",
+            "3",
+            "--tz",
+            "UTC",
+            "--from",
+            "2026-01-01T00:00:00",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "2026-01-01T01:00:00+00:00",
+                "2026-01-01T02:00:00+00:00",
+                "2026-01-01T03:00:00+00:00",
+            ],
+        )
+
+    def test_cli_explain(self):
+        result = self._run("explain", "0 9 * * 1-5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "At 9:00 AM on Monday through Friday.\n")
+
+    def test_cli_explain_rejects_bad_expression(self):
+        result = self._run("explain", "@reboot")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no calendar schedule", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+
+EXPLANATIONS = (
+    ("* * * * *", "Every minute."),
+    ("@hourly", "Every hour."),
+    ("0 * * * *", "Every hour."),
+    ("@daily", "At 12:00 AM."),
+    ("@midnight", "At 12:00 AM."),
+    ("0 0 * * *", "At 12:00 AM."),
+    ("@weekly", "At 12:00 AM on Sunday."),
+    ("0 0 * * 0", "At 12:00 AM on Sunday."),
+    ("0 0 * * 7", "At 12:00 AM on Sunday."),
+    ("0 0 * * SUN", "At 12:00 AM on Sunday."),
+    ("@monthly", "At 12:00 AM on the 1st of the month."),
+    ("@yearly", "At 12:00 AM on the 1st of January."),
+    ("@annually", "At 12:00 AM on the 1st of January."),
+    ("30 4 1,15 * *", "At 4:30 AM on the 1st and 15th of the month."),
+    ("30 4 1,15 * 5", "At 4:30 AM on the 1st and 15th of the month, or on Friday."),
+    ("*/15 * * * *", "Every 15 minutes."),
+    ("0 9-17 * * 1-5", "Every hour from 9:00 AM through 5:00 PM on Monday through Friday."),
+    ("0 0 * * MON-FRI", "At 12:00 AM on Monday through Friday."),
+    ("15,45 0 * * *", "At 12:15 AM and 12:45 AM."),
+    ("0 0 29 2 *", "At 12:00 AM on the 29th of February."),
+    ("0 12 * * MON", "At 12:00 PM on Monday."),
+    ("0 0 31 * *", "At 12:00 AM on the 31st of the month."),
+    ("0 0 1 JAN,JUL *", "At 12:00 AM on the 1st of the month in January and July."),
+    ("0 */6 * * *", "Every 6 hours."),
+    ("0-30/10 8 * * *", "At 8:00 AM, 8:10 AM, 8:20 AM, and 8:30 AM."),
+    ("59 23 31 12 *", "At 11:59 PM on the 31st of December."),
+    ("0 22-2 * * *", "Every hour from 10:00 PM through 2:00 AM."),
+    ("0 0 * * FRI-MON", "At 12:00 AM on Friday through Monday."),
+    ("0 12 15 JUN *", "At 12:00 PM on the 15th of June."),
+    ("*/20 0 1 1 *", "At 12:00 AM, 12:20 AM, and 12:40 AM on the 1st of January."),
+    ("0 22 * * 1-5", "At 10:00 PM on Monday through Friday."),
+    ("30 2 * * *", "At 2:30 AM."),
+    ("45 1 * * *", "At 1:45 AM."),
+    ("0 9 * * 1-5", "At 9:00 AM on Monday through Friday."),
+    ("0 0 */1 * MON", "At 12:00 AM on every day of the month, or on Monday."),
+    ("0 0 15 * ?", "At 12:00 AM on the 15th of the month."),
+    ("0 0 * * 0-7", "At 12:00 AM on every day of the week."),
+    ("0 0 * 2 *", "At 12:00 AM in February."),
+    ("0 0 1 NOV-FEB *", "At 12:00 AM on the 1st of the month in November through February."),
+    ("30 9-17 * * 1-5", "At minute 30 of every hour from 9:00 AM through 5:00 PM on Monday through Friday."),
+    ("15,45 * * * *", "At minutes 15 and 45 of every hour."),
+    ("0 0,12 * * *", "Every 12 hours."),
+    ("0 0-23/2 * * *", "Every 2 hours."),
+    ("30 */6 * * *", "At minute 30 of every 6 hours."),
+    ("1-59/2 * * * *", "Every 2 minutes from minute 1 through 59 of every hour."),
+    ("* * * * 1-5", "Every minute on Monday through Friday."),
+    ("0 */6 * * 1", "Every 6 hours on Monday."),
+    ("0 22-2 * * 1-5", "Every hour from 10:00 PM through 2:00 AM on Monday through Friday."),
+    ("30 4 1,15 1 5", "At 4:30 AM on the 1st and 15th of January, or on Friday in January."),
+    ("0 0 * * SAT,SUN", "At 12:00 AM on Saturday and Sunday."),
+)
+
+
+class ExplainTests(unittest.TestCase):
+    def test_explanations(self):
+        self.assertGreaterEqual(len(EXPLANATIONS), 30)
+        for expression, expected in EXPLANATIONS:
+            with self.subTest(expression=expression):
+                self.assertEqual(explain(expression), expected)
+
+    def test_ordinals(self):
+        labels = {
+            1: "1st",
+            2: "2nd",
+            3: "3rd",
+            4: "4th",
+            11: "11th",
+            12: "12th",
+            13: "13th",
+            21: "21st",
+            22: "22nd",
+            23: "23rd",
+        }
+        for day, label in labels.items():
+            with self.subTest(day=day):
+                self.assertEqual(
+                    explain(f"0 0 {day} * *"),
+                    f"At 12:00 AM on the {label} of the month.",
+                )
+
+    def test_aliases_and_spellings_share_a_description(self):
+        pairs = (
+            ("@hourly", "0 * * * *"),
+            ("@daily", "0 0 * * *"),
+            ("@midnight", "0 0 * * *"),
+            ("@weekly", "0 0 * * 0"),
+            ("@monthly", "0 0 1 * *"),
+            ("@yearly", "0 0 1 1 *"),
+            ("@annually", "0 0 1 1 *"),
+            ("0 0 * * 7", "0 0 * * SUN"),
+            ("0   0  * * sun", "0 0 * * 0"),
+            ("0 0 15 * ?", "0 0 15 * *"),
+        )
+        for left, right in pairs:
+            with self.subTest(left=left, right=right):
+                self.assertEqual(explain(left), explain(right))
+
+    def test_schedule_cases_explain_as_sentences(self):
+        for case in CASES:
+            with self.subTest(case=case["name"]):
+                text = explain(case["expression"])
+                self.assertTrue(text.endswith("."))
+                self.assertTrue(text[0].isupper())
+                self.assertNotIn("  ", text)
+
+    def test_invalid_expression(self):
+        for expression in ("", "   ", "@reboot", "not a cron", "0 0 *"):
+            with self.subTest(expression=expression):
+                with self.assertRaises(CronError):
+                    explain(expression)
+
+
+if __name__ == "__main__":
+    unittest.main()
