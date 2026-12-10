@@ -12,10 +12,10 @@ const cli = join(import.meta.dirname, "../src/cli.ts");
 const exec = promisify(execFile);
 
 const PEOPLE_TABLE = [
-  "column  count  min  max   mean  median  distinct",
-  "name        4    -    -      -       -         4",
-  "age         4   30   45  36.75      36         3",
-  "city        4    -    -      -       -         3",
+  "column  count  min  max  sum   mean  median              stdev  distinct",
+  "name        4    -    -    -      -       -                  -         4",
+  "age         4   30   45  147  36.75      36  5.356071321407137         3",
+  "city        4    -    -    -      -       -                  -         3",
 ].join("\n");
 
 const samples = [
@@ -58,21 +58,21 @@ test("prints medians for the numbers fixture and dashes for an empty column", as
   const numbers = await runCli([join(fixtureDir, "numbers.csv")]);
   assert.equal(numbers.status, 0);
   const table = numbers.out.join("\n");
-  assert.match(table, /even\s+4\s+1\s+4\s+2\.5\s+2\.5\s+4/);
-  assert.match(table, /signed\s+3\s+-5\s+2\s+-1\.3333333333333333\s+-1\s+3/);
-  assert.match(table, /mixed\s+10\s+-2\.5\s+100\s+19\.8\s+0\.5\s+10/);
+  assert.match(table, /even\s+4\s+1\s+4\s+10\s+2\.5\s+2\.5\s+1\.118033988749895\s+4/);
+  assert.match(table, /signed\s+3\s+-5\s+2\s+-4\s+-1\.3333333333333333\s+-1\s+2\.8674417556808756\s+3/);
+  assert.match(table, /mixed\s+10\s+-2\.5\s+100\s+99\s+19\.8\s+0\.5\s+40\.11807572653504\s+10/);
 
   const headerOnly = await runCli([join(fixtureDir, "header-only.csv")]);
   assert.equal(headerOnly.status, 0);
-  assert.match(headerOnly.out.join("\n"), /name\s+0\s+-\s+-\s+-\s+-\s+0/);
-  assert.match(headerOnly.out.join("\n"), /age\s+0\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /name\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /age\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
 });
 
 test("reads every sample fixture", async () => {
   for (const name of samples) {
     const { status, out, err } = await runCli([join(fixtureDir, name)]);
     assert.equal(status, 0, `${name}\n${err.join("\n")}`);
-    assert.match(out[0] ?? "", /column\s+count\s+min\s+max\s+mean\s+median\s+distinct/, name);
+    assert.match(out[0] ?? "", /column\s+count\s+min\s+max\s+sum\s+mean\s+median\s+stdev\s+distinct/, name);
   }
 });
 
@@ -86,7 +86,7 @@ test("keeps a multiline header on one table row", async () => {
 test("reads stdin and reports parse errors with the file name", async () => {
   const stdin = await runCli(["-"], "n\n1\n3\n");
   assert.equal(stdin.status, 0);
-  assert.match(stdin.out.join("\n"), /n\s+2\s+1\s+3\s+2\s+2\s+2/);
+  assert.match(stdin.out.join("\n"), /n\s+2\s+1\s+3\s+4\s+2\s+2\s+1\s+2/);
 
   const bad = await runCli(["-"], 'a,b\n1,"bad');
   assert.equal(bad.status, 1);
@@ -213,9 +213,9 @@ test("prints JSON for a fixture and for every sample", async () => {
   assert.equal(result.status, 0);
   assert.deepEqual(result.err, []);
   assert.deepEqual(JSON.parse(result.out.join("\n")), [
-    { column: "name", count: 4, min: null, max: null, mean: null, median: null, distinct: 4 },
-    { column: "age", count: 4, min: 30, max: 45, mean: 36.75, median: 36, distinct: 3 },
-    { column: "city", count: 4, min: null, max: null, mean: null, median: null, distinct: 3 },
+    { column: "name", count: 4, min: null, max: null, sum: null, mean: null, median: null, stdev: null, distinct: 4 },
+    { column: "age", count: 4, min: 30, max: 45, sum: 147, mean: 36.75, median: 36, stdev: 5.356071321407137, distinct: 3 },
+    { column: "city", count: 4, min: null, max: null, sum: null, mean: null, median: null, stdev: null, distinct: 3 },
   ]);
 
   for (const name of samples) {
@@ -224,7 +224,10 @@ test("prints JSON for a fixture and for every sample", async () => {
     assert.equal(status, 0, `${name}\n${err.join("\n")}`);
     const parsed = JSON.parse(out.join("\n")) as Array<{ column: string; median: number | null }>;
     assert.ok(Array.isArray(parsed), name);
-    assert.ok(parsed.every((column) => "median" in column && "distinct" in column), name);
+    assert.ok(
+      parsed.every((column) => "sum" in column && "stdev" in column && "median" in column && "distinct" in column),
+      name,
+    );
   }
 
   const multiline = await runCli(["--json", join(fixtureDir, "multiline-header.csv")]);
@@ -241,7 +244,7 @@ test("groups a fixture in text and JSON", async () => {
   assert.equal(text.out[5], "");
   assert.equal(text.out[6], 'group "New York"');
   assert.ok(text.out.includes('group "Beijing"'));
-  assert.match(text.out.join("\n"), /age\s+2\s+30\s+36\s+33\s+33\s+2/);
+  assert.match(text.out.join("\n"), /age\s+2\s+30\s+36\s+66\s+33\s+33\s+3\s+2/);
 
   const equals = await runCli([people, "--group-by=city", "--json"]);
   assert.equal(equals.status, 0);
@@ -289,7 +292,7 @@ test("limits the report to the requested columns", async () => {
   const selected = await runCli(["--columns", "age,name", people]);
   assert.equal(selected.status, 0);
   assert.deepEqual(selected.err, []);
-  assert.match(selected.out.join("\n"), /age\s+4\s+30\s+45\s+36\.75\s+36\s+3/);
+  assert.match(selected.out.join("\n"), /age\s+4\s+30\s+45\s+147\s+36\.75\s+36\s+5\.356071321407137\s+3/);
   assert.deepEqual(
     selected.out.filter((line) => /^(name|age|city)\s/.test(line)).map((line) => line.split(/\s+/)[0]),
     ["age", "name"],
@@ -326,7 +329,7 @@ test("limits the report to the requested columns", async () => {
 
   const headerOnly = await runCli(["--columns", "name", join(fixtureDir, "header-only.csv")]);
   assert.equal(headerOnly.status, 0);
-  assert.match(headerOnly.out.join("\n"), /name\s+0\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /name\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
   assert.equal(headerOnly.out.some((line) => line.startsWith("age")), false);
 });
 
@@ -362,8 +365,8 @@ test("reads a tab-separated fixture and a semicolon file", async () => {
   const table = await runCli(["-d", "\\t", scores]);
   assert.equal(table.status, 0);
   assert.deepEqual(table.err, []);
-  assert.match(table.out.join("\n"), /score\s+3\s+1\s+3\s+2\s+2\s+3/);
-  assert.match(table.out.join("\n"), /city\s+3\s+-\s+-\s+-\s+-\s+2/);
+  assert.match(table.out.join("\n"), /score\s+3\s+1\s+3\s+6\s+2\s+2\s+0\.816496580927726\s+3/);
+  assert.match(table.out.join("\n"), /city\s+3\s+-\s+-\s+-\s+-\s+-\s+-\s+2/);
 
   const json = await runCli(["--delimiter=\t", "--json", "--columns", "score,name", scores]);
   assert.equal(json.status, 0);

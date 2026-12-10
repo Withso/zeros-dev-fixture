@@ -1,6 +1,6 @@
 import type { ColumnStats, GroupStats } from "./stats.ts";
 
-const HEADERS = ["column", "count", "min", "max", "mean", "median", "distinct"] as const;
+const HEADERS = ["column", "count", "min", "max", "sum", "mean", "median", "stdev", "distinct"] as const;
 
 export function formatTable(stats: readonly ColumnStats[]): string {
   const rows = stats.map((stat) => [
@@ -9,8 +9,10 @@ export function formatTable(stats: readonly ColumnStats[]): string {
     String(stat.count),
     formatNumber(stat.min),
     formatNumber(stat.max),
+    formatNumber(stat.sum),
     formatNumber(stat.mean),
     formatNumber(stat.median),
+    formatNumber(stat.stdev),
     String(stat.distinct),
   ]);
   const widths = HEADERS.map((header, index) =>

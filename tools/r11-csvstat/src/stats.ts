@@ -5,8 +5,10 @@ export interface ColumnStats {
   count: number;
   min: number | null;
   max: number | null;
+  sum: number | null;
   mean: number | null;
   median: number | null;
+  stdev: number | null;
   distinct: number;
 }
 
@@ -110,8 +112,10 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     count,
     min: extreme(numbers, "min"),
     max: extreme(numbers, "max"),
+    sum: sumOf(numbers),
     mean: meanOf(numbers),
     median: medianOf(numbers),
+    stdev: stdevOf(numbers),
     distinct: distinct.size,
   };
 }
@@ -124,6 +128,38 @@ function extreme(values: readonly number[], which: "min" | "max"): number | null
     if (which === "min" ? value < chosen : value > chosen) chosen = value;
   }
   return canonicalize(chosen);
+}
+
+function sumOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let sum = 0;
+  for (const value of values) {
+    sum += value;
+    if (!Number.isFinite(sum)) return null;
+  }
+  return canonicalize(sum);
+}
+
+// Population standard deviation. A single number has deviation 0. A result that
+// overflows to a non-finite value is omitted.
+function stdevOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let mean = 0;
+  let squared = 0;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i]!;
+    const count = i + 1;
+    const delta = value - mean;
+    if (!Number.isFinite(delta)) return null;
+    mean += delta / count;
+    const next = value - mean;
+    if (!Number.isFinite(next)) return null;
+    squared += delta * next;
+    if (!Number.isFinite(squared)) return null;
+  }
+  const variance = squared / values.length;
+  if (!Number.isFinite(variance) || variance < 0) return null;
+  return canonicalize(Math.sqrt(variance));
 }
 
 function meanOf(values: readonly number[]): number | null {
