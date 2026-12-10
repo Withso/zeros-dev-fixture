@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, and force.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -17,6 +17,7 @@ python3 tools/r11-units/units.py 1 MiB MB
 python3 tools/r11-units/units.py 1 kWh MJ
 python3 tools/r11-units/units.py 1 atm bar
 python3 tools/r11-units/units.py 1 hp W
+python3 tools/r11-units/units.py 1 kgf N
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -81,7 +82,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, or `power`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, or `force`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -349,10 +350,38 @@ python3 tools/r11-units/units.py 1 hp W
 745.699871582
 ```
 
+Force is based on the newton. A kilogram-force is standard gravity, 9.80665 N,
+and a tonne-force is 1000 kilogram-force. A pound-force uses the same
+pound and standard gravity as psi. One kip is 1000 pound-force. A dyne is
+0.00001 N. The spelling `kN` is a kilonewton. `kn` and `KN` remain the
+nautical knot.
+
+| Unit | Symbol | Newtons |
+| --- | --- | --- |
+| newton | N | 1 |
+| kilonewton | kN | 1000 |
+| meganewton | MN | 1000000 |
+| dyne | dyn | 0.00001 |
+| kilogram-force | kgf | 9.80665 |
+| tonne-force | tf | 9806.65 |
+| pound-force | lbf | 4.4482216152605 |
+| ounce-force | ozf | 0.27801385095378125 |
+| kip | kip | 4448.2216152605 |
+
+One kilogram-force is 9.80665 N:
+
+```sh
+python3 tools/r11-units/units.py 1 kgf N
+```
+
+```text
+9.80665
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, and `watt`.
+`pascal`, `watt`, and `newton`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -409,14 +438,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, cubic metres, square metres, bytes, joules, pascals, or watts. `per` is
+metres per second, cubic metres, square metres, bytes, joules, pascals, watts, or newtons. `per` is
 3600 for kilometres per hour, miles per hour, and knots, and 1 for every other
 scale unit. Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, and power. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, and force. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

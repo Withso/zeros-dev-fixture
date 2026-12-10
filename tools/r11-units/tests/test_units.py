@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, and force."""
 
 import contextlib
 import io
@@ -177,6 +177,17 @@ EXPECTED_LIST = (
     "  hp    horsepower\n"
     "  PS    metric horsepower\n"
     "  BTUh  BTU per hour\n"
+    "\n"
+    "force\n"
+    "  N     newton\n"
+    "  kN    kilonewton\n"
+    "  MN    meganewton\n"
+    "  dyn   dyne\n"
+    "  kgf   kilogram-force\n"
+    "  tf    tonne-force\n"
+    "  lbf   pound-force\n"
+    "  ozf   ounce-force\n"
+    "  kip   kip\n"
 )
 
 
@@ -261,6 +272,7 @@ class CatalogTests(unittest.TestCase):
                 "J", "kJ", "MJ", "cal", "kcal", "Wh", "kWh", "BTU",
                 "Pa", "hPa", "kPa", "MPa", "bar", "mbar", "atm", "torr", "inHg", "psi",
                 "W", "kW", "MW", "hp", "PS", "BTUh",
+                "N", "kN", "MN", "dyn", "kgf", "tf", "lbf", "ozf", "kip",
             ],
         )
         factors = {
@@ -304,8 +316,10 @@ class CatalogTests(unittest.TestCase):
             for name in (unit.symbol, unit.name, *unit.aliases):
                 with self.subTest(name=name):
                     self.assertIs(units.resolve_unit(name), unit)
-                    self.assertIs(units.resolve_unit(name.upper()), unit)
                     self.assertIs(units.resolve_unit(f"  {name}  "), unit)
+                    # kN is a kilonewton; KN is still the knot.
+                    if name != "kN":
+                        self.assertIs(units.resolve_unit(name.upper()), unit)
 
     def test_text_and_json_catalogs(self):
         self.assertEqual(units.render_units(units.list_units()), EXPECTED_LIST)
@@ -315,7 +329,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 94)
+        self.assertEqual(len(payload), 103)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -900,6 +914,61 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("power")))
         self.assertEqual(listed.stdout, run_cli("--list", "power").stdout)
+
+
+class ForceTests(unittest.TestCase):
+    def test_exact_force_ratios(self):
+        cases = (
+            ("1", "kN", "N", "1000"),
+            ("1", "MN", "kN", "1000"),
+            ("1", "MN", "N", "1000000"),
+            ("1", "N", "dyn", "100000"),
+            ("1", "kgf", "N", "9.80665"),
+            ("1", "kp", "N", "9.80665"),
+            ("1", "tf", "kgf", "1000"),
+            ("1", "tf", "kN", "9.80665"),
+            ("1", "lbf", "ozf", "16"),
+            ("1", "kip", "lbf", "1000"),
+            ("1", "lbf", "N", "4.44822161526"),
+            ("1", "ozf", "N", "0.278013850954"),
+            ("1", "kgf", "lbf", "2.20462262185"),
+            ("1", "kn", "km/h", "1.852"),
+            ("1", "KN", "km/h", "1.852"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_force_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("N").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kN").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("dyn").factor, Decimal("0.00001"))
+        self.assertEqual(units.resolve_unit("kgf").factor, Decimal("9.80665"))
+        self.assertEqual(units.resolve_unit("tf").factor, Decimal("9806.65"))
+        self.assertEqual(units.resolve_unit("lbf").factor, Decimal("4.4482216152605"))
+        self.assertEqual(units.resolve_unit("ozf").factor, Decimal("0.27801385095378125"))
+        self.assertEqual(units.resolve_unit("kip").factor, Decimal("4448.2216152605"))
+        self.assertIs(units.resolve_unit("kN"), units.resolve_unit("kilonewton"))
+        self.assertEqual(units.resolve_unit("kn").symbol, "kn")
+        self.assertEqual(units.resolve_unit("KN").symbol, "kn")
+        self.assertEqual(units.convert("1", "kN", "N").quantity, "force")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert N \(force\) to kg \(mass\)"):
+            units.convert("1", "N", "kg")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not force"):
+            units.convert("1", "kN", "N", delta=True)
+
+    def test_cli_force(self):
+        self.assertEqual(run_cli("1", "kgf", "N").stdout, "9.80665\n")
+        self.assertEqual(run_cli("1", "lbf", "to", "ozf").stdout, "16\n")
+        self.assertEqual(run_cli("1", "kN", "N").stdout, "1000\n")
+        self.assertEqual(run_cli("1", "kn", "km/h").stdout, "1.852\n")
+        listed = run_cli("list", "force")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("force")))
+        self.assertEqual(listed.stdout, run_cli("--list", "force").stdout)
 
 
 class CliTests(unittest.TestCase):
