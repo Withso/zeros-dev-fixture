@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, and energy.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, and pressure.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -15,6 +15,7 @@ python3 tools/r11-units/units.py 1 gal L
 python3 tools/r11-units/units.py 1 ha m2
 python3 tools/r11-units/units.py 1 MiB MB
 python3 tools/r11-units/units.py 1 kWh MJ
+python3 tools/r11-units/units.py 1 atm bar
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -79,7 +80,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, or `energy`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, or `pressure`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -294,9 +295,39 @@ python3 tools/r11-units/units.py 1 kWh MJ
 3.6
 ```
 
+Pressure is based on the pascal. A bar is 100,000 Pa. One standard atmosphere
+is exactly 101,325 Pa, which is 760 torr. A torr and a millimetre of mercury
+are the same size. An inch of mercury is 25.4 torr. Pounds per square inch
+use the pound-force from standard gravity, 9.80665 m/s², divided by one
+square inch. Names ignore case, so `MPa` is the megapascal.
+
+| Unit | Symbol | Pascals |
+| --- | --- | --- |
+| pascal | Pa | 1 |
+| hectopascal | hPa | 100 |
+| kilopascal | kPa | 1000 |
+| megapascal | MPa | 1000000 |
+| bar | bar | 100000 |
+| millibar | mbar | 100 |
+| atmosphere | atm | 101325 |
+| torr | torr | 101325/760 |
+| inch of mercury | inHg | 25.4 torr |
+| pound-force per square inch | psi | 6894.75729317 |
+
+One atmosphere is 1.01325 bar:
+
+```sh
+python3 tools/r11-units/units.py 1 atm bar
+```
+
+```text
+1.01325
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, and `joule`.
+`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`, and
+`pascal`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -353,14 +384,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-metres per second, cubic metres, square metres, bytes, or joules. `per` is
+metres per second, cubic metres, square metres, bytes, joules, or pascals. `per` is
 3600 for kilometres per hour, miles per hour, and knots, and 1 for every other
 scale unit. Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, and energy. Decimal byte prefixes are powers of 1000, and binary
+data, energy, and pressure. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

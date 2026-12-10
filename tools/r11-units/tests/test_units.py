@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, time, speed, volume, area, data, and energy converter."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, and pressure."""
 
 import contextlib
 import io
@@ -157,6 +157,18 @@ EXPECTED_LIST = (
     "  Wh    watt hour\n"
     "  kWh   kilowatt hour\n"
     "  BTU   british thermal unit\n"
+    "\n"
+    "pressure\n"
+    "  Pa    pascal\n"
+    "  hPa   hectopascal\n"
+    "  kPa   kilopascal\n"
+    "  MPa   megapascal\n"
+    "  bar   bar\n"
+    "  mbar  millibar\n"
+    "  atm   atmosphere\n"
+    "  torr  torr\n"
+    "  inHg  inch of mercury\n"
+    "  psi   pound-force per square inch\n"
 )
 
 
@@ -239,6 +251,7 @@ class CatalogTests(unittest.TestCase):
                 "bit", "byte", "kbit", "Mbit", "Gbit", "kB", "MB", "GB", "TB",
                 "KiB", "MiB", "GiB", "TiB",
                 "J", "kJ", "MJ", "cal", "kcal", "Wh", "kWh", "BTU",
+                "Pa", "hPa", "kPa", "MPa", "bar", "mbar", "atm", "torr", "inHg", "psi",
             ],
         )
         factors = {
@@ -293,7 +306,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 78)
+        self.assertEqual(len(payload), 88)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -304,8 +317,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: pressure"):
-            units.list_units("pressure")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: angle"):
+            units.list_units("angle")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -774,6 +787,63 @@ class EnergyTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "energy").stdout)
 
 
+class PressureTests(unittest.TestCase):
+    def test_exact_pressure_ratios(self):
+        cases = (
+            ("1", "bar", "kPa", "100"),
+            ("1", "bar", "mbar", "1000"),
+            ("1", "bar", "Pa", "100000"),
+            ("1", "mbar", "hPa", "1"),
+            ("1", "kPa", "hPa", "10"),
+            ("1", "MPa", "bar", "10"),
+            ("1", "MPa", "kPa", "1000"),
+            ("1", "atm", "Pa", "101325"),
+            ("1", "atm", "bar", "1.01325"),
+            ("1", "atm", "hPa", "1013.25"),
+            ("1", "atm", "torr", "760"),
+            ("1", "inHg", "torr", "25.4"),
+            ("1", "mmHg", "torr", "1"),
+            ("1", "psi", "Pa", "6894.75729317"),
+            ("1", "psi", "kPa", "6.89475729317"),
+            ("1", "torr", "Pa", "133.322368421"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "pressure")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_atmosphere_in_psi_is_rounded(self):
+        self.assertEqual(units.convert("1", "atm", "psi").value, "14.6959487755")
+
+    def test_pressure_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("Pa").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("bar").factor, Decimal(100000))
+        self.assertEqual(units.resolve_unit("atm").factor, Decimal(101325))
+        self.assertEqual(units.resolve_unit("torr").factor, Decimal(101325))
+        self.assertEqual(units.resolve_unit("torr").per, Decimal(760))
+        self.assertEqual(units.resolve_unit("inHg").per, Decimal(760))
+        self.assertEqual(units.resolve_unit("psi").factor, Decimal("4.4482216152605"))
+        self.assertEqual(units.resolve_unit("psi").per, Decimal("0.00064516"))
+        self.assertIs(units.resolve_unit("mpa"), units.resolve_unit("MPa"))
+        self.assertIs(units.resolve_unit("mmHg"), units.resolve_unit("torr"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert Pa \(pressure\) to m \(length\)"):
+            units.convert("1", "Pa", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not pressure"):
+            units.convert("1", "bar", "Pa", delta=True)
+
+    def test_cli_pressure(self):
+        self.assertEqual(run_cli("1", "atm", "bar").stdout, "1.01325\n")
+        self.assertEqual(run_cli("1", "bar", "to", "kPa").stdout, "100\n")
+        self.assertEqual(run_cli("1", "atm", "torr").stdout, "760\n")
+        listed = run_cli("list", "pressure")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("pressure")))
+        self.assertEqual(listed.stdout, run_cli("--list", "pressure").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -837,7 +907,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "pressure"), "unknown quantity: pressure"),
+            (("--list", "angle"), "unknown quantity: angle"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -896,7 +966,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "pressure"), "unknown quantity: pressure"),
+            (("list", "angle"), "unknown quantity: angle"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
