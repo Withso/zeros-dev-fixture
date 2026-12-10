@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from r11_cron import CronError, explain, next_runs, parse, runs_between, validate_text  # noqa: E402
+from r11_cron import CronError, explain, next_runs, parse, previous_runs, runs_between, validate_text  # noqa: E402
 
 
 def _case(name, expression, tz, start, expected):
@@ -1393,6 +1393,194 @@ class BetweenCliTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
+
+
+class PreviousTests(unittest.TestCase):
+    def test_daily_before_start_is_oldest_first(self):
+        runs = previous_runs(
+            "@daily",
+            4,
+            tz="UTC",
+            start=datetime(2026, 1, 5, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-02T00:00:00+00:00",
+                "2026-01-03T00:00:00+00:00",
+                "2026-01-04T00:00:00+00:00",
+            ],
+        )
+
+    def test_inclusive_keeps_exact_start(self):
+        runs = previous_runs(
+            "@daily",
+            2,
+            tz="UTC",
+            start=datetime(2026, 1, 5, tzinfo=timezone.utc),
+            inclusive=True,
+        )
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-01-04T00:00:00+00:00", "2026-01-05T00:00:00+00:00"],
+        )
+
+    def test_seconds_past_a_run_still_include_that_minute(self):
+        start = datetime(2026, 1, 1, 0, 0, 30, tzinfo=timezone.utc)
+        runs = previous_runs("* * * * *", 1, tz="UTC", start=start)
+        self.assertEqual(_stamp(runs[0]), "2026-01-01T00:00:00+00:00")
+
+    def test_previous_and_next_meet_around_the_start(self):
+        start = datetime(2026, 6, 15, 12, 30, tzinfo=timezone.utc)
+        previous = previous_runs("0 */6 * * *", 1, tz="UTC", start=start)
+        upcoming = next_runs("0 */6 * * *", 1, tz="UTC", start=start)
+        self.assertEqual(_stamp(previous[0]), "2026-06-15T12:00:00+00:00")
+        self.assertEqual(_stamp(upcoming[0]), "2026-06-15T18:00:00+00:00")
+
+    def test_last_day_and_nth_weekday(self):
+        last_days = previous_runs(
+            "0 0 L * *",
+            3,
+            tz="UTC",
+            start=datetime(2026, 3, 1, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            [run.date().isoformat() for run in last_days],
+            ["2025-12-31", "2026-01-31", "2026-02-28"],
+        )
+        fridays = previous_runs(
+            "0 12 * * 5#3",
+            2,
+            tz="UTC",
+            start=datetime(2026, 2, 1, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            [_stamp(run) for run in fridays],
+            ["2025-12-19T12:00:00+00:00", "2026-01-16T12:00:00+00:00"],
+        )
+
+    def test_spring_forward_skips_the_missing_hour(self):
+        runs = previous_runs(
+            "30 2 * * *",
+            3,
+            tz="America/New_York",
+            start=datetime.fromisoformat("2026-03-09T12:00:00"),
+        )
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-03-06T02:30:00-05:00",
+                "2026-03-07T02:30:00-05:00",
+                "2026-03-09T02:30:00-04:00",
+            ],
+        )
+
+    def test_fall_back_lists_both_occurrences_before_noon(self):
+        start = datetime.fromisoformat("2026-11-02T12:00:00")
+        runs = previous_runs("30 1 * * *", 4, tz="America/New_York", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-10-31T01:30:00-04:00",
+                "2026-11-01T01:30:00-04:00",
+                "2026-11-01T01:30:00-05:00",
+                "2026-11-02T01:30:00-05:00",
+            ],
+        )
+        window, _truncated = runs_between(
+            "30 1 * * *",
+            datetime.fromisoformat("2026-10-30T00:00:00"),
+            start,
+            tz="America/New_York",
+        )
+        self.assertEqual(runs, window[-4:])
+
+    def test_second_fold_exclusive_keeps_the_first_fold(self):
+        runs = previous_runs(
+            "30 1 * * *",
+            2,
+            tz="America/New_York",
+            start=datetime.fromisoformat("2026-11-01T01:30:00-05:00"),
+        )
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-10-31T01:30:00-04:00", "2026-11-01T01:30:00-04:00"],
+        )
+
+    def test_first_fold_exclusive_does_not_include_the_later_fold(self):
+        runs = previous_runs(
+            "30 1 * * *",
+            1,
+            tz="America/New_York",
+            start=datetime.fromisoformat("2026-11-01T01:30:00-04:00"),
+        )
+        self.assertEqual(_stamp(runs[0]), "2026-10-31T01:30:00-04:00")
+
+    def test_impossible_day_never_ran(self):
+        with self.assertRaises(CronError):
+            previous_runs("0 0 31 2 *", 1, tz="UTC", start=datetime(2026, 6, 1, tzinfo=timezone.utc))
+
+
+class PreviousCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r11_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_previous(self):
+        result = self._run(
+            "previous",
+            "@hourly",
+            "--count",
+            "3",
+            "--tz",
+            "UTC",
+            "--from",
+            "2026-01-01T03:00:00Z",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T01:00:00+00:00",
+                "2026-01-01T02:00:00+00:00",
+            ],
+        )
+
+    def test_cli_previous_json(self):
+        result = self._run(
+            "previous",
+            "@daily",
+            "-n",
+            "2",
+            "--from",
+            "2026-01-03T00:00:00Z",
+            "--inclusive",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "@daily",
+                "timezone": "UTC",
+                "runs": ["2026-01-02T00:00:00+00:00", "2026-01-03T00:00:00+00:00"],
+            },
+        )
+
+    def test_cli_previous_bad_expression(self):
+        result = self._run("previous", "nope", "--from", "2026-01-01T00:00:00", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["timezone"], "UTC")
 
 
 if __name__ == "__main__":
