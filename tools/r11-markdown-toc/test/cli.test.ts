@@ -38,6 +38,8 @@ describe("command line", () => {
       writeStdout(text: string): void {
         assert.match(text, /Usage: r11-markdown-toc/);
         assert.match(text, /--check/);
+        assert.match(text, /--lint/);
+        assert.match(text, /--json/);
         assert.match(text, /--dry-run/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
@@ -105,6 +107,12 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--title", "Docs", "a.md"]), /--title requires --links-only/);
     assert.throws(() => parseArgs(["--links-only", "docs"]), /--links-only requires --output or --stdout/);
     assert.throws(() => parseArgs(["--links-only=1", "docs"]), /--links-only does not take a value/);
+    assert.throws(() => parseArgs(["--lint=1", "a.md"]), /--lint does not take a value/);
+    assert.throws(() => parseArgs(["--json", "a.md"]), /--json requires --lint/);
+    assert.throws(() => parseArgs(["--lint", "--check", "a.md"]), /--lint cannot be combined with --check/);
+    assert.throws(() => parseArgs(["--lint", "--stdout", "a.md"]), /--lint cannot be combined with --stdout/);
+    assert.throws(() => parseArgs(["--lint", "--dry-run", "a.md"]), /--lint cannot be combined with --dry-run/);
+    assert.throws(() => parseArgs(["--lint", "--links-only", "docs"]), /--lint cannot be combined with --links-only/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
     let bad = "";
@@ -345,6 +353,63 @@ describe("command line", () => {
       assert.equal(stale.status, 1);
       assert.equal(stale.stderr, `${index}: index is out of date\n`);
       assert.equal(readFileSync(index, "utf8"), expected);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("--lint reports skipped levels, empty headings, and duplicate titles", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r11-markdown-toc-"));
+    try {
+      const docs = join(directory, "docs");
+      mkdirSync(join(docs, "nested"), { recursive: true });
+      const alpha = join(docs, "a.md");
+      const beta = join(docs, "b.md");
+      writeFileSync(alpha, "# Shared\n\n### Jump\n\n#\n");
+      writeFileSync(beta, "# Shared\n");
+      writeFileSync(join(docs, "nested", "c.md"), "# Shared\n");
+      writeFileSync(join(docs, "notes.txt"), "# Shared\n");
+      const reported = runCli(["--lint", docs]);
+      assert.equal(reported.status, 1);
+      assert.equal(reported.stdout, "");
+      assert.equal(
+        reported.stderr,
+        [
+          `${alpha}:1: duplicate title: Shared (also ${beta}:1)`,
+          `${alpha}:3: skipped heading level: h1 to h3 skips h2`,
+          `${alpha}:5: empty heading`,
+          `${beta}:1: duplicate title: Shared (also ${alpha}:1)`,
+          "",
+        ].join("\n"),
+      );
+      assert.equal(readFileSync(alpha, "utf8"), "# Shared\n\n### Jump\n\n#\n");
+      const json = runCli(["--lint", "--json", docs]);
+      assert.equal(json.status, 1);
+      assert.equal(json.stderr, "");
+      assert.deepEqual(JSON.parse(json.stdout), [
+        {
+          file: alpha,
+          line: 1,
+          rule: "duplicate-title",
+          message: `duplicate title: Shared (also ${beta}:1)`,
+        },
+        {
+          file: alpha,
+          line: 3,
+          rule: "skipped-heading-level",
+          message: "skipped heading level: h1 to h3 skips h2",
+        },
+        { file: alpha, line: 5, rule: "empty-heading", message: "empty heading" },
+        {
+          file: beta,
+          line: 1,
+          rule: "duplicate-title",
+          message: `duplicate title: Shared (also ${alpha}:1)`,
+        },
+      ]);
+      const clean = runCli(["--lint", "--json", beta]);
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.equal(clean.stdout, "[]\n");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
