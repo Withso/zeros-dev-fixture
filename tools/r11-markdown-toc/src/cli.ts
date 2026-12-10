@@ -16,6 +16,7 @@ import {
   isCheckFormat,
   isTocStyle,
   fixHeadingLinks,
+  fixSkippedHeadings,
   lintDocuments,
   renderFolderIndex,
   unifiedDiff,
@@ -54,6 +55,7 @@ Options:
   --format <name>        With --check, report stale files as json or markdown
   --lint                 Report skipped levels, empty headings, and duplicate titles. Do not write
   --json                 Print --lint results as JSON on standard output
+  --fix                  Raise skipped headings so each one is only one level deeper than the previous heading
   --dry-run              Print a unified diff and do not write files
   --fix-links            Rewrite broken same-file heading links to the closest anchor
   --stdout               Print updated Markdown instead of editing files
@@ -93,7 +95,9 @@ exits 1 when any file is out of date, and it never writes. --format
 requires --check.
 
 --dry-run prints a unified diff of the Markdown that would be written and
-does not edit files. An unchanged file produces no diff. --insert-after
+does not edit files. An unchanged file produces no diff. With --fix, the
+diff is the heading repair. Without it, the diff is the table-of-contents
+update. --insert-after
 places a new table of contents after the first line whose trimmed text
 equals <text>. Lines inside fenced code or an HTML comment are not
 markers. When the file already has a table-of-contents region, that region
@@ -119,6 +123,15 @@ skip. A duplicate title is the same level-1 text in more than one file.
 Markdown files, sorted by name, and does not look in subfolders. --lint
 cannot be combined with --check, --stdout, --dry-run, --links-only, or
 --insert-after. --json requires --lint.
+
+--fix raises each skipped heading so it is only one level deeper than the
+heading before it, using that repaired level for the next heading. An h1
+followed by an h3 and then an h5 becomes h1, h2, h3. Empty headings stay
+empty. Headings inside fenced code, comments, and the table of contents are
+left unchanged, and the table of contents itself is not rewritten. Changed
+files are reported as "updated <file>". --fix --dry-run prints the repair
+as a diff and does not write. --fix cannot be combined with --check,
+--lint, --stdout, --links-only, --fix-links, --format, or --insert-after.
 
 --fix-links rewrites a broken link whose target is a heading in the same
 file. The new target is the heading anchor with the smallest edit distance.
@@ -158,7 +171,7 @@ its parent. Depth 1 is the shallowest heading that remains after the other
 filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
 The default, 6, keeps every nested level. --min-level cannot be greater
 than --max-level. The last value wins when an option is repeated, except
---exclude, which adds a pattern. --check, --lint, --json, --fix-links,
+--exclude, which adds a pattern. --check, --lint, --json, --fix, --fix-links,
 --stdout, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file that contains a
@@ -175,6 +188,8 @@ Examples:
   r11-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r11-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r11-markdown-toc --dry-run chapter.md
+  r11-markdown-toc --fix --dry-run chapter.md
+  r11-markdown-toc --fix chapter.md
   r11-markdown-toc --fix-links chapter.md
   r11-markdown-toc --lint docs/
   r11-markdown-toc --lint --json chapter.md
@@ -197,6 +212,7 @@ export interface CliArgs {
   lint: boolean;
   json: boolean;
   dryRun: boolean;
+  fix: boolean;
   fixLinks: boolean;
   stdout: boolean;
   linksOnly: boolean;
@@ -244,6 +260,7 @@ function baseArgs(): CliArgs {
     lint: false,
     json: false,
     dryRun: false,
+    fix: false,
     fixLinks: false,
     stdout: false,
     linksOnly: false,
@@ -403,6 +420,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--dry-run", arg);
+    if (arg === "--fix") {
+      args.fix = true;
+      continue;
+    }
+    rejectValue("--fix", arg);
     if (arg === "--fix-links") {
       args.fixLinks = true;
       continue;
@@ -544,6 +566,27 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.format !== undefined && !args.check) {
     throw new CliError("--format requires --check");
+  }
+  if (args.fix && args.check) {
+    throw new CliError("--fix cannot be combined with --check");
+  }
+  if (args.fix && args.lint) {
+    throw new CliError("--fix cannot be combined with --lint");
+  }
+  if (args.fix && args.stdout) {
+    throw new CliError("--fix cannot be combined with --stdout");
+  }
+  if (args.fix && args.linksOnly) {
+    throw new CliError("--fix cannot be combined with --links-only");
+  }
+  if (args.fix && args.fixLinks) {
+    throw new CliError("--fix cannot be combined with --fix-links");
+  }
+  if (args.fix && args.insertAfter !== undefined) {
+    throw new CliError("--insert-after cannot be combined with --fix");
+  }
+  if (args.fix && args.format !== undefined) {
+    throw new CliError("--fix cannot be combined with --format");
   }
   if (args.fixLinks && args.check) {
     throw new CliError("--fix-links cannot be combined with --check");
@@ -776,6 +819,26 @@ function reportCheck(args: CliArgs, options: TocOptions, io: CliIo): number {
   return reports.length === 0 ? 0 : 1;
 }
 
+function fixSkippedFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
+  let output = "";
+  for (const filePath of args.files) {
+    const before = readTextFile(io, filePath);
+    const after = fixSkippedHeadings(before, options);
+    if (args.dryRun) {
+      output += unifiedDiff(filePath, before, after);
+      continue;
+    }
+    if (after !== before) {
+      io.writeFile(filePath, after);
+      io.writeStdout(`updated ${filePath}\n`);
+    }
+  }
+  if (args.dryRun) {
+    io.writeStdout(output);
+  }
+  return 0;
+}
+
 function fixLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
   for (const filePath of args.files) {
     const before = readTextFile(io, filePath);
@@ -835,6 +898,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     const options = optionsFromArgs(args);
     if (args.lint) {
       return lintFiles(args, options, io);
+    }
+    if (args.fix) {
+      return fixSkippedFiles(args, options, io);
     }
     if (args.fixLinks) {
       return fixLinkFiles(args, options, io);
