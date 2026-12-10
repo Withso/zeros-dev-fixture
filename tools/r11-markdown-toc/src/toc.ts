@@ -18,6 +18,8 @@ export interface TocOptions {
   tocStyle: TocStyle;
   /** Regular expressions matched against heading text. Any match is omitted. */
   exclude: readonly string[];
+  /** When set, and the file has no table-of-contents region, insert after this exact line. */
+  insertAfter?: string;
   skipTitle: boolean;
   startMarker: string;
   endMarker: string;
@@ -119,6 +121,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
     tocStyle: partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
+    insertAfter: partial.insertAfter,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
     startMarker: partial.startMarker ?? DEFAULT_OPTIONS.startMarker,
     endMarker: partial.endMarker ?? DEFAULT_OPTIONS.endMarker,
@@ -143,6 +146,9 @@ function assertOptions(options: TocOptions): void {
   compileExclude(options.exclude);
   if (options.minLevel > options.maxLevel) {
     throw new TocError("minimum heading level cannot be greater than maximum heading level");
+  }
+  if (options.insertAfter !== undefined && options.insertAfter.trim() === "") {
+    throw new TocError("insert-after marker must not be empty");
   }
   if (options.startMarker.trim() === "" || options.endMarker.trim() === "") {
     throw new TocError("table of contents markers must not be empty");
@@ -314,6 +320,7 @@ function scan(lines: readonly string[], options: TocOptions): { items: RawHeadin
   let region: Region | null = null;
   let regionStart: number | null = null;
   let insertAt: number | null = null;
+  let markerAt: number | null = null;
   let inFence: { char: "`" | "~"; length: number } | null = null;
   let inComment = false;
   let candidate: { parts: string[]; line: number } | null = null;
@@ -380,6 +387,9 @@ function scan(lines: readonly string[], options: TocOptions): { items: RawHeadin
     if (trimmed.startsWith("<!--")) {
       inComment = comment.inComment;
     }
+    if (options.insertAfter !== undefined && trimmed === options.insertAfter && markerAt === null) {
+      markerAt = index + 1;
+    }
     if (comment.hidden || stripComments(line).trim() === "") {
       candidate = null;
       continue;
@@ -410,7 +420,153 @@ function scan(lines: readonly string[], options: TocOptions): { items: RawHeadin
   if (regionStart !== null) {
     throw new TocError(`unclosed table of contents: missing closing marker ${options.endMarker}`);
   }
+  if (options.insertAfter !== undefined && region === null) {
+    if (markerAt === null) {
+      throw new TocError(`insert-after marker not found: ${options.insertAfter}`);
+    }
+    insertAt = markerAt;
+  }
   return { items, region, insertAt: insertAt ?? frontEnd };
+}
+
+interface DiffOp {
+  type: "equal" | "delete" | "insert";
+  line: string;
+}
+
+export function unifiedDiff(filePath: string, before: string, after: string): string {
+  if (before === after) {
+    return "";
+  }
+  const body = formatHunks(editScript(splitDiffLines(before), splitDiffLines(after)), 3);
+  return `--- ${filePath}\n+++ ${filePath}\n${body}`;
+}
+
+function splitDiffLines(text: string): string[] {
+  if (text.length === 0) {
+    return [];
+  }
+  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+  return body.split("\n");
+}
+
+function editScript(before: readonly string[], after: readonly string[]): DiffOp[] {
+  const rows = before.length;
+  const columns = after.length;
+  const lengths: number[][] = Array.from({ length: rows + 1 }, () => Array<number>(columns + 1).fill(0));
+  for (let row = rows - 1; row >= 0; row -= 1) {
+    const current = lengths[row];
+    const next = lengths[row + 1];
+    if (current === undefined || next === undefined) {
+      continue;
+    }
+    for (let column = columns - 1; column >= 0; column -= 1) {
+      current[column] =
+        before[row] === after[column]
+          ? (next[column + 1] ?? 0) + 1
+          : Math.max(next[column] ?? 0, current[column + 1] ?? 0);
+    }
+  }
+  const ops: DiffOp[] = [];
+  let row = 0;
+  let column = 0;
+  while (row < rows && column < columns) {
+    if (before[row] === after[column]) {
+      ops.push({ type: "equal", line: before[row] ?? "" });
+      row += 1;
+      column += 1;
+      continue;
+    }
+    if ((lengths[row + 1]?.[column] ?? 0) >= (lengths[row]?.[column + 1] ?? 0)) {
+      ops.push({ type: "delete", line: before[row] ?? "" });
+      row += 1;
+    } else {
+      ops.push({ type: "insert", line: after[column] ?? "" });
+      column += 1;
+    }
+  }
+  while (row < rows) {
+    ops.push({ type: "delete", line: before[row] ?? "" });
+    row += 1;
+  }
+  while (column < columns) {
+    ops.push({ type: "insert", line: after[column] ?? "" });
+    column += 1;
+  }
+  return ops;
+}
+
+function formatHunks(ops: readonly DiffOp[], context: number): string {
+  const changes = ops.flatMap((op, index) => (op.type === "equal" ? [] : [index]));
+  const firstChange = changes[0];
+  if (firstChange === undefined) {
+    return "";
+  }
+  const groups: Array<{ start: number; end: number }> = [];
+  let groupStart = firstChange;
+  let groupEnd = firstChange;
+  for (const index of changes.slice(1)) {
+    if (index - groupEnd <= context * 2) {
+      groupEnd = index;
+    } else {
+      groups.push({ start: groupStart, end: groupEnd });
+      groupStart = index;
+      groupEnd = index;
+    }
+  }
+  groups.push({ start: groupStart, end: groupEnd });
+
+  let oldLine = 1;
+  let newLine = 1;
+  let cursor = 0;
+  let rendered = "";
+  for (const group of groups) {
+    const from = Math.max(0, group.start - context);
+    const to = Math.min(ops.length, group.end + context + 1);
+    while (cursor < from) {
+      const op = ops[cursor];
+      if (op === undefined) {
+        break;
+      }
+      if (op.type !== "insert") {
+        oldLine += 1;
+      }
+      if (op.type !== "delete") {
+        newLine += 1;
+      }
+      cursor += 1;
+    }
+    const hunkOldStart = oldLine;
+    const hunkNewStart = newLine;
+    const body: string[] = [];
+    let oldCount = 0;
+    let newCount = 0;
+    while (cursor < to) {
+      const op = ops[cursor];
+      if (op === undefined) {
+        break;
+      }
+      if (op.type === "equal") {
+        body.push(` ${op.line}`);
+        oldLine += 1;
+        newLine += 1;
+        oldCount += 1;
+        newCount += 1;
+      } else if (op.type === "delete") {
+        body.push(`-${op.line}`);
+        oldLine += 1;
+        oldCount += 1;
+      } else {
+        body.push(`+${op.line}`);
+        newLine += 1;
+        newCount += 1;
+      }
+      cursor += 1;
+    }
+    rendered += `@@ -${hunkOldStart},${oldCount} +${hunkNewStart},${newCount} @@\n`;
+    rendered += body.map((line) => `${line}\n`).join("");
+  }
+  return rendered;
 }
 
 function frontMatterEnd(lines: readonly string[]): number {
