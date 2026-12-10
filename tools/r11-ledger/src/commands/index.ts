@@ -4,6 +4,7 @@ import { balanceCommand } from "./balance.ts";
 import { exportCommand } from "./export.ts";
 import { findCommand } from "./find.ts";
 import { importCommand } from "./import.ts";
+import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
 
@@ -16,6 +17,7 @@ export const ledgerCommands = {
   find: findCommand,
   import: importCommand,
   reverse: reverseCommand,
+  recurring: recurringCommand,
 } as const;
 
 export type LedgerCommandName = keyof typeof ledgerCommands;

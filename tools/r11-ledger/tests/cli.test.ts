@@ -400,6 +400,7 @@ test("help, unknown commands, and file selection", () => {
     "export [--month <YYYY-MM>]",
     "import <file.csv>",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
+    "recurring apply <YYYY-MM>",
     "R11_LEDGER_FILE",
     "~/.r11-ledger.json",
     "two decimal places",
