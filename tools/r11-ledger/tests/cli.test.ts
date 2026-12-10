@@ -394,6 +394,7 @@ test("help, unknown commands, and file selection", () => {
   for (const phrase of [
     "add <date> <description> <debit-account> <credit-account> <amount>",
     "balance [--as-of <YYYY-MM-DD>]",
+    "trial-balance <YYYY-MM-DD>",
     "account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]",
     "find <text> [--account <name>] [--month <YYYY-MM>]",
     "report <YYYY-MM>",

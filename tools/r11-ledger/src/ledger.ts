@@ -65,6 +65,51 @@ export function trialBalance(entries: Entry[], asOf?: string): TrialBalance {
   return { considered, rows, totalDebit, totalCredit };
 }
 
+export interface AccountTotal {
+  account: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+export interface DetailedTrial {
+  considered: number;
+  rows: AccountTotal[];
+  totalDebit: number;
+  totalCredit: number;
+}
+
+// Gross debit and credit totals for every account with activity on or before asOf.
+export function detailedTrialBalance(entries: Entry[], asOf: string): DetailedTrial {
+  const totals = new Map<string, { debit: number; credit: number }>();
+  let considered = 0;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  for (const entry of entries) {
+    if (entry.date > asOf) continue;
+    considered += 1;
+    for (const posting of entry.postings) {
+      totalDebit = addCents(totalDebit, posting.debit);
+      totalCredit = addCents(totalCredit, posting.credit);
+      const current = totals.get(posting.account) ?? { debit: 0, credit: 0 };
+      totals.set(posting.account, {
+        debit: addCents(current.debit, posting.debit),
+        credit: addCents(current.credit, posting.credit),
+      });
+    }
+  }
+  if (totalDebit !== totalCredit) throw new Error("Trial balance does not balance.");
+  const rows = [...totals.entries()]
+    .map(([account, sums]) => ({
+      account,
+      debit: sums.debit,
+      credit: sums.credit,
+      balance: subtractCents(sums.debit, sums.credit),
+    }))
+    .sort((left, right) => (left.account < right.account ? -1 : left.account > right.account ? 1 : 0));
+  return { considered, rows, totalDebit, totalCredit };
+}
+
 export function entriesInMonth(entries: Entry[], month: string): Entry[] {
   return entries.filter((entry) => entry.date.slice(0, 7) === month).sort(compareEntries);
 }

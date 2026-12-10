@@ -9,6 +9,8 @@ Commands:
         Record a balanced entry with two or more postings (--description is an alias of --desc)
   balance [--as-of <YYYY-MM-DD>]
         Show the trial balance
+  trial-balance <YYYY-MM-DD>
+        Show gross debits, credits, and balance as of a date (also: trial-balance --as-of <YYYY-MM-DD>)
   account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
         Show one account's postings and running balance
   find <text> [--account <name>] [--month <YYYY-MM>]
