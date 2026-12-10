@@ -401,6 +401,7 @@ test("help, unknown commands, and file selection", () => {
     "import <file.csv>",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
     "recurring apply <YYYY-MM>",
+    "budget set <account> <YYYY-MM> <amount>",
     "R11_LEDGER_FILE",
     "~/.r11-ledger.json",
     "two decimal places",

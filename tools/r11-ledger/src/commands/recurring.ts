@@ -1,3 +1,4 @@
+import { entryAlertText } from "../budget.ts";
 import { UsageError } from "../errors.ts";
 import { renderTable } from "../format.ts";
 import { parseRecurringAdd, parseRecurringId } from "../input/recurring.ts";
@@ -90,6 +91,8 @@ function applyRecurring(args: string[], path: string): string {
     lines.push(
       `Applied #${entry.id} from recurring #${template.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`,
     );
+    const alerts = entryAlertText(data.entries, data.budgets, entry);
+    if (alerts !== "") lines.push(alerts);
   }
   if (changed) save(path, data);
   return lines.join("\n");

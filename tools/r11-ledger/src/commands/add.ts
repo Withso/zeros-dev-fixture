@@ -1,3 +1,4 @@
+import { entryAlertText } from "../budget.ts";
 import { parseAddArgs } from "../input/add.ts";
 import { entryTotal } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
@@ -20,5 +21,7 @@ export function addCommand(args: string[], path: string): string {
   data.entries.push(entry);
   data.nextId = nextId;
   save(path, data);
-  return `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  const alerts = entryAlertText(data.entries, data.budgets, entry);
+  return alerts === "" ? summary : `${summary}\n${alerts}`;
 }

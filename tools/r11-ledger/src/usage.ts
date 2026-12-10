@@ -29,6 +29,14 @@ Commands:
         Show stored recurring entries (also: recurring)
   recurring apply <YYYY-MM>
         Post each stored entry for that month once
+  budget set <account> <YYYY-MM> <amount>
+        Set one account's spending limit for a month
+  budget remove <account> <YYYY-MM>
+        Remove that monthly limit
+  budget list [--month <YYYY-MM>]
+        Show limits, spending, and status (also: budget)
+  budget alerts [--month <YYYY-MM>]
+        Show accounts that are near, at, or over their monthly limit
   help
         Show this help (also: -h, --help)
 

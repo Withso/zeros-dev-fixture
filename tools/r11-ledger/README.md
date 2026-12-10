@@ -233,6 +233,28 @@ The flag form matches `add`: `--day`, `--desc`, and one or more `--debit` and `-
 
 `apply` posts each stored entry for that month in stored order. A later apply for the same month skips entries that already have that recurring id and leaves the file unchanged. Removing a template does not delete entries already posted, and the recurring id is not reused. Posted entries include `recurringId`.
 
+## Monthly budgets
+
+`budget set` stores a spending limit for one account in one month. Spending is that month's debits minus credits for the account, and it never goes below zero. A credit in the same month, such as a refund, lowers the amount spent. The limit is kept in integer cents in the same JSON file.
+
+```sh
+node src/cli.ts --file ./year.json budget set Expenses:Meals 2026-02 50
+# Set Expenses:Meals for 2026-02 to 50.00.
+node src/cli.ts --file ./year.json budget list --month 2026-02
+node src/cli.ts --file ./year.json budget alerts
+node src/cli.ts --file ./year.json budget remove Expenses:Meals 2026-02
+```
+
+`budget` with no subcommand lists every limit. `list` and `alerts` accept `--month YYYY-MM`. They do not create a missing file.
+
+Status is `under`, `near`, `at`, or `over`. `near` means spending has reached 80 percent of the limit and is still below it. `at` means spending equals the limit. `over` means spending is above it, and the remaining column is `0.00`. `alerts` prints the near, at, and over rows:
+
+```text
+Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
+```
+
+`add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. `recurring apply` does the same for each entry it posts. Accounts the entry does not touch stay quiet.
+
 ## Storage
 
 Resolution order:
@@ -241,7 +263,7 @@ Resolution order:
 2. `$R11_LEDGER_FILE`
 3. `~/.r11-ledger.json`
 
-`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
+`account`, `balance`, `find`, `report`, `export`, `budget list`, `budget alerts`, and `help` do not create a missing file and do not rewrite an existing one. `add`, `reverse`, `recurring add`, `recurring remove`, `budget set`, `budget remove`, and a successful `import` or `recurring apply` that records at least one entry create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
@@ -270,9 +292,11 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 }
 ```
 
-Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, `import`, `reverse`, or recurring change, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
+Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, `import`, `reverse`, recurring change, or budget change, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
 
 A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
+
+A monthly limit is stored only while one is set. `limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
 
 ## Validation and exit codes
 
