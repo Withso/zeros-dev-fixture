@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, and frequency.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, and angle.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -19,6 +19,7 @@ python3 tools/r11-units/units.py 1 atm bar
 python3 tools/r11-units/units.py 1 hp W
 python3 tools/r11-units/units.py 1 kgf N
 python3 tools/r11-units/units.py 60 rpm Hz
+python3 tools/r11-units/units.py 180 deg rad
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -83,7 +84,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, or `frequency`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, or `angle`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -405,10 +406,34 @@ python3 tools/r11-units/units.py 60 rpm Hz
 1
 ```
 
+Angle is based on the radian. Pi is stored to 130 decimal places. A degree is
+1/180 of pi radians, an arcminute is 1/60 degree, and an arcsecond is 1/60
+arcminute. A gradian is 0.9 degrees, so a right angle is 100 gradians. A turn
+is 360 degrees. `′` is an arcminute and `″` is an arcsecond.
+
+| Unit | Symbol | Radians |
+| --- | --- | --- |
+| radian | rad | 1 |
+| degree | deg | pi/180 |
+| arcminute | amin | degree/60 |
+| arcsecond | asec | degree/3600 |
+| gradian | gon | 0.9 degrees |
+| turn | turn | 360 degrees |
+
+A half turn is 180 degrees, which prints as pi to 12 significant digits:
+
+```sh
+python3 tools/r11-units/units.py 180 deg rad
+```
+
+```text
+3.14159265359
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, `watt`, `newton`, and `hertz`.
+`pascal`, `watt`, `newton`, `hertz`, and `degree`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -466,14 +491,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
 metres per second, cubic metres, square metres, bytes, joules, pascals, watts,
-newtons, or hertz. `per` is 3600 for units defined per hour and 60 for
+newtons, hertz, or radians. `per` is 3600 for units defined per hour and 60 for
 revolutions per minute and beats per minute. Every other scale unit uses 1.
 Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, power, force, and frequency. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, force, frequency, and angle. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical
