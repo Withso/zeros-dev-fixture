@@ -670,10 +670,54 @@ class CliTests(unittest.TestCase):
             ],
         )
 
+    def test_cli_count_flag_json(self):
+        result = self._run(
+            "@hourly",
+            "--count",
+            "2",
+            "--tz",
+            "UTC",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(
+            payload["runs"],
+            ["2026-01-01T01:00:00+00:00", "2026-01-01T02:00:00+00:00"],
+        )
+        self.assertEqual(len(payload["runs"]), 2)
+
     def test_cli_explain(self):
         result = self._run("explain", "0 9 * * 1-5")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "At 9:00 AM on Monday through Friday.\n")
+
+    def test_cli_explain_shortcut_aliases(self):
+        expected = {
+            "@yearly": "Every year at 12:00 AM on January 1.",
+            "@monthly": "Every month at 12:00 AM on the 1st.",
+            "@weekly": "Every week at 12:00 AM on Sunday.",
+            "@daily": "Every day at 12:00 AM.",
+            "@hourly": "Every hour at minute 0.",
+        }
+        for expression, sentence in expected.items():
+            with self.subTest(expression=expression):
+                result = self._run("explain", expression)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, sentence + "\n")
+
+    def test_cli_explain_alias_json(self):
+        result = self._run("explain", "@weekly", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "@weekly",
+                "description": "Every week at 12:00 AM on Sunday.",
+            },
+        )
 
     def test_cli_explain_rejects_bad_expression(self):
         result = self._run("explain", "@reboot")
@@ -807,18 +851,18 @@ class CliTests(unittest.TestCase):
 
 EXPLANATIONS = (
     ("* * * * *", "Every minute."),
-    ("@hourly", "Every hour."),
+    ("@hourly", "Every hour at minute 0."),
     ("0 * * * *", "Every hour."),
-    ("@daily", "At 12:00 AM."),
-    ("@midnight", "At 12:00 AM."),
+    ("@daily", "Every day at 12:00 AM."),
+    ("@midnight", "Every day at 12:00 AM."),
     ("0 0 * * *", "At 12:00 AM."),
-    ("@weekly", "At 12:00 AM on Sunday."),
+    ("@weekly", "Every week at 12:00 AM on Sunday."),
     ("0 0 * * 0", "At 12:00 AM on Sunday."),
     ("0 0 * * 7", "At 12:00 AM on Sunday."),
     ("0 0 * * SUN", "At 12:00 AM on Sunday."),
-    ("@monthly", "At 12:00 AM on the 1st of the month."),
-    ("@yearly", "At 12:00 AM on the 1st of January."),
-    ("@annually", "At 12:00 AM on the 1st of January."),
+    ("@monthly", "Every month at 12:00 AM on the 1st."),
+    ("@yearly", "Every year at 12:00 AM on January 1."),
+    ("@annually", "Every year at 12:00 AM on January 1."),
     ("30 4 1,15 * *", "At 4:30 AM on the 1st and 15th of the month."),
     ("30 4 1,15 * 5", "At 4:30 AM on the 1st and 15th of the month, or on Friday."),
     ("*/15 * * * *", "Every 15 minutes."),
@@ -886,15 +930,25 @@ class ExplainTests(unittest.TestCase):
                     f"At 12:00 AM on the {label} of the month.",
                 )
 
+    def test_shortcut_aliases_have_their_own_description(self):
+        expected = {
+            "@yearly": "Every year at 12:00 AM on January 1.",
+            "@annually": "Every year at 12:00 AM on January 1.",
+            "@monthly": "Every month at 12:00 AM on the 1st.",
+            "@weekly": "Every week at 12:00 AM on Sunday.",
+            "@daily": "Every day at 12:00 AM.",
+            "@midnight": "Every day at 12:00 AM.",
+            "@hourly": "Every hour at minute 0.",
+        }
+        for expression, sentence in expected.items():
+            with self.subTest(expression=expression):
+                self.assertEqual(explain(expression), sentence)
+                self.assertEqual(explain(expression.upper()), sentence)
+        self.assertNotEqual(explain("@daily"), explain("0 0 * * *"))
+        self.assertNotEqual(explain("@hourly"), explain("0 * * * *"))
+
     def test_aliases_and_spellings_share_a_description(self):
         pairs = (
-            ("@hourly", "0 * * * *"),
-            ("@daily", "0 0 * * *"),
-            ("@midnight", "0 0 * * *"),
-            ("@weekly", "0 0 * * 0"),
-            ("@monthly", "0 0 1 * *"),
-            ("@yearly", "0 0 1 1 *"),
-            ("@annually", "0 0 1 1 *"),
             ("0 0 * * 7", "0 0 * * SUN"),
             ("0   0  * * sun", "0 0 * * 0"),
             ("0 0 15 * ?", "0 0 15 * *"),
