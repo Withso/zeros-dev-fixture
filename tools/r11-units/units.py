@@ -1,0 +1,671 @@
+#!/usr/bin/env python3
+"""Convert length, mass, temperature, and time.
+
+Temperatures are points on a scale. Use --delta for a temperature interval.
+Results are plain decimals, rounded half up. See tools/r11-units/README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import sys
+import unicodedata
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+
+
+__version__ = "0.1.0"
+__all__ = [
+    "QUANTITIES",
+    "Conversion",
+    "Unit",
+    "UnitError",
+    "convert",
+    "format_number",
+    "list_units",
+    "main",
+    "render_json",
+    "render_units",
+    "render_units_json",
+    "resolve_unit",
+]
+
+QUANTITIES = ("length", "mass", "temperature", "time")
+
+# International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
+# The nautical mile is the international nautical mile, 1852 m.
+_INCH_M = Decimal("0.0254")
+_FOOT_M = Decimal(12) * _INCH_M
+_YARD_M = Decimal(3) * _FOOT_M
+_MILE_M = Decimal(1760) * _YARD_M
+_NAUTICAL_MILE_M = Decimal(1852)
+
+_POUND_KG = Decimal("0.45359237")
+_OUNCE_KG = _POUND_KG / Decimal(16)
+_STONE_KG = _POUND_KG * Decimal(14)
+
+_MINUTE_S = Decimal(60)
+_HOUR_S = _MINUTE_S * 60
+_DAY_S = _HOUR_S * 24
+_WEEK_S = _DAY_S * 7
+
+_KELVIN_OFFSET = Decimal("273.15")
+_DEFAULT_SIG = 12
+_MAX_SIG = 40
+_MAX_PRECISION = 100
+_MAX_EXPONENT = 999
+_SHIELD = "\x1e"
+
+_NUMBER_RE = re.compile(r"[+-]?(?:(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?)\Z")
+_NEGATIVE_NUMBER_RE = re.compile(r"-(?:(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?)\Z")
+_OPTIONS_WITH_VALUE = {"--precision", "--sig", "--format", "--list"}
+
+_EPILOG = """
+examples:
+  units.py 1 km m
+  units.py 98.6 F C
+  units.py --delta 1 C F
+  units.py --precision 2 100 F C
+  units.py --json 1 lb kg
+  units.py list
+  units.py list temperature
+
+Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
+where a change of 1 C is a change of 1 K and a change of 1.8 F.
+Text output is a plain decimal rounded half up. The default keeps 12
+significant digits and drops trailing zeros. --precision N keeps exactly N
+digits after the decimal. list prints the catalog, or one quantity.
+A leading minus is part of the number (-40 C F).
+Exit status is 0 on success and 2 when the value or arguments are invalid.
+See tools/r11-units/README.md.
+""".strip()
+
+
+class UnitError(Exception):
+    """A value, unit, or argument error the user can correct."""
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One named unit.
+
+    ``factor`` converts a magnitude to the quantity's base: metres, kilograms,
+    or seconds. Temperature units have no factor because the scales use offsets.
+    """
+
+    symbol: str
+    name: str
+    quantity: str
+    factor: Decimal | None
+    aliases: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Conversion:
+    """A finished conversion.
+
+    ``input`` is the parsed number as a plain decimal. ``value`` is the result
+    after rounding, and ``amount`` is that same rounded result as a Decimal.
+    ``delta`` is true when a temperature interval was converted.
+    """
+
+    quantity: str
+    from_unit: str
+    to_unit: str
+    input: str
+    value: str
+    amount: Decimal
+    delta: bool = False
+
+
+def _unit(symbol: str, name: str, quantity: str, factor, *aliases: str) -> Unit:
+    if factor is not None and not isinstance(factor, Decimal):
+        factor = Decimal(factor)
+    return Unit(symbol, name, quantity, factor, aliases)
+
+
+_UNITS: tuple[Unit, ...] = (
+    _unit("nm", "nanometre", "length", "1e-9", "nanometer", "nanometres", "nanometers"),
+    _unit("um", "micrometre", "length", "1e-6", "micrometer", "micrometres", "micrometers", "µm", "μm"),
+    _unit("mm", "millimetre", "length", "1e-3", "millimeter", "millimetres", "millimeters"),
+    _unit("cm", "centimetre", "length", "0.01", "centimeter", "centimetres", "centimeters"),
+    _unit("m", "metre", "length", "1", "meter", "metres", "meters"),
+    _unit("km", "kilometre", "length", "1000", "kilometer", "kilometres", "kilometers"),
+    _unit("in", "inch", "length", _INCH_M, "inches"),
+    _unit("ft", "foot", "length", _FOOT_M, "feet"),
+    _unit("yd", "yard", "length", _YARD_M, "yards"),
+    _unit("mi", "mile", "length", _MILE_M, "miles"),
+    _unit(
+        "nmi",
+        "nautical mile",
+        "length",
+        _NAUTICAL_MILE_M,
+        "nautical miles",
+        "nautical-mile",
+        "nauticalmile",
+    ),
+    _unit("ug", "microgram", "mass", "1e-9", "micrograms", "µg", "μg", "mcg"),
+    _unit("mg", "milligram", "mass", "1e-6", "milligrams", "milligramme", "milligrammes"),
+    _unit("g", "gram", "mass", "0.001", "grams", "gramme", "grammes"),
+    _unit("kg", "kilogram", "mass", "1", "kilograms"),
+    _unit("t", "tonne", "mass", "1000", "tonnes", "metric ton", "metric tons"),
+    _unit("oz", "ounce", "mass", _OUNCE_KG, "ounces"),
+    _unit("lb", "pound", "mass", _POUND_KG, "pounds", "lbs"),
+    _unit("st", "stone", "mass", _STONE_KG, "stones"),
+    _unit(
+        "C",
+        "celsius",
+        "temperature",
+        None,
+        "centigrade",
+        "degc",
+        "deg c",
+        "degree celsius",
+        "degrees celsius",
+        "°C",
+        "℃",
+    ),
+    _unit(
+        "F",
+        "fahrenheit",
+        "temperature",
+        None,
+        "degf",
+        "deg f",
+        "degree fahrenheit",
+        "degrees fahrenheit",
+        "°F",
+        "℉",
+    ),
+    _unit("K", "kelvin", "temperature", None, "kelvins", "degk", "deg k"),
+    _unit("ns", "nanosecond", "time", "1e-9", "nanoseconds", "nsec"),
+    _unit("us", "microsecond", "time", "1e-6", "microseconds", "µs", "μs", "usec"),
+    _unit("ms", "millisecond", "time", "1e-3", "milliseconds", "msec"),
+    _unit("s", "second", "time", "1", "seconds", "sec", "secs"),
+    _unit("min", "minute", "time", _MINUTE_S, "minutes"),
+    _unit("h", "hour", "time", _HOUR_S, "hours", "hr", "hrs"),
+    _unit("d", "day", "time", _DAY_S, "days"),
+    _unit("wk", "week", "time", _WEEK_S, "weeks", "wks"),
+)
+
+
+def _normalize_key(text: str) -> str:
+    """Fold case, micro signs, degree marks, spaces, hyphens, and underscores."""
+    if not isinstance(text, str):
+        raise UnitError("unit name must be text")
+    cleaned = unicodedata.normalize("NFKC", text).strip()
+    if not cleaned:
+        raise UnitError("unit name is empty")
+    cleaned = cleaned.lower().replace("μ", "u").replace("°", "")
+    cleaned = "".join(char for char in cleaned if not char.isspace() and char not in "_-")
+    if not cleaned:
+        raise UnitError("unit name is empty")
+    return cleaned
+
+
+def _build_index(catalog: tuple[Unit, ...]) -> dict[str, Unit]:
+    index: dict[str, Unit] = {}
+    symbols: set[str] = set()
+    for unit in catalog:
+        if unit.quantity not in QUANTITIES:
+            raise RuntimeError(f"unknown quantity on {unit.symbol}: {unit.quantity}")
+        if unit.symbol in symbols:
+            raise RuntimeError(f"duplicate symbol: {unit.symbol}")
+        symbols.add(unit.symbol)
+        if unit.quantity == "temperature":
+            if unit.factor is not None:
+                raise RuntimeError(f"temperature unit {unit.symbol} should not have a factor")
+        elif unit.factor is None or not unit.factor.is_finite() or unit.factor <= 0:
+            raise RuntimeError(f"bad factor for {unit.symbol}")
+        for name in (unit.symbol, unit.name, *unit.aliases):
+            key = _normalize_key(name)
+            other = index.get(key)
+            if other is not None and other is not unit:
+                raise RuntimeError(f"alias {name!r} for {unit.symbol} clashes with {other.symbol}")
+            index[key] = unit
+    return index
+
+
+_BY_KEY = _build_index(_UNITS)
+
+
+def resolve_unit(name: str) -> Unit:
+    """Return the unit named by a symbol or accepted alias."""
+    key = _normalize_key(name)
+    found = _BY_KEY.get(key)
+    if found is not None:
+        return found
+    matches = difflib.get_close_matches(key, list(_BY_KEY), n=5, cutoff=0.8)
+    symbols: list[str] = []
+    for match in matches:
+        symbol = _BY_KEY[match].symbol
+        if symbol not in symbols:
+            symbols.append(symbol)
+        if len(symbols) == 3:
+            break
+    hint = f" (did you mean {', '.join(symbols)}?)" if symbols else ""
+    visible = name.strip() or name
+    raise UnitError(f"unknown unit: {visible}{hint}")
+
+
+def list_units(quantity: str | None = None) -> tuple[Unit, ...]:
+    """Return units in display order, optionally limited to one quantity."""
+    if quantity is None:
+        return _UNITS
+    if not isinstance(quantity, str):
+        raise UnitError(f"unknown quantity: {quantity!r}")
+    key = quantity.strip().lower()
+    if not key:
+        return _UNITS
+    if key not in QUANTITIES:
+        known = ", ".join(QUANTITIES)
+        raise UnitError(f"unknown quantity: {quantity.strip()} (expected {known})")
+    return tuple(unit for unit in _UNITS if unit.quantity == key)
+
+
+def _check_precision(precision: int | None) -> None:
+    if precision is None:
+        return
+    if isinstance(precision, bool) or not isinstance(precision, int) or precision < 0:
+        raise UnitError("precision must be a non-negative integer")
+    if precision > _MAX_PRECISION:
+        raise UnitError(f"precision must be at most {_MAX_PRECISION}")
+
+
+def _check_sig(sig: int | None) -> None:
+    if sig is None:
+        return
+    if isinstance(sig, bool) or not isinstance(sig, int) or sig < 1:
+        raise UnitError("sig must be a positive integer")
+    if sig > _MAX_SIG:
+        raise UnitError(f"sig must be at most {_MAX_SIG}")
+
+
+def _check_magnitude(value: Decimal) -> None:
+    if value != 0 and abs(value.adjusted()) > _MAX_EXPONENT:
+        raise UnitError("number is out of range")
+
+
+def _parse_number_text(text: str) -> Decimal:
+    raw = text.strip()
+    if not _NUMBER_RE.fullmatch(raw):
+        raise UnitError(f"invalid number: {raw if raw else text}")
+    try:
+        number = Decimal(raw)
+    except InvalidOperation as exc:
+        raise UnitError(f"invalid number: {raw}") from exc
+    if not number.is_finite():
+        raise UnitError(f"invalid number: {raw}")
+    return number
+
+
+def parse_number(value: object) -> Decimal:
+    """Parse a decimal string, int, or Decimal. Binary floats are rejected."""
+    if isinstance(value, bool) or value is None:
+        raise UnitError(f"invalid number: {value!r}")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise UnitError("invalid number")
+        number = value
+    elif isinstance(value, int):
+        number = Decimal(value)
+    elif isinstance(value, float):
+        raise UnitError(f"invalid number: use decimal text for {value!r}")
+    elif isinstance(value, str):
+        number = _parse_number_text(value)
+    else:
+        raise UnitError(f"invalid number: {value!r}")
+    _check_magnitude(number)
+    return number
+
+
+def _trim(value: Decimal) -> str:
+    if not value.is_finite():
+        raise UnitError("result is not finite")
+    if value == 0:
+        return "0"
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if text in {"", "-0"}:
+        return "0"
+    return text
+
+
+def _round_sig(value: Decimal, sig: int) -> Decimal:
+    if value == 0:
+        return Decimal("0")
+    quantum = Decimal(1).scaleb(value.adjusted() - sig + 1)
+    return value.quantize(quantum, rounding=ROUND_HALF_UP)
+
+
+def format_number(value: Decimal, *, precision: int | None = None, sig: int | None = None) -> str:
+    """Format a Decimal as a plain number.
+
+    ``precision`` keeps exactly that many digits after the decimal point.
+    ``sig`` rounds to significant digits and then drops trailing zeros.
+    With neither, the number is trimmed but not rounded.
+    """
+    _check_precision(precision)
+    _check_sig(sig)
+    if precision is not None and sig is not None:
+        raise UnitError("use either precision or sig, not both")
+    if not value.is_finite():
+        raise UnitError("result is not finite")
+    if precision is not None:
+        rounded = value.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
+        if rounded == 0:
+            rounded = Decimal(0)
+        return format(rounded, f".{precision}f")
+    if sig is not None:
+        value = _round_sig(value, sig)
+    return _trim(value)
+
+
+def _to_kelvin(value: Decimal, symbol: str) -> Decimal:
+    if symbol == "K":
+        return value
+    if symbol == "C":
+        return value + _KELVIN_OFFSET
+    if symbol == "F":
+        return (value - Decimal(32)) * Decimal(5) / Decimal(9) + _KELVIN_OFFSET
+    raise UnitError(f"unknown temperature unit: {symbol}")
+
+
+def _from_kelvin(value: Decimal, symbol: str) -> Decimal:
+    if symbol == "K":
+        return value
+    if symbol == "C":
+        return value - _KELVIN_OFFSET
+    if symbol == "F":
+        return (value - _KELVIN_OFFSET) * Decimal(9) / Decimal(5) + Decimal(32)
+    raise UnitError(f"unknown temperature unit: {symbol}")
+
+
+def _temperature_delta(value: Decimal, src: str, dst: str) -> Decimal:
+    kelvin = value * Decimal(5) / Decimal(9) if src == "F" else value
+    return kelvin * Decimal(9) / Decimal(5) if dst == "F" else kelvin
+
+
+def _working_precision(amount: Decimal, precision: int | None, sig: int | None) -> int:
+    digits = 1 if amount == 0 else len(amount.as_tuple().digits)
+    return max(50, digits + 20, (precision or 0) + 5, (sig or _DEFAULT_SIG) + 5)
+
+
+def _convert_amount(
+    amount: Decimal,
+    src: Unit,
+    dst: Unit,
+    delta: bool,
+    precision: int | None,
+    sig: int | None,
+) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = _working_precision(amount, precision, sig)
+        ctx.rounding = ROUND_HALF_UP
+        if src.quantity == "temperature":
+            if delta:
+                return _temperature_delta(amount, src.symbol, dst.symbol)
+            return _from_kelvin(_to_kelvin(amount, src.symbol), dst.symbol)
+        if src.factor is None or dst.factor is None:
+            raise UnitError(f"missing factor for {src.symbol} or {dst.symbol}")
+        return amount * src.factor / dst.factor
+
+
+def convert(
+    value: object,
+    from_unit: str,
+    to_unit: str,
+    *,
+    precision: int | None = None,
+    sig: int | None = None,
+    delta: bool = False,
+) -> Conversion:
+    """Convert ``value`` from one unit to another.
+
+    ``precision`` keeps exactly that many digits after the decimal point.
+    ``sig`` is significant digits. When both are omitted, the result keeps 12
+    significant digits and drops trailing zeros. Rounding is half up.
+    ``delta`` converts a temperature interval instead of a temperature point.
+    """
+    if not isinstance(delta, bool):
+        raise UnitError("delta must be true or false")
+    _check_precision(precision)
+    _check_sig(sig)
+    if precision is not None and sig is not None:
+        raise UnitError("use either precision or sig, not both")
+    amount = parse_number(value)
+    src = resolve_unit(from_unit)
+    dst = resolve_unit(to_unit)
+    if src.quantity != dst.quantity:
+        raise UnitError(
+            f"cannot convert {src.symbol} ({src.quantity}) to {dst.symbol} ({dst.quantity})"
+        )
+    if delta and src.quantity != "temperature":
+        raise UnitError(f"delta applies to temperature only, not {src.quantity}")
+    display_sig = _DEFAULT_SIG if precision is None and sig is None else sig
+    # Same-unit conversion stays on the parsed number so temperature scales,
+    # which divide by 9, do not disturb an identity such as 1 F -> F.
+    if src.symbol == dst.symbol:
+        raw = amount
+    else:
+        raw = _convert_amount(amount, src, dst, delta, precision, display_sig)
+    _check_magnitude(raw)
+    text = format_number(raw, precision=precision, sig=display_sig)
+    return Conversion(
+        quantity=src.quantity,
+        from_unit=src.symbol,
+        to_unit=dst.symbol,
+        input=format_number(amount),
+        value=text,
+        amount=Decimal(text),
+        delta=delta,
+    )
+
+
+def render_json(result: Conversion) -> str:
+    """Serialize a conversion. Numeric fields are decimal strings."""
+    payload = {
+        "delta": result.delta,
+        "from": result.from_unit,
+        "input": result.input,
+        "quantity": result.quantity,
+        "to": result.to_unit,
+        "value": result.value,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def render_units(catalog: tuple[Unit, ...] | list[Unit]) -> str:
+    """Render a unit catalog as aligned text grouped by quantity."""
+    chosen = tuple(catalog)
+    if not chosen:
+        return "\n"
+    width = max(len(unit.symbol) for unit in chosen)
+    lines: list[str] = []
+    current: str | None = None
+    for unit in chosen:
+        if unit.quantity != current:
+            if current is not None:
+                lines.append("")
+            lines.append(unit.quantity)
+            current = unit.quantity
+        lines.append(f"  {unit.symbol:<{width}}  {unit.name}")
+    return "\n".join(lines) + "\n"
+
+
+def render_units_json(catalog: tuple[Unit, ...] | list[Unit]) -> str:
+    """Serialize a unit catalog."""
+    payload = [
+        {"name": unit.name, "quantity": unit.quantity, "symbol": unit.symbol}
+        for unit in catalog
+    ]
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _precision_arg(text: str) -> int:
+    if not re.fullmatch(r"\d+", text):
+        raise argparse.ArgumentTypeError("precision must be a non-negative integer")
+    value = int(text)
+    if value > _MAX_PRECISION:
+        raise argparse.ArgumentTypeError(f"precision must be at most {_MAX_PRECISION}")
+    return value
+
+
+def _sig_arg(text: str) -> int:
+    if not re.fullmatch(r"[1-9]\d*", text):
+        raise argparse.ArgumentTypeError("sig must be a positive integer")
+    value = int(text)
+    if value > _MAX_SIG:
+        raise argparse.ArgumentTypeError(f"sig must be at most {_MAX_SIG}")
+    return value
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="units.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_EPILOG,
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument(
+        "--precision",
+        type=_precision_arg,
+        help=f"round to this many decimal places (at most {_MAX_PRECISION})",
+    )
+    parser.add_argument(
+        "--sig",
+        type=_sig_arg,
+        help=f"round to this many significant digits (default {_DEFAULT_SIG}, at most {_MAX_SIG})",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        help="output format: text or json (default: text)",
+    )
+    parser.add_argument("--json", action="store_true", help="write JSON; same as --format json")
+    parser.add_argument(
+        "--delta",
+        action="store_true",
+        help="convert a temperature interval instead of a temperature point",
+    )
+    parser.add_argument(
+        "--list",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="QUANTITY",
+        dest="list_units",
+        help="same as the list command; QUANTITY is length, mass, temperature, or time",
+    )
+    parser.add_argument(
+        "terms",
+        nargs="*",
+        metavar="VALUE FROM TO",
+        help="VALUE FROM TO, or: list [QUANTITY]",
+    )
+    return parser
+
+
+def _parse_terms(terms: list[str]) -> tuple[str, str, str]:
+    if len(terms) == 4 and terms[2].lower() == "to":
+        return terms[0], terms[1], terms[3]
+    if len(terms) == 3:
+        return terms[0], terms[1], terms[2]
+    raise UnitError("expected VALUE FROM TO")
+
+
+def _split_list_command(terms: list[str]) -> tuple[bool, str]:
+    """Return whether terms are the list command, and its optional quantity.
+
+    The quantity is empty when the command lists every unit. A false result
+    means the words are a conversion, not a command.
+    """
+    if not terms or terms[0].lower() != "list":
+        return False, ""
+    if len(terms) > 2:
+        raise UnitError("list takes at most one quantity")
+    if len(terms) == 2:
+        return True, terms[1]
+    return True, ""
+
+
+def _prepare_argv(argv: list[str]) -> list[str]:
+    """Keep a negative number such as -40 from being parsed as a flag."""
+    prepared: list[str] = []
+    expect_value = False
+    for token in argv:
+        if not expect_value and _NEGATIVE_NUMBER_RE.fullmatch(token):
+            prepared.append(_SHIELD + token)
+        else:
+            prepared.append(token)
+        if expect_value:
+            expect_value = False
+        elif token in _OPTIONS_WITH_VALUE and "=" not in token:
+            expect_value = True
+    return prepared
+
+
+def _unshield(token: str) -> str:
+    if token.startswith(_SHIELD) and _NEGATIVE_NUMBER_RE.fullmatch(token[len(_SHIELD) :]):
+        return token[len(_SHIELD) :]
+    return token
+
+
+def _output_format(args: argparse.Namespace) -> str:
+    if args.json and args.format not in (None, "json"):
+        raise UnitError(f"--json conflicts with --format {args.format}")
+    if args.json or args.format == "json":
+        return "json"
+    return "text"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    if argv is None:
+        argv = sys.argv[1:]
+    args = parser.parse_args(_prepare_argv(list(argv)))
+    try:
+        output = _output_format(args)
+        terms = [_unshield(term) for term in args.terms]
+        list_command, command_quantity = _split_list_command(terms)
+        if args.list_units is not None and list_command:
+            raise UnitError("list was given twice")
+        if list_command or args.list_units is not None:
+            if not list_command and terms:
+                raise UnitError("--list does not take a conversion")
+            if args.delta:
+                target = "list" if list_command else "--list"
+                raise UnitError(f"--delta does not apply to {target}")
+            if args.precision is not None or args.sig is not None:
+                target = "list" if list_command else "--list"
+                raise UnitError(f"{target} does not take rounding options")
+            selected = list_units(command_quantity if list_command else args.list_units)
+            text = render_units_json(selected) if output == "json" else render_units(selected)
+            sys.stdout.write(text)
+            return 0
+        value, from_unit, to_unit = _parse_terms(terms)
+        result = convert(
+            value,
+            from_unit,
+            to_unit,
+            precision=args.precision,
+            sig=args.sig,
+            delta=args.delta,
+        )
+        if output == "json":
+            sys.stdout.write(render_json(result))
+        else:
+            sys.stdout.write(result.value + "\n")
+    except UnitError as exc:
+        print(f"{parser.prog}: error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
