@@ -156,6 +156,23 @@ id,date,description,account,debit,credit
 
 Amounts always have two decimal places, and the side that is zero is `0.00`. Fields that contain a comma, a quote, or a line break are quoted, and a quote inside a field is doubled. Rows use LF separators and follow date, then id. A ledger with no postings prints the header only.
 
+## CSV import
+
+`import <file.csv>` appends entries from that same CSV. The `id` column groups consecutive rows into one journal entry. Those ids are not stored; each imported entry receives the next ledger id, so existing entries stay in place.
+
+```sh
+node src/cli.ts --file ./year.json import ./january.csv
+# Imported 3 entries.
+```
+
+Every data row is checked before the ledger is written. Descriptions and accounts follow the same rules as `add`, including trimming and the removal of spaces around colons. A problem names the CSV file and the line number, and the ledger is left unchanged:
+
+```text
+Error: january.csv: line 3: Debits (10.00) must equal credits (9.00).
+```
+
+Rows in one entry must share the date and description. One side of each posting is `0.00` and the other is a positive amount with at most two decimal places. The entry needs 2 to 20 postings, and its debits must equal its credits. A quoted comma or quote is read the same way `export` writes it. LF and CRLF line endings are both accepted. A header-only file imports nothing and does not create a missing ledger. A missing CSV file or a directory path fails without changing the ledger. Invalid arguments, such as a missing path, exit 2. A row that fails validation exits 1.
+
 ## Storage
 
 Resolution order:
@@ -164,7 +181,7 @@ Resolution order:
 2. `$R11_LEDGER_FILE`
 3. `~/.r11-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, and `help` do not create a missing file and do not rewrite an existing one. `add`, and a successful `import` of at least one entry, create parent directories and replace the file by writing a temporary file beside it, then renaming that file into place.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
@@ -193,7 +210,7 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 }
 ```
 
-Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
+Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add` or `import`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
 
 ## Validation and exit codes
 
@@ -202,8 +219,8 @@ Dates, months, amounts, descriptions, accounts, posting counts, and file paths a
 Invalid arguments are reported before the ledger is read. A bad flag on a corrupt file exits 2 and leaves the bytes unchanged.
 
 - Exit 0: success. Errors leave stdout empty.
-- Exit 2: invalid arguments, including an unbalanced entry, an unknown command, or a bad date, month, or amount.
-- Exit 1: the path is a directory, the JSON cannot be read, the stored ledger breaks the rules below, a total no longer fits in a safe integer, or the next id cannot grow.
+- Exit 2: invalid arguments, including an unbalanced entry, an unknown command, a missing import path, or a bad date, month, or amount.
+- Exit 1: the path is a directory, the JSON or CSV cannot be read, a CSV row fails validation, the stored ledger breaks the rules below, a total no longer fits in a safe integer, or the next id cannot grow.
 
 Dates are `YYYY-MM-DD` calendar dates. `2024-02-29` is accepted. `2026-02-29` and `2026-04-31` are rejected. Months are `YYYY-MM`.
 

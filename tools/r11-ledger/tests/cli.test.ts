@@ -396,6 +396,7 @@ test("help, unknown commands, and file selection", () => {
     "balance [--as-of <YYYY-MM-DD>]",
     "report <YYYY-MM>",
     "export [--month <YYYY-MM>]",
+    "import <file.csv>",
     "R11_LEDGER_FILE",
     "~/.r11-ledger.json",
     "two decimal places",
