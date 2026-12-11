@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, and volume.
+"""Convert length, mass, temperature, time, speed, volume, and area.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -33,7 +33,7 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume")
+QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area")
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -50,6 +50,12 @@ _QUART_M3 = _GALLON_M3 / Decimal(4)
 _PINT_M3 = _GALLON_M3 / Decimal(8)
 _CUP_M3 = _GALLON_M3 / Decimal(16)
 _FLUID_OUNCE_M3 = _GALLON_M3 / Decimal(128)
+# International acre: 43560 square feet.
+_SQUARE_INCH_M2 = _INCH_M ** 2
+_SQUARE_FOOT_M2 = _FOOT_M ** 2
+_SQUARE_YARD_M2 = _YARD_M ** 2
+_SQUARE_MILE_M2 = _MILE_M ** 2
+_ACRE_M2 = Decimal(43560) * _SQUARE_FOOT_M2
 
 _POUND_KG = Decimal("0.45359237")
 _OUNCE_KG = _POUND_KG / Decimal(16)
@@ -80,8 +86,9 @@ examples:
   units.py --json 1 lb kg
   units.py 1 m/s km/h
   units.py 1 gal L
+  units.py 1 ac m2
   units.py list
-  units.py list volume
+  units.py list area
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -90,6 +97,7 @@ significant digits and drops trailing zeros. --precision N keeps exactly N
 digits after the decimal. list prints the catalog, or one quantity.
 Speed uses metres per second, including mph, km/h, and knots.
 Volume uses cubic metres. Litres are metric, and gallons are US liquid gallons.
+Area uses square metres. An acre is 43560 square feet.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -105,8 +113,9 @@ class Unit:
     """One named unit.
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
-    seconds, metres per second, or cubic metres. ``per`` is 1 except when a speed is defined
-    per hour. Temperature units have no factor because the scales use offsets.
+    seconds, metres per second, cubic metres, or square metres. ``per`` is 1
+    except when a speed is defined per hour. Temperature units have no factor
+    because the scales use offsets.
     """
 
     symbol: str
@@ -288,6 +297,56 @@ _UNITS: tuple[Unit, ...] = (
     _unit("pt", "pint", "volume", _PINT_M3, "pints", "us pint", "us pints"),
     _unit("qt", "quart", "volume", _QUART_M3, "quarts", "us quart", "us quarts"),
     _unit("gal", "gallon", "volume", _GALLON_M3, "gallons", "us gallon", "us gallons"),
+    _unit(
+        "mm2",
+        "square millimetre",
+        "area",
+        "1e-6",
+        "square millimeter",
+        "square millimetres",
+        "square millimeters",
+        "mm^2",
+        "mm²",
+    ),
+    _unit(
+        "cm2",
+        "square centimetre",
+        "area",
+        "0.0001",
+        "square centimeter",
+        "square centimetres",
+        "square centimeters",
+        "cm^2",
+        "cm²",
+    ),
+    _unit(
+        "m2",
+        "square metre",
+        "area",
+        "1",
+        "square meter",
+        "square metres",
+        "square meters",
+        "m^2",
+        "m²",
+    ),
+    _unit("ha", "hectare", "area", "10000", "hectares"),
+    _unit(
+        "km2",
+        "square kilometre",
+        "area",
+        "1000000",
+        "square kilometer",
+        "square kilometres",
+        "square kilometers",
+        "km^2",
+        "km²",
+    ),
+    _unit("in2", "square inch", "area", _SQUARE_INCH_M2, "square inches", "sq in", "in^2"),
+    _unit("ft2", "square foot", "area", _SQUARE_FOOT_M2, "square feet", "sq ft", "ft^2"),
+    _unit("yd2", "square yard", "area", _SQUARE_YARD_M2, "square yards", "sq yd", "yd^2"),
+    _unit("ac", "acre", "area", _ACRE_M2, "acres"),
+    _unit("mi2", "square mile", "area", _SQUARE_MILE_M2, "square miles", "sq mi", "mi^2"),
 )
 
 
@@ -661,7 +720,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, or volume",
+        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, or area",
     )
     parser.add_argument(
         "terms",
