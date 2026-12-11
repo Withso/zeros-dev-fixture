@@ -10,6 +10,7 @@ import { reconcileCommand } from "./reconcile.ts";
 import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
+import { statsCommand } from "./stats.ts";
 import { trialBalanceCommand } from "./trial-balance.ts";
 
 export const ledgerCommands = {
@@ -23,6 +24,7 @@ export const ledgerCommands = {
   find: findCommand,
   import: importCommand,
   reverse: reverseCommand,
+  stats: statsCommand,
   reconcile: reconcileCommand,
   recurring: recurringCommand,
   "trial-balance": trialBalanceCommand,

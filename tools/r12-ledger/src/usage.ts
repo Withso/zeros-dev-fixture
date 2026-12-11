@@ -11,6 +11,8 @@ Commands:
         Show the trial balance
   trial-balance <YYYY-MM-DD>
         Show gross debits, credits, and balance as of a date (also: trial-balance --as-of <YYYY-MM-DD>)
+  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]
+        Summarize posting counts, totals, averages, and the largest posting
   account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
         Show one account's postings and running balance
   reconcile <account> <statement.csv> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
