@@ -331,6 +331,7 @@ test("help, unknown commands, and file selection", () => {
     "export [--month <YYYY-MM>]",
     "import <file.csv|file.json>",
     "export-json [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>]",
+    "audit [--json]",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
     "recurring add <day> <description> <debit-account> <credit-account> <amount>",
     "recurring apply <YYYY-MM>",

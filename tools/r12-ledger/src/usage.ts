@@ -47,6 +47,8 @@ Commands:
         Show limits, spending, and status (also: budget)
   budget alerts [--month <YYYY-MM>]
         Show accounts that are near, at, or over their monthly limit
+  audit [--json]
+        Report unbalanced entries, duplicate ids, unknown accounts, and closed periods that no longer match
   help
         Show this help (also: -h, --help)
 

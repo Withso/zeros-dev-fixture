@@ -207,6 +207,17 @@ node src/cli.ts --file ./year.json export-json --since 2026-02-01 --until 2026-0
 
 A file that starts with `{` is JSON when passed to `import`. Into an empty ledger, that document replaces the file. Into a ledger that already has data, new entries, budgets, templates, and closed months are appended. Stored entry ids are kept. An id, budget, recurring id, or closed month that already exists is refused and the file is left unchanged. CSV import still assigns the next ledger ids.
 
+## Audit
+
+`audit` reads the ledger file and reports every problem it can find. It does not stop at the first one, and it does not rewrite the file. A clean file, including one whose closed months still have income and expense balances of zero, prints `No issues.` and exits 0. Problems exit 1 and are printed on stdout. `--json` prints `{ "issues": [...] }`. A missing file has no issues and is not created.
+
+The checks are:
+
+- An entry whose debits do not equal its credits, or that has fewer than two postings.
+- A repeated entry id.
+- An account name that breaks the account rules, such as `???`.
+- A closed month that no longer matches. For a month stored as `YYYY-MM`, that means an income or expense account in that month no longer nets to zero. Every entry dated in that month is listed. A stored balance snapshot can also name an account that has no activity.
+
 ## CSV import
 
 `import <file.csv>` appends entries from that same CSV. The `id` column groups consecutive rows into one journal entry. Those ids are not stored; each imported entry receives the next ledger id, so existing entries stay in place.
@@ -325,7 +336,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`account`, `balance`, `trial-balance`, `stats`, `reconcile`, `find`, `report`, `export`, `export-json`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry. `recurring add`, `recurring remove`, and a `recurring apply` that posts at least one entry use that same write. `recurring` and `recurring list` do not create a missing file, and neither does `apply` when nothing is stored. `budget list` and `budget alerts` do not create a missing file. `budget set` and `budget remove` use the same write as `add`. `close-period` uses that same write, including when the month has no income or expense activity to move.
+`account`, `audit`, `balance`, `trial-balance`, `stats`, `reconcile`, `find`, `report`, `export`, `export-json`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry. `recurring add`, `recurring remove`, and a `recurring apply` that posts at least one entry use that same write. `recurring` and `recurring list` do not create a missing file, and neither does `apply` when nothing is stored. `budget list` and `budget alerts` do not create a missing file. `budget set` and `budget remove` use the same write as `add`. `close-period` uses that same write, including when the month has no income or expense activity to move.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
