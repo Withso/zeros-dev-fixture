@@ -9,6 +9,7 @@ import {
   DEFAULT_START,
   headingPlainText,
   slugify,
+  unifiedDiff,
   updateMarkdown,
   type TocOptions,
 } from "../src/toc.ts";
@@ -181,6 +182,45 @@ describe("headings", () => {
     assert.throws(() => updateMarkdown("# T\n", { exclude: ["["] }), /not a valid regular expression/);
     assert.throws(() => updateMarkdown("# T\n", { exclude: [""] }), /must not be empty/);
     assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);
+  });
+
+  test("inserts after an explicit marker and prints a unified diff", () => {
+    const input = doc(["# Title", "", "Intro.", "", "<!-- insert-toc -->", "", "## Section"]);
+    const result = updateMarkdown(input, { insertAfter: "<!-- insert-toc -->" });
+    assert.equal(
+      result.markdown,
+      doc([
+        "# Title",
+        "",
+        "Intro.",
+        "",
+        "<!-- insert-toc -->",
+        "",
+        DEFAULT_START,
+        "- [Title](#title)",
+        "  - [Section](#section)",
+        DEFAULT_END,
+        "",
+        "## Section",
+      ]),
+    );
+    assert.throws(
+      () => updateMarkdown(doc(["# Title", "", "## Section"]), { insertAfter: "<!-- missing -->" }),
+      /insert-after marker not found: <!-- missing -->/,
+    );
+    assert.throws(
+      () => updateMarkdown(doc(["# Title", "", "```", "<!-- insert-toc -->", "```", "", "## Section"]), { insertAfter: "<!-- insert-toc -->" }),
+      /insert-after marker not found/,
+    );
+    const stale = doc(["# Title", "", DEFAULT_START, "- [Old](#old)", DEFAULT_END, "", "## Section"]);
+    const replaced = updateMarkdown(stale, { insertAfter: "<!-- missing -->" });
+    assert.match(replaced.markdown, /- \[Section\]\(#section\)/);
+    assert.doesNotMatch(replaced.markdown, /\[Old\]/);
+    assert.equal(
+      unifiedDiff("notes.md", "# Title\n\n### Jump\n", "# Title\n\n## Jump\n"),
+      ["--- notes.md", "+++ notes.md", "@@ -1,3 +1,3 @@", " # Title", " ", "-### Jump", "+## Jump", ""].join("\n"),
+    );
+    assert.equal(unifiedDiff("notes.md", "# Title\n", "# Title\n"), "");
   });
 
   test("indents from the shallowest heading that --max-depth keeps", () => {
