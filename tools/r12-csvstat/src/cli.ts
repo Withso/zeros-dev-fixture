@@ -4,15 +4,17 @@ import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "./stats.t
 
 const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] [-d <delim>] <file>
 
-Print count, mean, median, min, max, and distinct for each column of a CSV file.
+Print count, sum, mean, median, stdev, min, max, and distinct for each column of a CSV file.
 The first row is the header. Pass - to read standard input.
 
 count is the number of nonempty cells. distinct is how many different nonempty
 cell texts appear; surrounding whitespace stays part of the text. Empty and
-whitespace-only cells are ignored. mean, median, min, and max cover finite
-numbers (signs, decimals, and scientific notation) and print "-" when the
+whitespace-only cells are ignored. sum, mean, median, stdev, min, and max cover
+finite numbers (signs, decimals, and scientific notation) and print "-" when the
 column has none. Median is the middle value, or the average of the two middle
-values when the count is even. Other text still counts toward count and distinct.
+values when the count is even. sum is the total of those numbers. stdev is the
+population standard deviation, so one number has deviation 0. Both are "-" when
+they are not finite. Other text still counts toward count and distinct.
 
 --group-by repeats those statistics for each distinct value of a column, in the
 order the values first appear. The group label is the cell text with surrounding

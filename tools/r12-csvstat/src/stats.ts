@@ -3,8 +3,10 @@ import { parseCsv } from "./csv.ts";
 export interface ColumnStats {
   column: string;
   count: number;
+  sum: number | null;
   mean: number | null;
   median: number | null;
+  stdev: number | null;
   min: number | null;
   max: number | null;
   distinct: number;
@@ -107,12 +109,46 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
   return {
     column,
     count,
+    sum: sumOf(numbers),
     mean: meanOf(numbers),
     median: medianOf(numbers),
+    stdev: stdevOf(numbers),
     min: extreme(numbers, "min"),
     max: extreme(numbers, "max"),
     distinct: distinct.size,
   };
+}
+
+function sumOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let sum = 0;
+  for (const value of values) {
+    sum += value;
+    if (!Number.isFinite(sum)) return null;
+  }
+  return finish(sum);
+}
+
+// Population standard deviation. A single number has deviation 0. A result that
+// overflows to a non-finite value is omitted.
+function stdevOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let mean = 0;
+  let squared = 0;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i]!;
+    const count = i + 1;
+    const delta = value - mean;
+    if (!Number.isFinite(delta)) return null;
+    mean += delta / count;
+    const next = value - mean;
+    if (!Number.isFinite(next)) return null;
+    squared += delta * next;
+    if (!Number.isFinite(squared)) return null;
+  }
+  const variance = squared / values.length;
+  if (!Number.isFinite(variance) || variance < 0) return null;
+  return finish(Math.sqrt(variance));
 }
 
 function extreme(values: readonly number[], which: "min" | "max"): number | null {
