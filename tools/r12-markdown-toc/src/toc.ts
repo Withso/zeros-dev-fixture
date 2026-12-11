@@ -32,6 +32,8 @@ export interface TocOptions {
   include: readonly string[];
   /** Regular expressions matched against heading text. Any match is omitted. */
   exclude: readonly string[];
+  /** When true, include and exclude patterns ignore case. */
+  ignoreCase: boolean;
   /** When set, and the file has no table-of-contents region, insert after this exact line. */
   insertAfter?: string;
   /** Optional line inside the table of contents, after the opening marker. */
@@ -50,6 +52,7 @@ export const DEFAULT_OPTIONS: TocOptions = {
   bullet: "-",
   include: [],
   exclude: [],
+  ignoreCase: false,
   skipTitle: false,
   startMarker: DEFAULT_START,
   endMarker: DEFAULT_END,
@@ -145,6 +148,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     bullet,
     include: partial.include ?? DEFAULT_OPTIONS.include,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
+    ignoreCase: partial.ignoreCase ?? DEFAULT_OPTIONS.ignoreCase,
     insertAfter: partial.insertAfter,
     contents: partial.contents,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
@@ -177,8 +181,8 @@ function assertOptions(options: TocOptions): void {
   if (!isBullet(options.bullet)) {
     throw new TocError("list marker must be -, *, +, or 1.");
   }
-  compileInclude(options.include);
-  compileExclude(options.exclude);
+  compileInclude(options.include, options.ignoreCase);
+  compileExclude(options.exclude, options.ignoreCase);
   if (options.minLevel > options.maxLevel) {
     throw new TocError("minimum heading level cannot be greater than maximum heading level");
   }
@@ -845,21 +849,21 @@ function assignSlugs(items: readonly RawHeading[]): Heading[] {
   });
 }
 
-export function compileInclude(patterns: readonly string[]): RegExp[] {
-  return compilePatterns(patterns, "include");
+export function compileInclude(patterns: readonly string[], ignoreCase = false): RegExp[] {
+  return compilePatterns(patterns, "include", ignoreCase);
 }
 
-export function compileExclude(patterns: readonly string[]): RegExp[] {
-  return compilePatterns(patterns, "exclude");
+export function compileExclude(patterns: readonly string[], ignoreCase = false): RegExp[] {
+  return compilePatterns(patterns, "exclude", ignoreCase);
 }
 
-function compilePatterns(patterns: readonly string[], kind: "include" | "exclude"): RegExp[] {
+function compilePatterns(patterns: readonly string[], kind: "include" | "exclude", ignoreCase: boolean): RegExp[] {
   return patterns.map((pattern) => {
     if (pattern.length === 0) {
       throw new TocError(`${kind} pattern must not be empty`);
     }
     try {
-      return new RegExp(pattern, "u");
+      return new RegExp(pattern, ignoreCase ? "iu" : "u");
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new TocError(`${kind} pattern is not a valid regular expression: ${pattern} (${detail})`);
@@ -868,8 +872,8 @@ function compilePatterns(patterns: readonly string[], kind: "include" | "exclude
 }
 
 function selectHeadings(headings: readonly Heading[], options: TocOptions): Heading[] {
-  const included = compileInclude(options.include);
-  const excluded = compileExclude(options.exclude);
+  const included = compileInclude(options.include, options.ignoreCase);
+  const excluded = compileExclude(options.exclude, options.ignoreCase);
   const titleIndex = options.skipTitle && headings[0]?.level === 1 ? 0 : -1;
   const leveled = headings.filter((heading, index) => {
     if (index === titleIndex) {

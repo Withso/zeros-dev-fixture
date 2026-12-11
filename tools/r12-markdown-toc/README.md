@@ -114,6 +114,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--numbered` | Number the list. Same as `--bullet 1.`. |
 | `--include <pattern>` | Keep headings whose text matches this regular expression. Repeat to combine patterns. With no pattern, every heading is eligible. |
 | `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
+| `--ignore-case` | Match `--include` and `--exclude` patterns without case. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
@@ -155,8 +156,9 @@ level. `--min-depth` cannot be greater than `--max-depth`.
 `--include` pattern, every heading is eligible. Repeated `--include`
 options are combined, and a heading stays eligible when any of them
 matches. `--exclude '^Draft'` then drops every remaining heading whose
-text matches. Patterns are unanchored and case-sensitive, so `Draft` also
-matches `Draft notes`. An omitted heading stays in the document and still
+text matches. Patterns are unanchored. Without `--ignore-case` they are
+case-sensitive, so `Draft` matches `Draft notes` and `draft` does not match
+`Draft`. `--ignore-case` matches either capitalization. An omitted heading stays in the document and still
 uses its anchor.
 
 Repeated heading text gets unique anchors: the first is unchanged, and later

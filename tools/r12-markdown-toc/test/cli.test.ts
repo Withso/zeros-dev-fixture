@@ -58,6 +58,7 @@ describe("command line", () => {
         assert.match(text, /--numbered/);
         assert.match(text, /--include <pattern>/);
         assert.match(text, /--exclude <pattern>/);
+        assert.match(text, /--ignore-case/);
         assert.match(text, /Repeated slugs end in -1/);
         assert.match(text, /out of date/);
       },
@@ -196,6 +197,9 @@ describe("command line", () => {
     assert.equal(parseArgs(["--contents", "## Contents", "--contents=**Contents**", "a.md"]).contents, "**Contents**");
     assert.throws(() => parseArgs(["--contents", "  ", "a.md"]), /--contents expects a non-empty single-line marker/);
     assert.throws(() => parseArgs(["--contents", "## Contents", "--links-only", "--stdout", "a.md"]), /--contents cannot be combined with --links-only/);
+    assert.equal(parseArgs(["a.md"]).ignoreCase, false);
+    assert.equal(parseArgs(["--ignore-case", "a.md"]).ignoreCase, true);
+    assert.throws(() => parseArgs(["--ignore-case=yes", "a.md"]), /--ignore-case does not take a value/);
     let bulletReads = 0;
     const badBullet = main(["--bullet", "star", "a.md"], {
       readFile(): string {
@@ -351,6 +355,15 @@ describe("command line", () => {
       assert.match(picked.stdout, /\[Flags\]\(#flags\)/);
       assert.doesNotMatch(picked.stdout, /\[Internal/);
       assert.doesNotMatch(picked.stdout, /\[Public\]/);
+      assert.equal(readFileSync(path, "utf8"), api);
+      const folded = runCli(["--stdout", "--ignore-case", "--include", "^api$", "--exclude", "internal", path]);
+      assert.equal(folded.status, 0, folded.stderr);
+      assert.equal(
+        folded.stdout,
+        updateMarkdown(api, { ignoreCase: true, include: ["^api$"], exclude: ["internal"] }).markdown,
+      );
+      assert.match(folded.stdout, /\[API\]\(#api\)/);
+      assert.doesNotMatch(folded.stdout, /\[Internal/);
       assert.equal(readFileSync(path, "utf8"), api);
       const nested = "# One\n\n## Two\n\n### Three\n";
       writeFileSync(path, nested);

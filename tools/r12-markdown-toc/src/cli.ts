@@ -72,6 +72,7 @@ Options:
   --numbered             Number the list. Same as --bullet 1.
   --include <pattern>    Keep headings whose text matches this regular expression
   --exclude <pattern>    Omit headings whose text matches this regular expression
+  --ignore-case          Match --include and --exclude patterns without case
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
@@ -191,7 +192,8 @@ matches. --exclude then drops a heading when its visible text matches.
 The pattern is not anchored, so "Draft" also matches "Draft notes". Use ^
 and $ to match the whole heading. Repeat --exclude to combine patterns. A
 heading is omitted when any exclude pattern matches. Matching is
-case-sensitive.
+case-sensitive unless --ignore-case is set. --ignore-case does not take a
+value.
 
 The list is nested. --toc-style bullets, the default, uses "-". --bullet
 sets the marker to "-", "*", "+", or "1.". --numbered is the same as
@@ -206,7 +208,7 @@ every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except
 --exclude and --include, which add a pattern. --check, --lint, --json, --fix, --fix-links,
---stdout, --stdin, --numbered, and --skip-title do not take values.
+--stdout, --stdin, --numbered, --ignore-case, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is rejected. Pass -- before a
@@ -222,6 +224,7 @@ Examples:
   r12-markdown-toc --min-depth 2 --max-depth 3 chapter.md
   r12-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r12-markdown-toc --include '^API' --exclude 'Internal' chapter.md
+  r12-markdown-toc --ignore-case --include '^api' chapter.md
   r12-markdown-toc --bullet '*' chapter.md
   r12-markdown-toc --numbered chapter.md
   r12-markdown-toc --contents '## Contents' chapter.md
@@ -271,6 +274,7 @@ export interface CliArgs {
   bullet: Bullet;
   include: string[];
   exclude: string[];
+  ignoreCase: boolean;
   startMarker: string;
   endMarker: string;
   files: string[];
@@ -325,6 +329,7 @@ function baseArgs(): CliArgs {
     bullet: "-",
     include: [],
     exclude: [],
+    ignoreCase: false,
     startMarker: DEFAULT_START,
     endMarker: DEFAULT_END,
     files: [],
@@ -566,6 +571,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--numbered", arg);
+    if (arg === "--ignore-case") {
+      args.ignoreCase = true;
+      continue;
+    }
+    rejectValue("--ignore-case", arg);
     if (arg === "--include" || arg.startsWith("--include=")) {
       const value = readOptionValue("--include", arg, argv, index);
       if (arg === "--include") {
@@ -771,6 +781,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     bullet: args.bullet,
     include: args.include,
     exclude: args.exclude,
+    ignoreCase: args.ignoreCase,
     skipTitle: args.skipTitle,
     insertAfter: args.insertAfter,
     contents: args.contents,

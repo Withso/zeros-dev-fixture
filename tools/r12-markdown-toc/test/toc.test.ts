@@ -251,6 +251,18 @@ describe("headings", () => {
       updateMarkdown(doc(["# API"]), { include: ["API"] }).headings.map((heading) => heading.text),
       ["API"],
     );
+    assert.deepEqual(
+      updateMarkdown(doc(["# API", "", "## Internal API", "", "## Public"]), {
+        ignoreCase: true,
+        include: ["api", "public"],
+        exclude: ["internal"],
+      }).headings.map((heading) => heading.text),
+      ["API", "Public"],
+    );
+    assert.deepEqual(
+      updateMarkdown(doc(["# API"]), { ignoreCase: false, include: ["^api$"] }).headings.map((heading) => heading.text),
+      [],
+    );
     assert.throws(() => updateMarkdown("# T\n", { include: ["["] }), /include pattern is not a valid regular expression/);
     assert.throws(() => updateMarkdown("# T\n", { include: [""] }), /include pattern must not be empty/);
     assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);
