@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { parseImportedEntries } from "../csv/import.ts";
 import { parseImportPath } from "../input/import.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { load, save } from "../store.ts";
 import type { Entry } from "../types.ts";
 
@@ -19,6 +20,7 @@ export function importCommand(args: string[], ledgerPath: string): string {
   const imported = parseImportedEntries(text, csvPath);
   if (imported.length === 0) return "Imported 0 entries.";
   const data = load(ledgerPath);
+  for (const item of imported) assertPeriodOpen(data.closedPeriods, item.date);
   if (!Number.isSafeInteger(data.nextId) || data.nextId < 1) {
     throw new Error("The next entry id is too large.");
   }

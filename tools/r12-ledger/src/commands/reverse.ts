@@ -1,4 +1,5 @@
 import { parseReverseArgs } from "../input/reverse.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { entryTotal, reversedPostings } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
 import { load, save } from "../store.ts";
@@ -14,6 +15,7 @@ export function reverseCommand(args: string[], path: string): string {
   if (source === undefined) throw new Error(`No entry #${input.id}.`);
   const description = chosenDescription ?? parseDescription(`Reverse #${source.id}: ${source.description}`);
   const date = chosenDate ?? source.date;
+  assertPeriodOpen(data.closedPeriods, date);
   const nextId = data.nextId + 1;
   if (!Number.isSafeInteger(data.nextId) || data.nextId < 1 || !Number.isSafeInteger(nextId)) {
     throw new Error("The next entry id is too large.");

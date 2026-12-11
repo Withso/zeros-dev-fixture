@@ -4,6 +4,7 @@ import { renderTable } from "../format.ts";
 import { parseRecurringAdd, parseRecurringId } from "../input/recurring.ts";
 import { entryTotal } from "../ledger.ts";
 import { formatAmount } from "../money.ts";
+import { assertPeriodOpen } from "../periods.ts";
 import { parseMonth } from "../validate/dates.ts";
 import { recurringDate } from "../recurring.ts";
 import { load, save } from "../store.ts";
@@ -64,6 +65,7 @@ function applyRecurring(args: string[], path: string): string {
   const data = load(path);
   const templates = data.recurring ?? [];
   if (templates.length === 0) return "No recurring entries.";
+  assertPeriodOpen(data.closedPeriods, recurringDate(month, 1));
   const lines: string[] = [];
   let changed = false;
   for (const template of templates) {

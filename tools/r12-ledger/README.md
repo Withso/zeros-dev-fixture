@@ -255,6 +255,17 @@ Alert: Expenses:Meals is near budget for 2026-01 (spent 80.00, limit 100.00).
 
 `add` keeps the same success line. When an account touched by the new entry is near, at, or over its limit for that entry's month, an `Alert:` line follows. Accounts the entry does not touch stay quiet.
 
+## Close a period
+
+`close-period <YYYY-MM>` posts one entry on the last day of that month. It zeroes each `Income` and `Expenses` account for activity dated in that month, and moves the net to `Equity:Retained`. `--equity <account>` chooses a different equity account. Names must be exactly `Income` or `Expenses`, or start with `Income:` or `Expenses:`. Other accounts are left in place. A month with no income or expense activity is still marked closed and does not create an entry.
+
+```sh
+node src/cli.ts --file ./year.json close-period 2026-01
+# Closed 2026-01 (#5): net loss 699.50 to Equity:Retained.
+```
+
+The month is then listed in `closedPeriods`. `add`, `import`, `reverse`, and `recurring apply` refuse any entry dated in a closed month and leave the file unchanged. `reverse --date` uses the new date, so a reversal can land in an open month. Closing a month that is already closed, or closing an earlier month after a later one is closed, is also refused. February uses the 28th, or the 29th in a leap year.
+
 ## Storage
 
 Resolution order:
@@ -263,7 +274,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry. `recurring add`, `recurring remove`, and a `recurring apply` that posts at least one entry use that same write. `recurring` and `recurring list` do not create a missing file, and neither does `apply` when nothing is stored. `budget list` and `budget alerts` do not create a missing file. `budget set` and `budget remove` use the same write as `add`.
+`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry. `recurring add`, `recurring remove`, and a `recurring apply` that posts at least one entry use that same write. `recurring` and `recurring list` do not create a missing file, and neither does `apply` when nothing is stored. `budget list` and `budget alerts` do not create a missing file. `budget set` and `budget remove` use the same write as `add`. `close-period` uses that same write, including when the month has no income or expense activity to move.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
@@ -297,6 +308,8 @@ Ids start at 1 and increase. The file is pretty-printed with a trailing newline.
 A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
 
 A monthly limit is stored only while one is set. `limit` is integer cents. Removing the last budget drops the `budgets` array. An empty array is read as no budgets.
+
+Closed months are stored in `closedPeriods` as `YYYY-MM` strings. An empty array is read as no closed months.
 
 ## Validation and exit codes
 
