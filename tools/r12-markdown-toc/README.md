@@ -76,6 +76,11 @@ already match, links to other files, images, and links inside code or the
 table of contents stay as they are. Each change is printed as
 `<file>:<line>: #old -> #new`. The file is written only when a link changes.
 
+`--contents` places one line after the opening marker and before the list.
+A blank line separates that label from the entries. The label stays inside
+the markers, so it is not listed as a heading. `--check` treats a missing
+or different label as out of date.
+
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
@@ -110,6 +115,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
+| `--contents <text>` | Line placed inside the table of contents, before the list. |
 | `--insert-after <text>` | Insert a new table of contents after the first line equal to `<text>`. |
 | `--links-only` | Write one index of links for a directory or a list of Markdown files. Do not edit those files. |
 | `--title <text>` | Heading of the `--links-only` index. The default is `Index`. |

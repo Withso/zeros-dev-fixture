@@ -34,6 +34,8 @@ export interface TocOptions {
   exclude: readonly string[];
   /** When set, and the file has no table-of-contents region, insert after this exact line. */
   insertAfter?: string;
+  /** Optional line inside the table of contents, after the opening marker. */
+  contents?: string;
   skipTitle: boolean;
   startMarker: string;
   endMarker: string;
@@ -144,6 +146,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     include: partial.include ?? DEFAULT_OPTIONS.include,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     insertAfter: partial.insertAfter,
+    contents: partial.contents,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
     startMarker: partial.startMarker ?? DEFAULT_OPTIONS.startMarker,
     endMarker: partial.endMarker ?? DEFAULT_OPTIONS.endMarker,
@@ -181,6 +184,14 @@ function assertOptions(options: TocOptions): void {
   }
   if (options.insertAfter !== undefined && options.insertAfter.trim() === "") {
     throw new TocError("insert-after marker must not be empty");
+  }
+  if (options.contents !== undefined) {
+    if (options.contents.trim() === "" || options.contents.includes("\n") || options.contents.includes("\r")) {
+      throw new TocError("contents line must be a non-empty single line");
+    }
+    if (options.contents.trim() === options.startMarker || options.contents.trim() === options.endMarker) {
+      throw new TocError("contents line must not match a table of contents marker");
+    }
   }
   if (options.startMarker.trim() === "" || options.endMarker.trim() === "") {
     throw new TocError("table of contents markers must not be empty");
@@ -852,7 +863,15 @@ function selectHeadings(headings: readonly Heading[], options: TocOptions): Head
 }
 
 function renderBlock(headings: readonly Heading[], options: TocOptions): string[] {
-  return [options.startMarker, ...renderEntries(headings, options.bullet), options.endMarker];
+  const entries = renderEntries(headings, options.bullet);
+  const body: string[] = [];
+  if (options.contents !== undefined) {
+    body.push(options.contents);
+    if (entries.length > 0) {
+      body.push("");
+    }
+  }
+  return [options.startMarker, ...body, ...entries, options.endMarker];
 }
 
 function renderEntries(headings: readonly Heading[], bullet: Bullet): string[] {

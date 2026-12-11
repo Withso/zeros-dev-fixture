@@ -300,6 +300,32 @@ describe("headings", () => {
       "    1. [Child](#child)",
     );
     assert.equal(updateMarkdown(deep.markdown, { bullet: "1." }).changed, false);
+    const labeled = updateMarkdown(doc(["# Notes", "", "## Section"]), { contents: "## Contents" });
+    assert.equal(
+      labeled.markdown,
+      doc([
+        "# Notes",
+        "",
+        DEFAULT_START,
+        "## Contents",
+        "",
+        "- [Notes](#notes)",
+        "  - [Section](#section)",
+        DEFAULT_END,
+        "",
+        "## Section",
+      ]),
+    );
+    assert.deepEqual(
+      labeled.headings.map((heading) => heading.text),
+      ["Notes", "Section"],
+    );
+    assert.equal(
+      updateMarkdown(doc(["No headings."]), { contents: "**Contents**" }).markdown,
+      doc([DEFAULT_START, "**Contents**", DEFAULT_END, "", "No headings."]),
+    );
+    assert.throws(() => updateMarkdown("# T\n", { contents: "  " }), /contents line must be a non-empty single line/);
+    assert.throws(() => updateMarkdown("# T\n", { contents: DEFAULT_END }), /must not match a table of contents marker/);
     assert.equal(
       renderFolderIndex(
         [{ href: "api.md", fallbackLabel: "api", markdown: "# API\n\n## Functions\n" }],

@@ -50,6 +50,7 @@ describe("command line", () => {
         assert.match(text, /--title <text>/);
         assert.match(text, /--output <file>/);
         assert.match(text, /--insert-after <text>/);
+        assert.match(text, /--contents <text>/);
         assert.match(text, /--min-depth <N>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
@@ -192,6 +193,9 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--bullet", "star", "a.md"]), /--bullet expects -, \*, \+, or 1\., got star/);
     assert.throws(() => parseArgs(["--bullet"]), /missing value for --bullet/);
     assert.throws(() => parseArgs(["--numbered=yes", "a.md"]), /--numbered does not take a value/);
+    assert.equal(parseArgs(["--contents", "## Contents", "--contents=**Contents**", "a.md"]).contents, "**Contents**");
+    assert.throws(() => parseArgs(["--contents", "  ", "a.md"]), /--contents expects a non-empty single-line marker/);
+    assert.throws(() => parseArgs(["--contents", "## Contents", "--links-only", "--stdout", "a.md"]), /--contents cannot be combined with --links-only/);
     let bulletReads = 0;
     const badBullet = main(["--bullet", "star", "a.md"], {
       readFile(): string {
@@ -361,6 +365,21 @@ describe("command line", () => {
       assert.match(ordered.stdout, /^1\. \[Two\]\(#two\)/m);
       assert.doesNotMatch(ordered.stdout, /\[One\]/);
       assert.equal(readFileSync(path, "utf8"), nested);
+      const labeled = runCli(["--stdout", "--contents", "## Contents", path]);
+      assert.equal(labeled.status, 0, labeled.stderr);
+      assert.equal(labeled.stdout, updateMarkdown(nested, { contents: "## Contents" }).markdown);
+      assert.match(labeled.stdout, /## Contents\n\n- \[One\]\(#one\)/);
+      assert.doesNotMatch(labeled.stdout, /\[Contents\]/);
+      const written = runCli(["--contents", "## Contents", path]);
+      assert.equal(written.status, 0, written.stderr);
+      const text = readFileSync(path, "utf8");
+      assert.match(text, /## Contents/);
+      const current = runCli(["--check", "--contents", "## Contents", path]);
+      assert.equal(current.status, 0, current.stderr);
+      const stale = runCli(["--check", "--contents", "**Contents**", path]);
+      assert.equal(stale.status, 1);
+      assert.match(stale.stderr, /table of contents is out of date/);
+      assert.equal(readFileSync(path, "utf8"), text);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

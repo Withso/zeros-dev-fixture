@@ -75,6 +75,7 @@ Options:
   --skip-title           Omit the first heading when it is a level-1 title
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
+  --contents <text>      Line placed inside the table of contents, before the list
   --insert-after <text>  Insert a new table of contents after this exact line
   --links-only           Write one index of links for a folder or file list
   --title <text>         Heading for the --links-only index (default: Index)
@@ -111,6 +112,12 @@ equals <text>. Lines inside fenced code or an HTML comment are not
 markers. When the file already has a table-of-contents region, that region
 is updated where it stands. --dry-run cannot be combined with --check or
 --stdout.
+
+--contents places one line after the opening marker and before the list.
+A blank line separates that label from the entries. The label stays inside
+the markers, so it is not listed as a heading. A table of contents without
+that line is out of date. --contents cannot be combined with --links-only,
+--lint, --fix, or --fix-links.
 
 --links-only writes a standalone index instead of editing the Markdown
 files. Pass a directory, a list of files, or both. A directory contributes
@@ -215,6 +222,7 @@ Examples:
   r12-markdown-toc --include '^API' --exclude 'Internal' chapter.md
   r12-markdown-toc --bullet '*' chapter.md
   r12-markdown-toc --numbered chapter.md
+  r12-markdown-toc --contents '## Contents' chapter.md
   r12-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r12-markdown-toc --dry-run chapter.md
   r12-markdown-toc --fix --dry-run chapter.md
@@ -251,6 +259,7 @@ export interface CliArgs {
   title: string;
   outputPath?: string;
   insertAfter?: string;
+  contents?: string;
   skipTitle: boolean;
   minLevel: number;
   maxLevel: number;
@@ -595,6 +604,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.insertAfter = parseMarker("--insert-after", value);
       continue;
     }
+    if (arg === "--contents" || arg.startsWith("--contents=")) {
+      const value = readOptionValue("--contents", arg, argv, index);
+      if (arg === "--contents") {
+        index += 1;
+      }
+      args.contents = parseMarker("--contents", value);
+      continue;
+    }
     if (arg === "--title" || arg.startsWith("--title=")) {
       const value = readOptionValue("--title", arg, argv, index);
       if (arg === "--title") {
@@ -703,6 +720,18 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   if (args.linksOnly && args.insertAfter !== undefined) {
     throw new CliError("--insert-after cannot be combined with --links-only");
   }
+  if (args.contents !== undefined && args.linksOnly) {
+    throw new CliError("--contents cannot be combined with --links-only");
+  }
+  if (args.contents !== undefined && args.lint) {
+    throw new CliError("--contents cannot be combined with --lint");
+  }
+  if (args.contents !== undefined && args.fix) {
+    throw new CliError("--contents cannot be combined with --fix");
+  }
+  if (args.contents !== undefined && args.fixLinks) {
+    throw new CliError("--contents cannot be combined with --fix-links");
+  }
   if (!args.linksOnly && args.outputPath !== undefined) {
     throw new CliError("--output requires --links-only");
   }
@@ -742,6 +771,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     exclude: args.exclude,
     skipTitle: args.skipTitle,
     insertAfter: args.insertAfter,
+    contents: args.contents,
     startMarker: args.startMarker,
     endMarker: args.endMarker,
   };
