@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { formatGroups, formatGroupsJson, formatJson, formatTable } from "./format.ts";
-import { analyzeCsv, groupCsv } from "./stats.ts";
+import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "./stats.ts";
 
-const USAGE = `Usage: r12-csvstat [--json] [--group-by <column>] <file>
+const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] <file>
 
 Print count, mean, median, min, max, and distinct for each column of a CSV file.
 The first row is the header. Pass - to read standard input.
@@ -16,9 +16,11 @@ values when the count is even. Other text still counts toward count and distinct
 
 --group-by repeats those statistics for each distinct value of a column, in the
 order the values first appear. The group label is the cell text with surrounding
-whitespace removed, so a whitespace-only cell shares the blank group. --json
-prints the statistics as a JSON array. With --group-by, each element is
-{"group", "columns"}.
+whitespace removed, so a whitespace-only cell shares the blank group. --columns
+keeps only the named columns, in the order given. Repeat the option or separate
+names with commas; surrounding whitespace is ignored and a repeated name is
+reported once. --json prints the statistics as a JSON array. With --group-by,
+each element is {"group", "columns"}.
 
 The header is required. Names must be unique and nonempty, and every row must
 have the same number of columns. Quoted commas, doubled quotes, and embedded
@@ -26,6 +28,7 @@ newlines are supported. Blank lines are skipped.
 
 Options:
   --json                 Print JSON instead of a table
+  --columns <name,...>   Columns to report, in this order
   --group-by <column>    Statistics for each value of this column
   -h, --help             Show this help`;
 
@@ -60,7 +63,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
 
   try {
-    const rendered = render(text, parsed.json, parsed.groupBy);
+    const rendered = render(text, parsed.json, parsed.groupBy, parsed.columns);
     if (rendered === "") return 0;
     for (const line of rendered.split("\n")) out(line);
     return 0;
@@ -72,30 +75,55 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
 }
 
-function render(csv: string, json: boolean, groupBy: string | undefined): string {
+function render(
+  csv: string,
+  json: boolean,
+  groupBy: string | undefined,
+  columns: readonly string[] | undefined,
+): string {
   if (groupBy === undefined) {
-    const stats = analyzeCsv(csv);
+    const stats = pick(analyzeCsv(csv), columns);
     return json ? formatJson(stats) : formatTable(stats);
   }
-  const groups = groupCsv(csv, groupBy);
+  // Validate the selection even when every group is empty.
+  if (columns !== undefined) selectColumns(analyzeCsv(csv), columns);
+  const groups = groupCsv(csv, groupBy).map((group) => ({
+    group: group.group,
+    columns: pick(group.columns, columns),
+  }));
   return json ? formatGroupsJson(groups) : formatGroups(groups);
+}
+
+function pick(stats: readonly ColumnStats[], columns: readonly string[] | undefined): ColumnStats[] {
+  return columns === undefined ? [...stats] : selectColumns(stats, columns);
 }
 
 interface ParsedArgs {
   file: string;
   json: boolean;
   groupBy?: string;
+  columns?: string[];
 }
 
 function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; message: string } {
   let file: string | undefined;
   let json = false;
   let groupBy: string | undefined;
+  let columns: string[] | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") {
       json = true;
+      continue;
+    }
+    if (arg === "--columns" || arg.startsWith("--columns=")) {
+      const raw = arg === "--columns" ? argv[++i] : arg.slice("--columns=".length);
+      if (raw === undefined || raw.trim() === "") return { ok: false, message: "--columns: missing column" };
+      const names = raw.split(",").map((name) => name.trim());
+      if (names.some((name) => name === "")) return { ok: false, message: "--columns: empty column name" };
+      columns ??= [];
+      columns.push(...names);
       continue;
     }
     if (arg === "--group-by" || arg.startsWith("--group-by=")) {
@@ -116,7 +144,7 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
     file = arg;
   }
   if (file === undefined) return { ok: false, message: "expected a CSV file" };
-  return { ok: true, file, json, groupBy };
+  return { ok: true, file, json, groupBy, columns };
 }
 
 async function readSource(file: string, input: string | undefined): Promise<string> {

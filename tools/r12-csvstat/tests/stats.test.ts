@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { analyzeCsv, groupCsv, type ColumnStats } from "../src/stats.ts";
+import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "../src/stats.ts";
 
 const fixtureDir = join(import.meta.dirname, "fixtures");
 const readFixture = (name: string) => readFile(join(fixtureDir, name), "utf8");
@@ -112,6 +112,16 @@ test("signed zero is reported as zero", async () => {
   assert.equal(Object.is(stat?.min, 0), true);
   assert.equal(Object.is(stat?.mean, 0), true);
   assert.equal(Object.is(stat?.median, 0), true);
+});
+
+test("selects columns in the requested order and drops repeats", async () => {
+  const stats = analyzeCsv(await readFixture("people.csv"));
+  assert.deepEqual(
+    selectColumns(stats, ["age", "name", "age"]).map((stat) => stat.column),
+    ["age", "name"],
+  );
+  assert.equal(selectColumns(stats, ["age"])[0]?.median, 36);
+  assert.throws(() => selectColumns(stats, ["Age"]), { message: 'Unknown column "Age".' });
 });
 
 test("groups people by city in the order values first appear", async () => {
