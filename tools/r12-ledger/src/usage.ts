@@ -5,13 +5,13 @@ Double-entry ledger stored as JSON. Every entry's debits equal its credits.
 Commands:
   add <date> <description> <debit-account> <credit-account> <amount>
         Record one debit and one credit for the same amount
-  add --date <YYYY-MM-DD> --desc <text> (--debit|--credit) <account> <amount> ...
+  add --date <YYYY-MM-DD> --desc <text> (--debit|--credit) <account> <amount> ... [--tag <tag>]
         Record a balanced entry with two or more postings (--description is an alias of --desc)
-  balance [--as-of <YYYY-MM-DD>]
+  balance [--as-of <YYYY-MM-DD>] [--tag <tag>]
         Show the trial balance
   trial-balance <YYYY-MM-DD>
         Show gross debits, credits, and balance as of a date (also: trial-balance --as-of <YYYY-MM-DD>)
-  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json]
+  stats [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json] [--tag <tag>]
         Summarize posting counts, totals, averages, and the largest posting
   account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
         Show one account's postings and running balance
@@ -19,8 +19,10 @@ Commands:
         Match one account's postings to a bank statement
   find <text> [--account <name>] [--month <YYYY-MM>]
         Show entries whose description contains the text
-  report <YYYY-MM>
+  report <YYYY-MM> [--tag <tag>]
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
+  tags
+        List tags and how many entries use each one
   close-period <YYYY-MM> [--equity <account>]
         Move that month's income and expense balances to equity and close the period
   export [--month <YYYY-MM>]
@@ -58,4 +60,6 @@ Options:
   --              Stop parsing --file and treat later arguments as the command
 
 Amounts are positive numbers with at most two decimal places. Dates are calendar
-dates (YYYY-MM-DD). An entry has from 2 to 20 postings. JSON stores amounts as integer cents.`;
+dates (YYYY-MM-DD). An entry has from 2 to 20 postings. JSON stores amounts as integer cents.
+--tag may be repeated, and a comma separates tags in one --tag. balance, report, and stats
+keep an entry only when it has every listed tag.`;

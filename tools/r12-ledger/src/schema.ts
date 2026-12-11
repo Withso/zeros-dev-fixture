@@ -2,6 +2,7 @@ import { addCents, formatAmount } from "./money.ts";
 import type { Budget, Entry, LedgerData, Posting, Recurring } from "./types.ts";
 import { isRealDate, isRealMonth } from "./validate/dates.ts";
 import { MAX_POSTINGS } from "./validate/limits.ts";
+import { MAX_TAGS, tagIssue } from "./tags.ts";
 import { accountIssue, descriptionIssue } from "./validate/text.ts";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -71,6 +72,10 @@ function readEntry(path: string, value: unknown, index: number, seen: Set<number
     description: value.description as string,
     postings,
   };
+  if (value.tags !== undefined) {
+    const tags = readTags(path, value.tags, `${where}.tags`);
+    if (tags.length > 0) entry.tags = tags;
+  }
   if (value.recurringId !== undefined) {
     if (!isSafeInt(value.recurringId) || value.recurringId < 1) {
       fail(path, `${where}.recurringId must be a positive integer`);
@@ -78,6 +83,22 @@ function readEntry(path: string, value: unknown, index: number, seen: Set<number
     entry.recurringId = value.recurringId;
   }
   return entry;
+}
+
+function readTags(path: string, value: unknown, where: string): string[] {
+  if (!Array.isArray(value)) fail(path, `${where} must be an array`);
+  if (value.length > MAX_TAGS) fail(path, `${where} can have at most ${MAX_TAGS} tags`);
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.length; index++) {
+    const issue = tagIssue(value[index]);
+    if (issue) fail(path, `${where}[${index}] ${issue}`);
+    const tag = value[index] as string;
+    if (seen.has(tag)) fail(path, `duplicate tag ${tag}`);
+    seen.add(tag);
+    tags.push(tag);
+  }
+  return tags;
 }
 
 function readRecurring(path: string, value: unknown, index: number, seen: Set<number>): Recurring {

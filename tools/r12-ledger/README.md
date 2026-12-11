@@ -50,7 +50,7 @@ node src/cli.ts --file ./payroll.json add \
 # Added #1: Payroll (2026-03-02, 3450.25)
 ```
 
-Postings are stored in the order you give them. `--date=2026-03-02` and `--desc=Payroll` are accepted when the value is a single argument. `--debit` and `--credit` do not take an `=` value.
+Postings are stored in the order you give them. `--date=2026-03-02` and `--desc=Payroll` are accepted when the value is a single argument. `--debit` and `--credit` do not take an `=` value. `--tag` may be repeated, and a comma separates tags in one `--tag`. The success line lists the tags in brackets. `tags` lists each tag and how many entries use it. `balance`, `report`, and `stats` accept `--tag` and keep an entry only when it has every listed tag.
 
 Account names are case-sensitive. `Assets:Cash` and `assets:cash` are different accounts. Names may contain spaces, colons, and commas. Spaces around a colon are removed, so `Assets: Cash` is stored as `Assets:Cash`. A space inside a segment stays. A prefix such as `Assets`, `Liabilities`, `Equity`, `Income`, or `Expenses` is a convention the CLI does not enforce. An account is created by posting to it.
 

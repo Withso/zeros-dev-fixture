@@ -10,6 +10,7 @@ export interface Entry {
   date: string;
   description: string;
   postings: Posting[];
+  tags?: string[];
   recurringId?: number;
 }
 

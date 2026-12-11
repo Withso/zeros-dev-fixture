@@ -41,9 +41,11 @@ export function formatBalance(trial: TrialBalance, emptyMessage: string): string
   );
 }
 
-export function formatReport(month: string, entries: Entry[]): string {
+export function formatReport(month: string, entries: Entry[], tags: string[] = []): string {
   const selected = entriesInMonth(entries, month);
-  if (selected.length === 0) return `No entries in ${month}.`;
+  if (selected.length === 0) {
+    return tags.length === 0 ? `No entries in ${month}.` : `No entries tagged ${tags.join(" and ")} in ${month}.`;
+  }
   const journal = selected.flatMap((entry) =>
     entry.postings.map((posting) => [
       String(entry.id),
@@ -68,8 +70,9 @@ export function formatReport(month: string, entries: Entry[]): string {
     row.credit === 0 ? "" : formatAmount(row.credit),
   ]);
   const noun = selected.length === 1 ? "entry" : "entries";
+  const tagged = tags.length === 0 ? "" : `, tagged ${tags.join(" and ")}`;
   return [
-    `Month ${month} (${selected.length} ${noun})`,
+    `Month ${month} (${selected.length} ${noun}${tagged})`,
     "",
     renderTable(
       ["ID", "Date", "Description", "Account", "Debit", "Credit"],
