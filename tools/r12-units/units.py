@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, and angle.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, and torque.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -48,6 +48,7 @@ QUANTITIES = (
     "force",
     "frequency",
     "angle",
+    "torque",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -93,6 +94,13 @@ _OUNCE_FORCE_N = _POUND_FORCE_N / Decimal(16)
 _KILOPOUND_FORCE_N = _POUND_FORCE_N * Decimal(1000)
 _KILOGRAM_FORCE_N = _STANDARD_GRAVITY
 _TONNE_FORCE_N = _STANDARD_GRAVITY * Decimal(1000)
+_NEWTON_CENTIMETRE = Decimal("0.01")
+_KILOGRAM_FORCE_METRE = _KILOGRAM_FORCE_N
+_KILOGRAM_FORCE_CENTIMETRE = _KILOGRAM_FORCE_N * _NEWTON_CENTIMETRE
+_POUND_FORCE_FOOT = _POUND_FORCE_N * _FOOT_M
+_POUND_FORCE_INCH = _POUND_FORCE_N * _INCH_M
+_OUNCE_FORCE_INCH = _OUNCE_FORCE_N * _INCH_M
+_DYNE_CENTIMETRE = Decimal("1e-7")
 # Mechanical horsepower is 550 ft·lbf/s. Metric horsepower is 75 kgf·m/s.
 _MECHANICAL_HP_W = Decimal(550) * _FOOT_M * _POUND_FORCE_N
 _METRIC_HP_W = Decimal(75) * _STANDARD_GRAVITY
@@ -145,8 +153,9 @@ examples:
   units.py 1 kgf N
   units.py 60 rpm Hz
   units.py 180 deg rad
+  units.py 1 lbf·ft N·m
   units.py list
-  units.py list angle
+  units.py list torque
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -163,6 +172,7 @@ Power uses watts. One metric horsepower is 735.49875 W.
 Force uses newtons. kN is a kilonewton; kn is a knot.
 Frequency uses hertz. One revolution per minute is 1/60 Hz.
 Angle uses radians. 180 degrees is pi radians, and 360 degrees is one turn.
+Torque uses newton-metres. Nm is a newton-metre; nm is still a nanometre.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -179,7 +189,7 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, watts, newtons, hertz, or radians. ``per`` is 3600 when the unit is defined
+    pascals, watts, newtons, hertz, radians, or newton-metres. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -568,6 +578,98 @@ _UNITS: tuple[Unit, ...] = (
     ),
     _unit("gon", "gradian", "angle", _GRADIAN_RAD, "gradians", "grad", "grads"),
     _unit("turn", "turn", "angle", _TURN_RAD, "turns", "revolution", "revolutions", "rev", "circle", "circles"),
+    _unit(
+        "N·m",
+        "newton-metre",
+        "torque",
+        "1",
+        "Nm",
+        "N.m",
+        "newton metre",
+        "newton meter",
+        "newton-meter",
+        "newton metres",
+        "newton meters",
+    ),
+    _unit(
+        "kN·m",
+        "kilonewton-metre",
+        "torque",
+        "1000",
+        "kNm",
+        "kN.m",
+        "kilonewton metre",
+        "kilonewton meter",
+        "kilonewton-meter",
+    ),
+    _unit(
+        "N·cm",
+        "newton-centimetre",
+        "torque",
+        _NEWTON_CENTIMETRE,
+        "N.cm",
+        "newton centimetre",
+        "newton centimeter",
+        "newton centimetres",
+        "newton centimeters",
+    ),
+    _unit(
+        "kgf·m",
+        "kilogram-force metre",
+        "torque",
+        _KILOGRAM_FORCE_METRE,
+        "kgf.m",
+        "kilogram-force meter",
+        "kilogram force metre",
+    ),
+    _unit(
+        "kgf·cm",
+        "kilogram-force centimetre",
+        "torque",
+        _KILOGRAM_FORCE_CENTIMETRE,
+        "kgf.cm",
+        "kilogram-force centimeter",
+        "kilogram force centimetre",
+    ),
+    _unit(
+        "lbf·ft",
+        "pound-force foot",
+        "torque",
+        _POUND_FORCE_FOOT,
+        "lbf.ft",
+        "ft·lbf",
+        "ft-lbf",
+        "pound-force feet",
+        "foot-pound",
+        "foot pounds",
+    ),
+    _unit(
+        "lbf·in",
+        "pound-force inch",
+        "torque",
+        _POUND_FORCE_INCH,
+        "lbf.in",
+        "pound-force inches",
+        "inch-pound",
+    ),
+    _unit(
+        "ozf·in",
+        "ounce-force inch",
+        "torque",
+        _OUNCE_FORCE_INCH,
+        "ozf.in",
+        "ounce-force inches",
+    ),
+    _unit(
+        "dyn·cm",
+        "dyne centimetre",
+        "torque",
+        _DYNE_CENTIMETRE,
+        "dyn.cm",
+        "dyne centimeter",
+        "dyne centimetres",
+        "dyne centimeters",
+    ),
 )
 
 
@@ -575,7 +677,8 @@ def _normalize_key(text: str) -> str:
     """Fold case, micro signs, degree marks, spaces, hyphens, and underscores.
 
     The spelling ``kN`` is a kilonewton. ``kn`` and ``KN`` stay the nautical
-    knot, which already used that spelling.
+    knot, which already used that spelling. ``Nm`` is a newton-metre. ``nm``
+    and ``NM`` stay the nanometre.
     """
     if not isinstance(text, str):
         raise UnitError("unit name must be text")
@@ -585,6 +688,8 @@ def _normalize_key(text: str) -> str:
     compact = "".join(char for char in cleaned if not char.isspace() and char not in "_-")
     if compact == "kN":
         return "kilonewton"
+    if compact == "Nm":
+        return "newtonmetre"
     cleaned = compact.lower().replace("μ", "u").replace("°", "")
     if not cleaned:
         raise UnitError("unit name is empty")
@@ -949,7 +1054,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_units",
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
-            "time, speed, volume, area, data, energy, pressure, power, force, frequency, or angle"
+            "time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, or torque"
         ),
     )
     parser.add_argument(

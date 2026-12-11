@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, and angle."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, and torque."""
 
 import contextlib
 import io
@@ -62,150 +62,161 @@ CONVERSIONS = (
 )
 
 EXPECTED_LIST = (
-    "length\n"
-    "  nm    nanometre\n"
-    "  um    micrometre\n"
-    "  mm    millimetre\n"
-    "  cm    centimetre\n"
-    "  m     metre\n"
-    "  km    kilometre\n"
-    "  in    inch\n"
-    "  ft    foot\n"
-    "  yd    yard\n"
-    "  mi    mile\n"
-    "  nmi   nautical mile\n"
-    "\n"
-    "mass\n"
-    "  ug    microgram\n"
-    "  mg    milligram\n"
-    "  g     gram\n"
-    "  kg    kilogram\n"
-    "  t     tonne\n"
-    "  oz    ounce\n"
-    "  lb    pound\n"
-    "  st    stone\n"
-    "\n"
-    "temperature\n"
-    "  C     celsius\n"
-    "  F     fahrenheit\n"
-    "  K     kelvin\n"
-    "\n"
-    "time\n"
-    "  ns    nanosecond\n"
-    "  us    microsecond\n"
-    "  ms    millisecond\n"
-    "  s     second\n"
-    "  min   minute\n"
-    "  h     hour\n"
-    "  d     day\n"
-    "  wk    week\n"
-    "\n"
-    "speed\n"
-    "  m/s   metre per second\n"
-    "  cm/s  centimetre per second\n"
-    "  ft/s  foot per second\n"
-    "  km/h  kilometre per hour\n"
-    "  mph   mile per hour\n"
-    "  kn    knot\n"
-    "\n"
-    "volume\n"
-    "  m3    cubic metre\n"
-    "  L     litre\n"
-    "  mL    millilitre\n"
-    "  cm3   cubic centimetre\n"
-    "  in3   cubic inch\n"
-    "  ft3   cubic foot\n"
-    "  floz  fluid ounce\n"
-    "  cup   cup\n"
-    "  pt    pint\n"
-    "  qt    quart\n"
-    "  gal   gallon\n"
-    "\n"
-    "area\n"
-    "  mm2   square millimetre\n"
-    "  cm2   square centimetre\n"
-    "  m2    square metre\n"
-    "  ha    hectare\n"
-    "  km2   square kilometre\n"
-    "  in2   square inch\n"
-    "  ft2   square foot\n"
-    "  yd2   square yard\n"
-    "  ac    acre\n"
-    "  mi2   square mile\n"
-    "\n"
-    "data\n"
-    "  bit   bit\n"
-    "  byte  byte\n"
-    "  kbit  kilobit\n"
-    "  Mbit  megabit\n"
-    "  Gbit  gigabit\n"
-    "  kB    kilobyte\n"
-    "  MB    megabyte\n"
-    "  GB    gigabyte\n"
-    "  TB    terabyte\n"
-    "  KiB   kibibyte\n"
-    "  MiB   mebibyte\n"
-    "  GiB   gibibyte\n"
-    "  TiB   tebibyte\n"
-    "\n"
-    "energy\n"
-    "  J     joule\n"
-    "  kJ    kilojoule\n"
-    "  MJ    megajoule\n"
-    "  cal   calorie\n"
-    "  kcal  kilocalorie\n"
-    "  Wh    watt hour\n"
-    "  kWh   kilowatt hour\n"
-    "  BTU   british thermal unit\n"
-    "\n"
-    "pressure\n"
-    "  Pa    pascal\n"
-    "  hPa   hectopascal\n"
-    "  kPa   kilopascal\n"
-    "  MPa   megapascal\n"
-    "  bar   bar\n"
-    "  mbar  millibar\n"
-    "  atm   atmosphere\n"
-    "  torr  torr\n"
-    "  inHg  inch of mercury\n"
-    "  psi   pound-force per square inch\n"
-    "\n"
-    "power\n"
-    "  W     watt\n"
-    "  kW    kilowatt\n"
-    "  MW    megawatt\n"
-    "  hp    horsepower\n"
-    "  PS    metric horsepower\n"
-    "  BTUh  BTU per hour\n"
-    "\n"
-    "force\n"
-    "  N     newton\n"
-    "  kN    kilonewton\n"
-    "  MN    meganewton\n"
-    "  dyn   dyne\n"
-    "  kgf   kilogram-force\n"
-    "  tf    tonne-force\n"
-    "  lbf   pound-force\n"
-    "  ozf   ounce-force\n"
-    "  kip   kip\n"
-    "\n"
-    "frequency\n"
-    "  Hz    hertz\n"
-    "  kHz   kilohertz\n"
-    "  MHz   megahertz\n"
-    "  GHz   gigahertz\n"
-    "  THz   terahertz\n"
-    "  rps   revolution per second\n"
-    "  rpm   revolution per minute\n"
-    "  bpm   beat per minute\n"
-    "\n"
-    "angle\n"
-    "  rad   radian\n"
-    "  deg   degree\n"
-    "  amin  arcminute\n"
-    "  asec  arcsecond\n"
-    "  gon   gradian\n"
-    "  turn  turn\n"
+    'length\n'
+    '  nm      nanometre\n'
+    '  um      micrometre\n'
+    '  mm      millimetre\n'
+    '  cm      centimetre\n'
+    '  m       metre\n'
+    '  km      kilometre\n'
+    '  in      inch\n'
+    '  ft      foot\n'
+    '  yd      yard\n'
+    '  mi      mile\n'
+    '  nmi     nautical mile\n'
+    '\n'
+    'mass\n'
+    '  ug      microgram\n'
+    '  mg      milligram\n'
+    '  g       gram\n'
+    '  kg      kilogram\n'
+    '  t       tonne\n'
+    '  oz      ounce\n'
+    '  lb      pound\n'
+    '  st      stone\n'
+    '\n'
+    'temperature\n'
+    '  C       celsius\n'
+    '  F       fahrenheit\n'
+    '  K       kelvin\n'
+    '\n'
+    'time\n'
+    '  ns      nanosecond\n'
+    '  us      microsecond\n'
+    '  ms      millisecond\n'
+    '  s       second\n'
+    '  min     minute\n'
+    '  h       hour\n'
+    '  d       day\n'
+    '  wk      week\n'
+    '\n'
+    'speed\n'
+    '  m/s     metre per second\n'
+    '  cm/s    centimetre per second\n'
+    '  ft/s    foot per second\n'
+    '  km/h    kilometre per hour\n'
+    '  mph     mile per hour\n'
+    '  kn      knot\n'
+    '\n'
+    'volume\n'
+    '  m3      cubic metre\n'
+    '  L       litre\n'
+    '  mL      millilitre\n'
+    '  cm3     cubic centimetre\n'
+    '  in3     cubic inch\n'
+    '  ft3     cubic foot\n'
+    '  floz    fluid ounce\n'
+    '  cup     cup\n'
+    '  pt      pint\n'
+    '  qt      quart\n'
+    '  gal     gallon\n'
+    '\n'
+    'area\n'
+    '  mm2     square millimetre\n'
+    '  cm2     square centimetre\n'
+    '  m2      square metre\n'
+    '  ha      hectare\n'
+    '  km2     square kilometre\n'
+    '  in2     square inch\n'
+    '  ft2     square foot\n'
+    '  yd2     square yard\n'
+    '  ac      acre\n'
+    '  mi2     square mile\n'
+    '\n'
+    'data\n'
+    '  bit     bit\n'
+    '  byte    byte\n'
+    '  kbit    kilobit\n'
+    '  Mbit    megabit\n'
+    '  Gbit    gigabit\n'
+    '  kB      kilobyte\n'
+    '  MB      megabyte\n'
+    '  GB      gigabyte\n'
+    '  TB      terabyte\n'
+    '  KiB     kibibyte\n'
+    '  MiB     mebibyte\n'
+    '  GiB     gibibyte\n'
+    '  TiB     tebibyte\n'
+    '\n'
+    'energy\n'
+    '  J       joule\n'
+    '  kJ      kilojoule\n'
+    '  MJ      megajoule\n'
+    '  cal     calorie\n'
+    '  kcal    kilocalorie\n'
+    '  Wh      watt hour\n'
+    '  kWh     kilowatt hour\n'
+    '  BTU     british thermal unit\n'
+    '\n'
+    'pressure\n'
+    '  Pa      pascal\n'
+    '  hPa     hectopascal\n'
+    '  kPa     kilopascal\n'
+    '  MPa     megapascal\n'
+    '  bar     bar\n'
+    '  mbar    millibar\n'
+    '  atm     atmosphere\n'
+    '  torr    torr\n'
+    '  inHg    inch of mercury\n'
+    '  psi     pound-force per square inch\n'
+    '\n'
+    'power\n'
+    '  W       watt\n'
+    '  kW      kilowatt\n'
+    '  MW      megawatt\n'
+    '  hp      horsepower\n'
+    '  PS      metric horsepower\n'
+    '  BTUh    BTU per hour\n'
+    '\n'
+    'force\n'
+    '  N       newton\n'
+    '  kN      kilonewton\n'
+    '  MN      meganewton\n'
+    '  dyn     dyne\n'
+    '  kgf     kilogram-force\n'
+    '  tf      tonne-force\n'
+    '  lbf     pound-force\n'
+    '  ozf     ounce-force\n'
+    '  kip     kip\n'
+    '\n'
+    'frequency\n'
+    '  Hz      hertz\n'
+    '  kHz     kilohertz\n'
+    '  MHz     megahertz\n'
+    '  GHz     gigahertz\n'
+    '  THz     terahertz\n'
+    '  rps     revolution per second\n'
+    '  rpm     revolution per minute\n'
+    '  bpm     beat per minute\n'
+    '\n'
+    'angle\n'
+    '  rad     radian\n'
+    '  deg     degree\n'
+    '  amin    arcminute\n'
+    '  asec    arcsecond\n'
+    '  gon     gradian\n'
+    '  turn    turn\n'
+    '\n'
+    'torque\n'
+    '  N·m     newton-metre\n'
+    '  kN·m    kilonewton-metre\n'
+    '  N·cm    newton-centimetre\n'
+    '  kgf·m   kilogram-force metre\n'
+    '  kgf·cm  kilogram-force centimetre\n'
+    '  lbf·ft  pound-force foot\n'
+    '  lbf·in  pound-force inch\n'
+    '  ozf·in  ounce-force inch\n'
+    '  dyn·cm  dyne centimetre\n'
 )
 
 
@@ -293,6 +304,7 @@ class CatalogTests(unittest.TestCase):
                 "N", "kN", "MN", "dyn", "kgf", "tf", "lbf", "ozf", "kip",
                 "Hz", "kHz", "MHz", "GHz", "THz", "rps", "rpm", "bpm",
                 "rad", "deg", "amin", "asec", "gon", "turn",
+                "N·m", "kN·m", "N·cm", "kgf·m", "kgf·cm", "lbf·ft", "lbf·in", "ozf·in", "dyn·cm",
             ],
         )
         factors = {
@@ -338,7 +350,8 @@ class CatalogTests(unittest.TestCase):
                     self.assertIs(units.resolve_unit(name), unit)
                     self.assertIs(units.resolve_unit(f"  {name}  "), unit)
                     # kN is a kilonewton; KN is still the knot.
-                    if name != "kN":
+                    # Nm is a newton-metre; NM is still the nanometre.
+                    if name not in {"kN", "Nm"}:
                         self.assertIs(units.resolve_unit(name.upper()), unit)
 
     def test_text_and_json_catalogs(self):
@@ -349,7 +362,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 117)
+        self.assertEqual(len(payload), 126)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -360,8 +373,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: torque"):
-            units.list_units("torque")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: density"):
+            units.list_units("density")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1107,6 +1120,68 @@ class AngleTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "angle").stdout)
 
 
+class TorqueTests(unittest.TestCase):
+    def test_exact_torque_ratios(self):
+        cases = (
+            ("1", "kN·m", "N·m", "1000"),
+            ("1", "N·m", "N·cm", "100"),
+            ("1", "kgf·m", "N·m", "9.80665"),
+            ("1", "kgf·cm", "N·m", "0.0980665"),
+            ("100", "kgf·cm", "kgf·m", "1"),
+            ("12", "lbf·in", "lbf·ft", "1"),
+            ("1", "lbf·ft", "lbf·in", "12"),
+            ("16", "ozf·in", "lbf·in", "1"),
+            ("1", "N·m", "dyn·cm", "10000000"),
+            ("1", "lbf·in", "N·m", "0.112984829028"),
+            ("1", "ozf·in", "N·m", "0.00706155181423"),
+            ("1", "lbf·ft", "kgf·m", "0.138254954376"),
+            ("1", "kgf·m", "lbf·ft", "7.23301385121"),
+            ("1", "Nm", "N·m", "1"),
+            ("1", "N-m", "N·cm", "100"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_pound_force_foot_in_newton_metres_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "lbf·ft", "N·m").value, "1.35581794833")
+
+    def test_torque_definitions_and_rejections(self):
+        pound = Decimal("0.45359237") * Decimal("9.80665")
+        self.assertEqual(units.resolve_unit("N·m").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kN·m").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("N·cm").factor, Decimal("0.01"))
+        self.assertEqual(units.resolve_unit("kgf·m").factor, Decimal("9.80665"))
+        self.assertEqual(units.resolve_unit("kgf·cm").factor, Decimal("0.0980665"))
+        self.assertEqual(units.resolve_unit("lbf·ft").factor, pound * Decimal("0.3048"))
+        self.assertEqual(units.resolve_unit("lbf·in").factor, pound * Decimal("0.0254"))
+        self.assertEqual(units.resolve_unit("ozf·in").factor, pound / 16 * Decimal("0.0254"))
+        self.assertEqual(units.resolve_unit("dyn·cm").factor, Decimal("1e-7"))
+        for unit in units.list_units("torque"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("Nm"), units.resolve_unit("N·m"))
+        self.assertEqual(units.resolve_unit("nm").symbol, "nm")
+        self.assertEqual(units.resolve_unit("NM").symbol, "nm")
+        self.assertEqual(units.convert("1", "N·m", "N·cm").quantity, "torque")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert N·m \(torque\) to N \(force\)"):
+            units.convert("1", "N·m", "N")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not torque"):
+            units.convert("1", "N·m", "kN·m", delta=True)
+
+    def test_cli_torque(self):
+        self.assertEqual(run_cli("1", "lbf·ft", "N·m").stdout, "1.35581794833\n")
+        self.assertEqual(run_cli("1", "kgf·m", "to", "N·m").stdout, "9.80665\n")
+        self.assertEqual(run_cli("1", "Nm", "N·cm").stdout, "100\n")
+        self.assertEqual(run_cli("1", "nm", "m").stdout, "0.000000001\n")
+        listed = run_cli("list", "torque")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("torque")))
+        self.assertEqual(listed.stdout, run_cli("--list", "torque").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1170,7 +1245,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "torque"), "unknown quantity: torque"),
+            (("--list", "density"), "unknown quantity: density"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1229,7 +1304,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "torque"), "unknown quantity: torque"),
+            (("list", "density"), "unknown quantity: density"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
