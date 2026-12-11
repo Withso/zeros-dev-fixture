@@ -62,6 +62,7 @@ Options:
   --stdin                Read one Markdown document from standard input and write the result to standard output
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
   --max-level <N>        Largest heading level to include, from 1 to 6 (default: 6)
+  --min-depth <N>        Shallowest nested list level to include, from 1 to 6 (default: 1)
   --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
   --toc-style <name>     List style: bullets (default) or numbers
   --exclude <pattern>    Omit headings whose text matches this regular expression
@@ -165,8 +166,8 @@ Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on, including a heading whose
 text already ends in that suffix. Slugs count every heading, including
-headings left out by --skip-title, --max-depth, --exclude, or the level
-range. An empty heading is labeled "(empty)".
+headings left out by --skip-title, --min-depth, --max-depth, --exclude, or
+the level range. An empty heading is labeled "(empty)".
 
 --exclude drops a heading when its visible text matches the regular
 expression. The pattern is not anchored, so "Draft" also matches "Draft
@@ -177,9 +178,12 @@ case-sensitive.
 The list is nested. --toc-style bullets, the default, uses "-". --toc-style
 numbers uses "1.", "2.", and so on. Each deeper heading is indented under
 its parent. Depth 1 is the shallowest heading that remains after the other
-filters. --max-depth 1 keeps only it. --max-depth 2 adds one nested level.
-The default, 6, keeps every nested level. --min-level cannot be greater
-than --max-level. The last value wins when an option is repeated, except
+filters. --min-depth 1 keeps that top level. --min-depth 2 drops it and
+indents the list again from what remains. --max-depth 1 keeps only the top
+level. --max-depth 2 adds one nested level. The defaults, 1 and 6, keep
+every nested level. --min-depth cannot be greater than --max-depth.
+--min-level cannot be greater than --max-level. The last value wins when
+an option is repeated, except
 --exclude, which adds a pattern. --check, --lint, --json, --fix, --fix-links,
 --stdout, --stdin, and --skip-title do not take values.
 
@@ -194,6 +198,7 @@ Examples:
   r12-markdown-toc --check --format markdown docs/guide.md
   r12-markdown-toc --min-level 2 --skip-title README.md
   r12-markdown-toc --max-depth 2 chapter.md
+  r12-markdown-toc --min-depth 2 --max-depth 3 chapter.md
   r12-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r12-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r12-markdown-toc --dry-run chapter.md
@@ -234,6 +239,7 @@ export interface CliArgs {
   skipTitle: boolean;
   minLevel: number;
   maxLevel: number;
+  minDepth: number;
   maxDepth: number;
   tocStyle: TocStyle;
   exclude: string[];
@@ -285,6 +291,7 @@ function baseArgs(): CliArgs {
     skipTitle: false,
     minLevel: 1,
     maxLevel: 6,
+    minDepth: 1,
     maxDepth: 6,
     tocStyle: "bullets",
     exclude: [],
@@ -478,6 +485,14 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.maxLevel = parseLevel("--max-level", value);
       continue;
     }
+    if (arg === "--min-depth" || arg.startsWith("--min-depth=")) {
+      const value = readOptionValue("--min-depth", arg, argv, index);
+      if (arg === "--min-depth") {
+        index += 1;
+      }
+      args.minDepth = parseLevel("--min-depth", value);
+      continue;
+    }
     if (arg === "--max-depth" || arg.startsWith("--max-depth=")) {
       const value = readOptionValue("--max-depth", arg, argv, index);
       if (arg === "--max-depth") {
@@ -555,6 +570,9 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.minLevel > args.maxLevel) {
     throw new CliError("--min-level cannot be greater than --max-level");
+  }
+  if (args.minDepth > args.maxDepth) {
+    throw new CliError("--min-depth cannot be greater than --max-depth");
   }
   if (args.startMarker === args.endMarker) {
     throw new CliError("--start and --end must be different");
@@ -662,6 +680,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
   return {
     minLevel: args.minLevel,
     maxLevel: args.maxLevel,
+    minDepth: args.minDepth,
     maxDepth: args.maxDepth,
     tocStyle: args.tocStyle,
     exclude: args.exclude,

@@ -12,6 +12,8 @@ export function isTocStyle(value: string): value is TocStyle {
 export interface TocOptions {
   minLevel: number;
   maxLevel: number;
+  /** Shallowest nested list level to emit. 1 is the top of the list. */
+  minDepth: number;
   /** Deepest nested list level to emit. 1 is only the shallowest included heading. */
   maxDepth: number;
   /** bullets uses "-"; numbers uses "1.", "2.", and so on. */
@@ -28,6 +30,7 @@ export interface TocOptions {
 export const DEFAULT_OPTIONS: TocOptions = {
   minLevel: 1,
   maxLevel: 6,
+  minDepth: 1,
   maxDepth: 6,
   tocStyle: "bullets",
   exclude: [],
@@ -118,6 +121,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
   return {
     minLevel: partial.minLevel ?? DEFAULT_OPTIONS.minLevel,
     maxLevel: partial.maxLevel ?? DEFAULT_OPTIONS.maxLevel,
+    minDepth: partial.minDepth ?? DEFAULT_OPTIONS.minDepth,
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
     tocStyle: partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
@@ -137,8 +141,14 @@ function assertOptions(options: TocOptions): void {
       throw new TocError(`${label} must be an integer from 1 to 6`);
     }
   }
+  if (!Number.isInteger(options.minDepth) || options.minDepth < 1 || options.minDepth > 6) {
+    throw new TocError("minimum list depth must be an integer from 1 to 6");
+  }
   if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1 || options.maxDepth > 6) {
     throw new TocError("maximum list depth must be an integer from 1 to 6");
+  }
+  if (options.minDepth > options.maxDepth) {
+    throw new TocError("minimum list depth cannot be greater than maximum list depth");
   }
   if (!isTocStyle(options.tocStyle)) {
     throw new TocError("table of contents style must be bullets or numbers");
@@ -801,7 +811,10 @@ function selectHeadings(headings: readonly Heading[], options: TocOptions): Head
       minLevel = heading.level;
     }
   }
-  return leveled.filter((heading) => heading.level - minLevel + 1 <= options.maxDepth);
+  return leveled.filter((heading) => {
+    const depth = heading.level - minLevel + 1;
+    return depth >= options.minDepth && depth <= options.maxDepth;
+  });
 }
 
 function renderBlock(headings: readonly Heading[], options: TocOptions): string[] {
@@ -859,8 +872,8 @@ export function renderFolderIndex(
   const lines: string[] = [];
   let fileNumber = 0;
   for (const source of sources) {
-    const described = updateMarkdown(source.markdown, { ...options, skipTitle: false });
-    const selected = options.skipTitle ? updateMarkdown(source.markdown, options).headings : described.headings;
+    const described = updateMarkdown(source.markdown, { ...options, skipTitle: false, minDepth: 1 });
+    const selected = updateMarkdown(source.markdown, options).headings;
     const titleHeading = described.headings[0];
     const label = titleHeading === undefined ? source.fallbackLabel : linkLabel(titleHeading.text);
     const nested =

@@ -50,6 +50,7 @@ describe("command line", () => {
         assert.match(text, /--title <text>/);
         assert.match(text, /--output <file>/);
         assert.match(text, /--insert-after <text>/);
+        assert.match(text, /--min-depth <N>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
         assert.match(text, /--exclude <pattern>/);
@@ -135,6 +136,10 @@ describe("command line", () => {
     assert.throws(() => parseArgs(["--fix-links", "--check", "a.md"]), /--fix-links cannot be combined with --check/);
     assert.equal(parseArgs(["--min-level", "2", "--max-level=3", "--max-depth", "1", "--max-depth=2", "a.md"]).maxDepth, 2);
     assert.equal(parseArgs([]).maxDepth, 6);
+    assert.equal(parseArgs([]).minDepth, 1);
+    assert.equal(parseArgs(["--min-depth", "3", "--min-depth=2", "--max-depth", "4", "a.md"]).minDepth, 2);
+    assert.throws(() => parseArgs(["--min-depth", "4", "--max-depth", "2", "a.md"]), /--min-depth cannot be greater than --max-depth/);
+    assert.throws(() => parseArgs(["--min-depth", "0", "a.md"]), /--min-depth expects an integer from 1 to 6, got 0/);
     let bad = "";
     const rejected = main(["--max-depth", "0", "a.md"], {
       readFile(): string {
@@ -251,6 +256,14 @@ describe("command line", () => {
     assert.match(result.stdout, /\[Two\]\(#two\)/);
     assert.match(result.stdout, /\[Two again\]\(#two-again\)/);
     assert.doesNotMatch(result.stdout, /#three/);
+    assert.equal(readFileSync(nested, "utf8"), source);
+    const below = runCli(["--min-depth", "2", "--max-depth", "2", "--stdout", nested]);
+    assert.equal(below.status, 0, below.stderr);
+    assert.equal(below.stdout, updateMarkdown(source, { minDepth: 2, maxDepth: 2 }).markdown);
+    assert.match(below.stdout, /\[Two\]\(#two\)/);
+    assert.match(below.stdout, /\[Two again\]\(#two-again\)/);
+    assert.doesNotMatch(below.stdout, /\[One\]/);
+    assert.doesNotMatch(below.stdout, /#three/);
     assert.equal(readFileSync(nested, "utf8"), source);
   });
 

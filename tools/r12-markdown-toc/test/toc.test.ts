@@ -155,6 +155,45 @@ describe("headings", () => {
     assert.throws(() => updateMarkdown(input, { maxDepth: 0 }), /maximum list depth/);
   });
 
+  test("drops the top of the list with --min-depth and indents what remains", () => {
+    const input = doc(["# One", "", "## Two", "", "### Three", "", "## Four"]);
+    const dropped = updateMarkdown(input, { minDepth: 2, tocStyle: "numbers" });
+    assert.equal(
+      dropped.markdown,
+      doc([
+        "# One",
+        "",
+        DEFAULT_START,
+        "1. [Two](#two)",
+        "   1. [Three](#three)",
+        "2. [Four](#four)",
+        DEFAULT_END,
+        "",
+        "## Two",
+        "",
+        "### Three",
+        "",
+        "## Four",
+      ]),
+    );
+    assert.deepEqual(
+      updateMarkdown(input, { minDepth: 2, maxDepth: 2 }).headings.map((heading) => heading.slug),
+      ["two", "four"],
+    );
+    assert.deepEqual(
+      updateMarkdown(doc(["# Notes", "", "## Notes", "", "### Notes"]), { minDepth: 2 }).headings.map((heading) => heading.slug),
+      ["notes-1", "notes-2"],
+    );
+    assert.equal(
+      renderFolderIndex([{ href: "a.md", fallbackLabel: "a", markdown: "# One\n\n## Two\n\n### Three\n" }], "Docs", {
+        minDepth: 2,
+      }),
+      ["# Docs", "", "- [One](a.md)", "  - [Two](a.md#two)", "    - [Three](a.md#three)", ""].join("\n"),
+    );
+    assert.throws(() => updateMarkdown(input, { minDepth: 3, maxDepth: 2 }), /cannot be greater/);
+    assert.throws(() => updateMarkdown(input, { minDepth: 0 }), /minimum list depth/);
+  });
+
   test("numbers nested lists and omits headings that match an exclude pattern", () => {
     const input = doc(["# Keep", "", "## Two", "", "### Three", "", "## **Draft** notes", "", "## Keep"]);
     const numbered = updateMarkdown(input, { tocStyle: "numbers", exclude: ["Draft"] });
