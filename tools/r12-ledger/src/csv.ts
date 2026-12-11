@@ -2,6 +2,8 @@ import { compareEntries } from "./ledger.ts";
 import { formatAmount } from "./money.ts";
 import type { Entry } from "./types.ts";
 
+export { parseImportedEntries, type ImportedEntry } from "./csv/import.ts";
+
 export function formatCsv(rows: string[][]): string {
   const escape = (field: string) =>
     /[",\r\n]/.test(field) ? `"${field.replaceAll('"', '""')}"` : field;

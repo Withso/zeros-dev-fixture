@@ -13,6 +13,8 @@ Commands:
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]
         Print postings as CSV
+  import <file.csv>
+        Append entries from a CSV file in the export format
   help
         Show this help (also: -h, --help)
 

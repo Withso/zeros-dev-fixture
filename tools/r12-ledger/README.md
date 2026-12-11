@@ -156,6 +156,23 @@ id,date,description,account,debit,credit
 
 Amounts always have two decimal places, and the side that is zero is `0.00`. Fields that contain a comma, a quote, or a line break are quoted, and a quote inside a field is doubled. Rows use LF separators and follow date, then id. A ledger with no postings prints the header only. The process adds a final newline after the last row.
 
+## CSV import
+
+`import <file.csv>` appends entries from that same CSV. The `id` column groups consecutive rows into one journal entry. Those ids are not stored; each imported entry receives the next ledger id, so existing entries stay in place.
+
+```sh
+node src/cli.ts --file ./year.json import ./january.csv
+# Imported 3 entries.
+```
+
+Every data row is checked before the ledger is written. Descriptions and accounts follow the same rules as `add`, including trimming and the removal of spaces around colons. A problem names the CSV file and the line number, and the ledger is left unchanged:
+
+```text
+Error: january.csv: line 3: Debits (10.00) must equal credits (9.00).
+```
+
+Rows in one entry must share the date and description. One side of each posting is `0.00` and the other is a positive amount with at most two decimal places. The entry needs 2 to 20 postings, and its debits must equal its credits. A quoted comma or quote is read the same way `export` writes it. LF and CRLF line endings are both accepted. A header-only file imports nothing and does not create a missing ledger. A missing CSV file or a directory path fails without changing the ledger. Invalid arguments, such as a missing path, exit 2. A row that fails validation exits 1.
+
 ## Storage
 
 Resolution order:
@@ -164,7 +181,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place.
+`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
