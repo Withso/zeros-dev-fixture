@@ -1,0 +1,169 @@
+// Comma-separated records with doubled quotes and embedded newlines.
+// A leading UTF-8 BOM is ignored. Blank lines between records are skipped.
+// NUL bytes and rows that do not match the header width are errors.
+
+const UNEXPECTED_QUOTE =
+  'Unexpected quote in an unquoted field; quote the entire field and escape embedded quotes as "".';
+const AFTER_QUOTE =
+  "Unexpected character after a closing quote; expected a separator, newline, or end of file.";
+const UNCLOSED = "Unclosed quoted field at end of file.";
+
+interface Cursor {
+  readonly text: string;
+  index: number;
+  line: number;
+}
+
+interface Field {
+  value: string;
+  terminator: "separator" | "row" | "eof";
+  endLine: number;
+}
+
+export function parseCsv(csv: string): string[][] {
+  let text = csv;
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+
+  const nul = text.indexOf("\0");
+  if (nul !== -1) {
+    throw new Error(`Invalid CSV at line ${lineNumberAt(text, nul)}: NUL bytes are not allowed.`);
+  }
+
+  const cursor: Cursor = { text, index: 0, line: 1 };
+  const rows: string[][] = [];
+  let width: number | undefined;
+
+  while (cursor.index < text.length) {
+    skipBlankLines(cursor);
+    if (cursor.index >= text.length) break;
+
+    const recordNumber = rows.length + 1;
+    const record = parseRecord(cursor, recordNumber);
+    if (width === undefined) {
+      width = record.fields.length;
+    } else if (record.fields.length !== width) {
+      const noun = width === 1 ? "column" : "columns";
+      throw new Error(
+        `Invalid CSV at line ${record.endLine}, record ${recordNumber}: Expected ${width} ${noun} from the header, found ${record.fields.length}.`,
+      );
+    }
+    rows.push(record.fields);
+  }
+
+  return rows;
+}
+
+function parseRecord(cursor: Cursor, record: number): { fields: string[]; endLine: number } {
+  const fields: string[] = [];
+  let endLine = cursor.line;
+  for (;;) {
+    const field = parseField(cursor, record, fields.length + 1);
+    fields.push(field.value);
+    endLine = field.endLine;
+    if (field.terminator !== "separator") return { fields, endLine };
+    cursor.index += 1;
+  }
+}
+
+function parseField(cursor: Cursor, record: number, field: number): Field {
+  if (cursor.text[cursor.index] === '"') return parseQuoted(cursor, record, field);
+  return parsePlain(cursor, record, field);
+}
+
+function parsePlain(cursor: Cursor, record: number, field: number): Field {
+  const start = cursor.index;
+  while (cursor.index < cursor.text.length) {
+    const ch = cursor.text[cursor.index]!;
+    if (ch === '"') throw csvError(cursor.line, record, field, UNEXPECTED_QUOTE);
+    if (ch === ",") {
+      return { value: cursor.text.slice(start, cursor.index), terminator: "separator", endLine: cursor.line };
+    }
+    const nl = newlineLength(cursor.text, cursor.index);
+    if (nl > 0) {
+      const endLine = cursor.line;
+      const value = cursor.text.slice(start, cursor.index);
+      cursor.index += nl;
+      cursor.line += 1;
+      return { value, terminator: "row", endLine };
+    }
+    cursor.index += 1;
+  }
+  return { value: cursor.text.slice(start), terminator: "eof", endLine: cursor.line };
+}
+
+function parseQuoted(cursor: Cursor, record: number, field: number): Field {
+  cursor.index += 1;
+  let value = "";
+  let chunkStart = cursor.index;
+  while (cursor.index < cursor.text.length) {
+    const ch = cursor.text[cursor.index]!;
+    if (ch === '"') {
+      value += cursor.text.slice(chunkStart, cursor.index);
+      if (cursor.text[cursor.index + 1] === '"') {
+        value += '"';
+        cursor.index += 2;
+        chunkStart = cursor.index;
+        continue;
+      }
+      cursor.index += 1;
+      if (cursor.index >= cursor.text.length) {
+        return { value, terminator: "eof", endLine: cursor.line };
+      }
+      if (cursor.text[cursor.index] === ",") {
+        return { value, terminator: "separator", endLine: cursor.line };
+      }
+      const nl = newlineLength(cursor.text, cursor.index);
+      if (nl > 0) {
+        const endLine = cursor.line;
+        cursor.index += nl;
+        cursor.line += 1;
+        return { value, terminator: "row", endLine };
+      }
+      throw csvError(cursor.line, record, field, AFTER_QUOTE);
+    }
+
+    const nl = newlineLength(cursor.text, cursor.index);
+    if (nl > 0) {
+      cursor.index += nl;
+      cursor.line += 1;
+      continue;
+    }
+    cursor.index += 1;
+  }
+  throw csvError(cursor.line, record, field, UNCLOSED);
+}
+
+function skipBlankLines(cursor: Cursor): void {
+  for (;;) {
+    const nl = newlineLength(cursor.text, cursor.index);
+    if (nl === 0) return;
+    cursor.index += nl;
+    cursor.line += 1;
+  }
+}
+
+function newlineLength(text: string, index: number): number {
+  const ch = text[index];
+  if (ch === "\n") return 1;
+  if (ch === "\r") return text[index + 1] === "\n" ? 2 : 1;
+  return 0;
+}
+
+function lineNumberAt(text: string, index: number): number {
+  let line = 1;
+  let i = 0;
+  while (i < index) {
+    const nl = newlineLength(text, i);
+    if (nl > 0) {
+      line += 1;
+      i += nl;
+    } else {
+      i += 1;
+    }
+  }
+  return line;
+}
+
+function csvError(line: number, record: number, field: number, detail: string): Error {
+  return new Error(`Invalid CSV at line ${line}, record ${record}, field ${field}: ${detail}`);
+}

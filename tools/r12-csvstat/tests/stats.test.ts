@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { analyzeCsv, groupCsv, type ColumnStats } from "../src/stats.ts";
+
+const fixtureDir = join(import.meta.dirname, "fixtures");
+const readFixture = (name: string) => readFile(join(fixtureDir, name), "utf8");
+
+const empty = (column: string): ColumnStats => ({
+  column,
+  count: 0,
+  mean: null,
+  median: null,
+  min: null,
+  max: null,
+  distinct: 0,
+});
+
+const text = (column: string, count: number, distinct: number): ColumnStats => ({
+  column,
+  count,
+  mean: null,
+  median: null,
+  min: null,
+  max: null,
+  distinct,
+});
+
+const numeric = (
+  column: string,
+  count: number,
+  mean: number,
+  median: number,
+  min: number,
+  max: number,
+  distinct: number,
+): ColumnStats => ({ column, count, mean, median, min, max, distinct });
+
+test("people fixture counts text and averages ages", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("people.csv")), [
+    text("name", 4, 4),
+    numeric("age", 4, 36.75, 36, 30, 45, 3),
+    text("city", 4, 3),
+  ]);
+});
+
+test("numbers fixture covers even and odd medians and ignores non-numbers", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("numbers.csv")), [
+    numeric("even", 4, 2.5, 2.5, 1, 4, 4),
+    numeric("signed", 3, -4 / 3, -1, -5, 2, 3),
+    numeric("mixed", 10, 19.8, 0.5, -2.5, 100, 10),
+  ]);
+});
+
+test("whitespace fixture trims numbers but keeps raw text for distinct", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("whitespace.csv")), [
+    numeric("value", 4, 3.25, 1, 1, 10, 4),
+  ]);
+});
+
+test("spaced numbers accept scientific notation and a leading sign", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("spaced-numbers.csv")), [
+    numeric("n", 2, 51, 51, 2, 100, 2),
+  ]);
+  assert.deepEqual(analyzeCsv(await readFixture("decimals.csv")), [
+    numeric("n", 4, 0.3125, 0.375, -0.5, 1, 4),
+  ]);
+  assert.deepEqual(analyzeCsv(await readFixture("single.csv")), [numeric("n", 1, 7, 7, 7, 7, 1)]);
+});
+
+test("empty cells, empty records, and a header-only file contribute nothing", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("empty-cells.csv")), [
+    numeric("value", 1, 0, 0, 0, 0, 1),
+    empty("empty"),
+  ]);
+  assert.deepEqual(analyzeCsv(await readFixture("empty-records.csv")), [empty("a"), empty("b")]);
+  assert.deepEqual(analyzeCsv(await readFixture("header-only.csv")), [empty("name"), empty("age")]);
+});
+
+test("quoted fixtures count text and leave numeric stats empty", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("quoted.csv")), [
+    text("name", 2, 2),
+    text("note", 2, 2),
+  ]);
+  assert.deepEqual(analyzeCsv(await readFixture("quotes-eof.csv")), [text("a", 1, 1)]);
+  assert.deepEqual(analyzeCsv('n\n" 10 "\n"10"\n'), [numeric("n", 2, 10, 10, 10, 10, 2)]);
+});
+
+test("blank lines, a BOM, and extreme finite values stay numeric", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("blanks.csv")), [
+    numeric("a", 2, 2, 2, 1, 3, 2),
+    numeric("b", 2, 3, 3, 2, 4, 2),
+  ]);
+  assert.deepEqual(analyzeCsv(await readFixture("breaks.csv")), [numeric("value", 2, 2, 2, 1, 3, 2)]);
+  assert.deepEqual(analyzeCsv(await readFixture("extremes.csv")), [
+    numeric("high", 2, 1e308, 1e308, 1e308, 1e308, 1),
+    numeric("span", 2, 0, 0, -1e308, 1e308, 2),
+  ]);
+});
+
+test("a multiline header keeps its newline in the column name", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("multiline-header.csv")), [
+    text("line\nbreak", 1, 1),
+    numeric("value", 1, 1, 1, 1, 1, 1),
+  ]);
+});
+
+test("signed zero is reported as zero", async () => {
+  const [stat] = analyzeCsv(await readFixture("zeros.csv"));
+  assert.deepEqual(stat, numeric("n", 2, 0, 0, 0, 0, 2));
+  assert.equal(Object.is(stat?.min, 0), true);
+  assert.equal(Object.is(stat?.mean, 0), true);
+  assert.equal(Object.is(stat?.median, 0), true);
+});
+
+test("groups people by city in the order values first appear", async () => {
+  assert.deepEqual(groupCsv(await readFixture("people.csv"), "city"), [
+    {
+      group: "London",
+      columns: [text("name", 2, 2), numeric("age", 2, 33, 33, 30, 36, 2), text("city", 2, 1)],
+    },
+    {
+      group: "New York",
+      columns: [text("name", 1, 1), numeric("age", 1, 45, 45, 45, 45, 1), text("city", 1, 1)],
+    },
+    {
+      group: "Beijing",
+      columns: [text("name", 1, 1), numeric("age", 1, 36, 36, 36, 36, 1), text("city", 1, 1)],
+    },
+  ]);
+});
+
+test("group labels trim whitespace and keep a blank group", async () => {
+  assert.deepEqual(groupCsv(await readFixture("groups.csv"), "team"), [
+    {
+      group: "red",
+      columns: [text("team", 2, 1), numeric("score", 2, 3, 3, 1, 5, 2)],
+    },
+    {
+      group: "blue",
+      columns: [text("team", 2, 2), numeric("score", 2, 7, 7, 4, 10, 2)],
+    },
+    {
+      group: "",
+      columns: [empty("team"), numeric("score", 2, 4.5, 4.5, 2, 7, 2)],
+    },
+  ]);
+  assert.deepEqual(groupCsv(await readFixture("header-only.csv"), "name"), []);
+  assert.throws(() => groupCsv("city,n\nLondon,1\n", "City"), { message: 'Unknown column "City".' });
+});
+
+test("rejects a missing header, a blank header, and a duplicate name", async () => {
+  for (const name of ["empty.csv", "blank.csv"]) {
+    const csv = await readFixture(name);
+    assert.throws(() => analyzeCsv(csv), { message: "CSV file must contain a header row." }, name);
+  }
+  assert.throws(() => analyzeCsv("\uFEFF"), { message: "CSV file must contain a header row." });
+  assert.throws(() => analyzeCsv("\uFEFF\n\n"), { message: "CSV file must contain a header row." });
+
+  const emptyHeader = await readFixture("invalid/empty-header.csv");
+  assert.throws(() => analyzeCsv(emptyHeader), { message: "Column 2 has an empty header." });
+  assert.throws(() => analyzeCsv(",b\n1,2\n"), { message: "Column 1 has an empty header." });
+  assert.throws(() => analyzeCsv(" \n1\n"), { message: "Column 1 has an empty header." });
+
+  const duplicate = await readFixture("invalid/duplicate-header.csv");
+  assert.throws(() => analyzeCsv(duplicate), { message: 'Duplicate column name: "name".' });
+  assert.throws(() => analyzeCsv('"say ""hi""","say ""hi"""\n1,2\n'), {
+    message: `Duplicate column name: ${JSON.stringify('say "hi"')}.`,
+  });
+});

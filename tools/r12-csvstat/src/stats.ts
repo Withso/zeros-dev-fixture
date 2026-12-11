@@ -1,0 +1,152 @@
+import { parseCsv } from "./csv.ts";
+
+export interface ColumnStats {
+  column: string;
+  count: number;
+  mean: number | null;
+  median: number | null;
+  min: number | null;
+  max: number | null;
+  distinct: number;
+}
+
+export interface GroupStats {
+  group: string;
+  columns: ColumnStats[];
+}
+
+// Finite decimals only. Hex, NaN, and Infinity stay text so they still count.
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/** Per-column counts and numeric aggregates. The first record is the header. */
+export function analyzeCsv(csv: string): ColumnStats[] {
+  const { headers, rows } = readTable(csv);
+  return summarizeRows(headers, rows);
+}
+
+/** Same statistics for each distinct value of `column`, in first-seen order. */
+export function groupCsv(csv: string, column: string): GroupStats[] {
+  const { headers, rows } = readTable(csv);
+  const index = headers.indexOf(column);
+  if (index === -1) throw new Error(`Unknown column ${JSON.stringify(column)}.`);
+
+  const groups = new Map<string, string[][]>();
+  for (const row of rows) {
+    const key = (row[index] ?? "").trim();
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(row);
+    else groups.set(key, [row]);
+  }
+
+  return [...groups.entries()].map(([group, groupRows]) => ({
+    group,
+    columns: summarizeRows(headers, groupRows),
+  }));
+}
+
+interface Table {
+  headers: string[];
+  rows: string[][];
+}
+
+function readTable(csv: string): Table {
+  const parsed = parseCsv(csv);
+  const rawHeaders = parsed[0];
+  if (rawHeaders === undefined) {
+    throw new Error("CSV file must contain a header row.");
+  }
+
+  const seen = new Set<string>();
+  const headers = rawHeaders.map((header, index) => {
+    const name = header.trim();
+    if (name === "") throw new Error(`Column ${index + 1} has an empty header.`);
+    if (seen.has(name)) throw new Error(`Duplicate column name: ${JSON.stringify(name)}.`);
+    seen.add(name);
+    return name;
+  });
+  return { headers, rows: parsed.slice(1) };
+}
+
+function summarizeRows(headers: readonly string[], rows: readonly string[][]): ColumnStats[] {
+  return headers.map((column, index) => summarize(column, rows.map((row) => row[index] ?? "")));
+}
+
+// Empty and whitespace-only cells are ignored. distinct keeps the raw text, so
+// surrounding spaces count. Numeric stats use finite decimals only.
+function summarize(column: string, values: readonly string[]): ColumnStats {
+  let count = 0;
+  const distinct = new Set<string>();
+  const numbers: number[] = [];
+
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (trimmed === "") continue;
+    count += 1;
+    distinct.add(value);
+    if (!DECIMAL.test(trimmed)) continue;
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric)) continue;
+    numbers.push(numeric);
+  }
+
+  return {
+    column,
+    count,
+    mean: meanOf(numbers),
+    median: medianOf(numbers),
+    min: extreme(numbers, "min"),
+    max: extreme(numbers, "max"),
+    distinct: distinct.size,
+  };
+}
+
+function extreme(values: readonly number[], which: "min" | "max"): number | null {
+  if (values.length === 0) return null;
+  let chosen = values[0]!;
+  for (let i = 1; i < values.length; i++) {
+    const value = values[i]!;
+    if (which === "min" ? value < chosen : value > chosen) chosen = value;
+  }
+  return finish(chosen);
+}
+
+// A running mean stays accurate for ordinary values. Subtracting opposites near
+// the ends of the finite range overflows, so mix the two terms separately then.
+function meanOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  let mean = 0;
+  for (let i = 0; i < values.length; i++) {
+    const numeric = values[i]!;
+    const count = i + 1;
+    const difference = numeric - mean;
+    mean = Number.isFinite(difference)
+      ? mean + difference / count
+      : mean * ((count - 1) / count) + numeric / count;
+  }
+  return finish(mean);
+}
+
+// Middle value, or the average of the two middle values when the count is even.
+function medianOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort(compareNumbers);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return finish(sorted[mid]!);
+  return finish(average(sorted[mid - 1]!, sorted[mid]!));
+}
+
+function average(left: number, right: number): number {
+  const difference = right - left;
+  return Number.isFinite(difference) ? left + difference / 2 : left / 2 + right / 2;
+}
+
+function compareNumbers(left: number, right: number): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function finish(value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  return Object.is(value, -0) ? 0 : value;
+}
