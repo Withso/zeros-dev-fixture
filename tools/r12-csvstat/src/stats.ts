@@ -5,7 +5,9 @@ export interface ColumnStats {
   count: number;
   sum: number | null;
   mean: number | null;
+  q1: number | null;
   median: number | null;
+  q3: number | null;
   stdev: number | null;
   min: number | null;
   max: number | null;
@@ -118,12 +120,15 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     numbers.push(numeric);
   }
 
+  const quartiles = quartilesOf(numbers);
   return {
     column,
     count,
     sum: sumOf(numbers),
     mean: meanOf(numbers),
+    q1: quartiles.q1,
     median: medianOf(numbers),
+    q3: quartiles.q3,
     stdev: stdevOf(numbers),
     min: extreme(numbers, "min"),
     max: extreme(numbers, "max"),
@@ -189,6 +194,21 @@ function meanOf(values: readonly number[]): number | null {
       : mean * ((count - 1) / count) + numeric / count;
   }
   return finish(mean);
+}
+
+// q1 and q3 are the medians of the lower and upper halves. An odd count greater
+// than one leaves the middle value out of both halves. One number is both.
+function quartilesOf(values: readonly number[]): { q1: number | null; q3: number | null } {
+  if (values.length === 0) return { q1: null, q3: null };
+  if (values.length === 1) {
+    const only = medianOf(values);
+    return { q1: only, q3: only };
+  }
+  const sorted = [...values].sort(compareNumbers);
+  const mid = Math.floor(sorted.length / 2);
+  const lower = sorted.slice(0, mid);
+  const upper = sorted.length % 2 === 0 ? sorted.slice(mid) : sorted.slice(mid + 1);
+  return { q1: medianOf(lower), q3: medianOf(upper) };
 }
 
 // Middle value, or the average of the two middle values when the count is even.

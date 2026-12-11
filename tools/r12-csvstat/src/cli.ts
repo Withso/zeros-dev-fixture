@@ -4,17 +4,20 @@ import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "./stats.t
 
 const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] [-d <delim>] <file>
 
-Print count, sum, mean, median, stdev, min, max, distinct, mode, and freq for each column of a CSV file.
+Print count, sum, mean, q1, median, q3, stdev, min, max, distinct, mode, and freq for each column of a CSV file.
 The first row is the header. Pass - to read standard input.
 
 count is the number of nonempty cells. distinct is how many different nonempty
 cell texts appear; surrounding whitespace stays part of the text. Empty and
-whitespace-only cells are ignored. sum, mean, median, stdev, min, and max cover
+whitespace-only cells are ignored. sum, mean, q1, median, q3, stdev, min, and max cover
 finite numbers (signs, decimals, and scientific notation) and print "-" when the
 column has none. Median is the middle value, or the average of the two middle
-values when the count is even. sum is the total of those numbers. stdev is the
-population standard deviation, so one number has deviation 0. Both are "-" when
-they are not finite. Other text still counts toward count and distinct.
+values when the count is even. q1 and q3 are the medians of the lower and upper
+halves. When the count is odd and greater than one, the middle value is left
+out of both halves. A single number is both quartiles. sum is the total of those
+numbers. stdev is the population standard deviation, so one number has deviation
+0. Both are "-" when they are not finite. Other text still counts toward count
+and distinct.
 mode is the nonempty cell text that appears most often, and freq is how many
 times it appears. A tie keeps the text that showed up first. Both are "-" when
 the column has no nonempty cells.
