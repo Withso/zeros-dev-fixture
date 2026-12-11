@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, time, speed, volume, area, and data converter."""
+"""Tests for the length, mass, temperature, time, speed, volume, area, data, and energy converter."""
 
 import contextlib
 import io
@@ -147,6 +147,16 @@ EXPECTED_LIST = (
     "  MiB   mebibyte\n"
     "  GiB   gibibyte\n"
     "  TiB   tebibyte\n"
+    "\n"
+    "energy\n"
+    "  J     joule\n"
+    "  kJ    kilojoule\n"
+    "  MJ    megajoule\n"
+    "  cal   calorie\n"
+    "  kcal  kilocalorie\n"
+    "  Wh    watt hour\n"
+    "  kWh   kilowatt hour\n"
+    "  BTU   british thermal unit\n"
 )
 
 
@@ -228,6 +238,7 @@ class CatalogTests(unittest.TestCase):
                 "mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2",
                 "bit", "byte", "kbit", "Mbit", "Gbit", "kB", "MB", "GB", "TB",
                 "KiB", "MiB", "GiB", "TiB",
+                "J", "kJ", "MJ", "cal", "kcal", "Wh", "kWh", "BTU",
             ],
         )
         factors = {
@@ -282,7 +293,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 70)
+        self.assertEqual(len(payload), 78)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -293,8 +304,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: energy"):
-            units.list_units("energy")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: pressure"):
+            units.list_units("pressure")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -705,6 +716,64 @@ class DataTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "data").stdout)
 
 
+class EnergyTests(unittest.TestCase):
+    def test_exact_energy_ratios(self):
+        cases = (
+            ("1", "kJ", "J", "1000"),
+            ("1", "MJ", "kJ", "1000"),
+            ("1", "cal", "J", "4.184"),
+            ("1", "kcal", "cal", "1000"),
+            ("1", "kcal", "J", "4184"),
+            ("1", "kcal", "kJ", "4.184"),
+            ("1", "Wh", "J", "3600"),
+            ("1", "kWh", "Wh", "1000"),
+            ("1", "kWh", "J", "3600000"),
+            ("1", "kWh", "MJ", "3.6"),
+            ("1", "BTU", "J", "1055.05585262"),
+            ("1", "kWh", "kcal", "860.420650096"),
+            ("1", "BTU", "kcal", "0.252164400722"),
+            ("1", "watt-hour", "kJ", "3.6"),
+            ("1", "kilowatt hour", "MJ", "3.6"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "energy")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_calorie_in_watt_hours_is_rounded(self):
+        self.assertEqual(units.convert("1", "cal", "Wh").value, "0.00116222222222")
+
+    def test_energy_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("J").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kJ").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MJ").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("cal").factor, Decimal("4.184"))
+        self.assertEqual(units.resolve_unit("kcal").factor, Decimal(4184))
+        self.assertEqual(units.resolve_unit("Wh").factor, Decimal(3600))
+        self.assertEqual(units.resolve_unit("kWh").factor, Decimal(3600000))
+        self.assertEqual(units.resolve_unit("BTU").factor, Decimal("1055.05585262"))
+        for unit in units.list_units("energy"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("btu"), units.resolve_unit("BTU"))
+        self.assertIs(units.resolve_unit("Calorie"), units.resolve_unit("cal"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert J \(energy\) to s \(time\)"):
+            units.convert("1", "J", "s")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not energy"):
+            units.convert("1", "kWh", "J", delta=True)
+
+    def test_cli_energy(self):
+        self.assertEqual(run_cli("1", "kWh", "MJ").stdout, "3.6\n")
+        self.assertEqual(run_cli("1", "kcal", "to", "J").stdout, "4184\n")
+        self.assertEqual(run_cli("1", "BTU", "J").stdout, "1055.05585262\n")
+        listed = run_cli("list", "energy")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("energy")))
+        self.assertEqual(listed.stdout, run_cli("--list", "energy").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -768,7 +837,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "energy"), "unknown quantity: energy"),
+            (("--list", "pressure"), "unknown quantity: pressure"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -827,7 +896,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "energy"), "unknown quantity: energy"),
+            (("list", "pressure"), "unknown quantity: pressure"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
