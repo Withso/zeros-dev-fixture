@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, and energy.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, and pressure.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -33,7 +33,18 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume", "area", "data", "energy")
+QUANTITIES = (
+    "length",
+    "mass",
+    "temperature",
+    "time",
+    "speed",
+    "volume",
+    "area",
+    "data",
+    "energy",
+    "pressure",
+)
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -71,6 +82,9 @@ _BTU_J = Decimal("1055.05585262")
 _POUND_KG = Decimal("0.45359237")
 _OUNCE_KG = _POUND_KG / Decimal(16)
 _STONE_KG = _POUND_KG * Decimal(14)
+# Standard gravity makes one pound-force 0.45359237 kg * 9.80665 m/s^2.
+_STANDARD_GRAVITY = Decimal("9.80665")
+_POUND_FORCE_N = _POUND_KG * _STANDARD_GRAVITY
 
 _MINUTE_S = Decimal(60)
 _HOUR_S = _MINUTE_S * 60
@@ -100,8 +114,9 @@ examples:
   units.py 1 ac m2
   units.py 1 MiB MB
   units.py 1 kWh MJ
+  units.py 1 atm bar
   units.py list
-  units.py list energy
+  units.py list pressure
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -113,6 +128,7 @@ Volume uses cubic metres. Litres are metric, and gallons are US liquid gallons.
 Area uses square metres. An acre is 43560 square feet.
 Data uses bytes. kB is 1000 bytes and KiB is 1024. Megabits are written Mbit.
 Energy uses joules. A calorie is 4.184 J, and a kilowatt hour is 3.6 MJ.
+Pressure uses pascals. One atmosphere is 101325 Pa, and one torr is 1/760 of that.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -128,7 +144,7 @@ class Unit:
     """One named unit.
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
-    seconds, metres per second, cubic metres, square metres, bytes, or joules.
+    seconds, metres per second, cubic metres, square metres, bytes, joules, or pascals.
     ``per`` is 1 except when a speed is defined per hour. Temperature units
     have no factor because the scales use offsets.
     """
@@ -383,6 +399,43 @@ _UNITS: tuple[Unit, ...] = (
     _unit("Wh", "watt hour", "energy", _WATT_HOUR_J, "watt-hour", "watt hours"),
     _unit("kWh", "kilowatt hour", "energy", _KILOWATT_HOUR_J, "kilowatt-hour", "kilowatt hours"),
     _unit("BTU", "british thermal unit", "energy", _BTU_J, "british thermal units"),
+    _unit("Pa", "pascal", "pressure", "1", "pascals"),
+    _unit("hPa", "hectopascal", "pressure", "100", "hectopascals"),
+    _unit("kPa", "kilopascal", "pressure", "1000", "kilopascals"),
+    _unit("MPa", "megapascal", "pressure", "1000000", "megapascals"),
+    _unit("bar", "bar", "pressure", "100000", "bars"),
+    _unit("mbar", "millibar", "pressure", "100", "millibars"),
+    _unit("atm", "atmosphere", "pressure", "101325", "atmospheres"),
+    _unit(
+        "torr",
+        "torr",
+        "pressure",
+        "101325",
+        "torrs",
+        "mmHg",
+        "millimetre of mercury",
+        "millimetres of mercury",
+        "millimeter of mercury",
+        "millimeters of mercury",
+        per=760,
+    ),
+    _unit(
+        "inHg",
+        "inch of mercury",
+        "pressure",
+        Decimal("25.4") * Decimal(101325),
+        "inches of mercury",
+        per=760,
+    ),
+    _unit(
+        "psi",
+        "pound-force per square inch",
+        "pressure",
+        _POUND_FORCE_N,
+        "pounds per square inch",
+        "pound per square inch",
+        per=_SQUARE_INCH_M2,
+    ),
 )
 
 
@@ -756,7 +809,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, volume, area, data, or energy",
+        help=(
+            "same as the list command; QUANTITY is length, mass, temperature, "
+            "time, speed, volume, area, data, energy, or pressure"
+        ),
     )
     parser.add_argument(
         "terms",
