@@ -11,6 +11,8 @@ Commands:
         Show the trial balance
   account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]
         Show one account's postings and running balance
+  find <text> [--account <name>] [--month <YYYY-MM>]
+        Show entries whose description contains the text
   report <YYYY-MM>
         Show journal lines and account activity for a month (also: report --month <YYYY-MM>)
   export [--month <YYYY-MM>]

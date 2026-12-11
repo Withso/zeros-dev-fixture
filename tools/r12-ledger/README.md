@@ -206,6 +206,16 @@ Total                            5500.50  1200.00  4300.50 DR
 
 January cash received 5000.00 and 500.50 and paid 1200.00, so the ending debit balance is 4300.50. An account with no selected postings prints `No postings for Assets:Cash.` A range with no rows names the dates. `account` does not create or rewrite the ledger.
 
+## Find entries
+
+`find <text>` lists journal lines whose description contains that text. The match is case-sensitive. Separate words are joined, so `find January rent` searches for `January rent`. `--month` keeps one calendar month. `--account` keeps entries that post to that account and prints only that account's lines. Results follow date, then id.
+
+```sh
+node src/cli.ts --file ./year.json find rent --account Assets:Cash
+```
+
+A ledger with no matches prints `No matching entries.` `find` does not create or rewrite the ledger.
+
 ## Storage
 
 Resolution order:
@@ -214,7 +224,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`account`, `balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry.
+`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 

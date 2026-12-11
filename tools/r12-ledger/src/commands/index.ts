@@ -2,6 +2,7 @@ import { accountCommand } from "./account.ts";
 import { addCommand } from "./add.ts";
 import { balanceCommand } from "./balance.ts";
 import { exportCommand } from "./export.ts";
+import { findCommand } from "./find.ts";
 import { importCommand } from "./import.ts";
 import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
@@ -12,6 +13,7 @@ export const ledgerCommands = {
   balance: balanceCommand,
   report: reportCommand,
   export: exportCommand,
+  find: findCommand,
   import: importCommand,
   reverse: reverseCommand,
 } as const;
