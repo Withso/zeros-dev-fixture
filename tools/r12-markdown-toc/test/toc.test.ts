@@ -146,6 +146,43 @@ describe("headings", () => {
     assert.throws(() => updateMarkdown(input, { maxDepth: 0 }), /maximum list depth/);
   });
 
+  test("numbers nested lists and omits headings that match an exclude pattern", () => {
+    const input = doc(["# Keep", "", "## Two", "", "### Three", "", "## **Draft** notes", "", "## Keep"]);
+    const numbered = updateMarkdown(input, { tocStyle: "numbers", exclude: ["Draft"] });
+    assert.equal(
+      numbered.markdown,
+      doc([
+        "# Keep",
+        "",
+        DEFAULT_START,
+        "1. [Keep](#keep)",
+        "   1. [Two](#two)",
+        "      1. [Three](#three)",
+        "   2. [Keep](#keep-1)",
+        DEFAULT_END,
+        "",
+        "## Two",
+        "",
+        "### Three",
+        "",
+        "## **Draft** notes",
+        "",
+        "## Keep",
+      ]),
+    );
+    assert.deepEqual(
+      updateMarkdown(doc(["# Draft", "## Draft notes"]), { exclude: ["^Draft$"] }).headings.map((heading) => heading.slug),
+      ["draft-notes"],
+    );
+    assert.deepEqual(
+      updateMarkdown(doc(["# Alpha"]), { exclude: ["alpha"] }).headings.map((heading) => heading.text),
+      ["Alpha"],
+    );
+    assert.throws(() => updateMarkdown("# T\n", { exclude: ["["] }), /not a valid regular expression/);
+    assert.throws(() => updateMarkdown("# T\n", { exclude: [""] }), /must not be empty/);
+    assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);
+  });
+
   test("indents from the shallowest heading that --max-depth keeps", () => {
     const input = doc(["# Notes", "", "## Notes", "", "### Notes", "", "#### Extra"]);
     expectUpdate(

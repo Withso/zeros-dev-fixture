@@ -39,6 +39,8 @@ describe("command line", () => {
         assert.match(text, /Usage: r12-markdown-toc/);
         assert.match(text, /--check/);
         assert.match(text, /--max-depth <N>/);
+        assert.match(text, /--toc-style <name>/);
+        assert.match(text, /--exclude <pattern>/);
         assert.match(text, /Repeated slugs end in -1/);
         assert.match(text, /out of date/);
       },
@@ -92,6 +94,28 @@ describe("command line", () => {
     });
     assert.equal(rejected, 1);
     assert.match(bad, /--max-depth expects an integer from 1 to 6, got 0/);
+    let styleReads = 0;
+    let style = "";
+    const badStyle = main(["--toc-style", "ordered", "a.md"], {
+      readFile(): string {
+        styleReads += 1;
+        return "# A\n";
+      },
+      writeStdout(): void {},
+      writeStderr(text: string): void {
+        style += text;
+      },
+      writeFile(): void {
+        styleReads += 1;
+      },
+    });
+    assert.equal(badStyle, 1);
+    assert.equal(styleReads, 0);
+    assert.match(style, /--toc-style expects bullets or numbers, got ordered/);
+    const parsed = parseArgs(["--toc-style", "bullets", "--toc-style=numbers", "--exclude", "Draft", "--exclude=^Old$", "a.md"]);
+    assert.equal(parsed.tocStyle, "numbers");
+    assert.deepEqual(parsed.exclude, ["Draft", "^Old$"]);
+    assert.equal(parseArgs(["a.md"]).tocStyle, "bullets");
   });
 
   test("--check reports a stale file and leaves it unchanged", () => {
@@ -172,6 +196,24 @@ describe("command line", () => {
     assert.match(result.stdout, /\[Two again\]\(#two-again\)/);
     assert.doesNotMatch(result.stdout, /#three/);
     assert.equal(readFileSync(nested, "utf8"), source);
+  });
+
+  test("--toc-style numbers and --exclude change the printed list", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r12-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = "# Keep\n\n## Draft\n\n## Public\n";
+      writeFileSync(path, original);
+      const result = runCli(["--stdout", "--toc-style", "numbers", "--exclude", "^Draft$", path]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, updateMarkdown(original, { tocStyle: "numbers", exclude: ["^Draft$"] }).markdown);
+      assert.match(result.stdout, /1\. \[Keep\]\(#keep\)/);
+      assert.match(result.stdout, /1\. \[Public\]\(#public\)/);
+      assert.doesNotMatch(result.stdout, /\[Draft\]/);
+      assert.equal(readFileSync(path, "utf8"), original);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("--max-depth rewrites the list and --check uses that depth", () => {
