@@ -23,6 +23,7 @@ from r12_cron import (  # noqa: E402
     parse,
     previous_runs,
     runs_between,
+    runs_without,
     time_until,
     validate_text,
 )
@@ -1957,6 +1958,145 @@ class BothCliTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         payload = json.loads(result.stdout)
         self.assertEqual(payload["expressions"], ["@daily", "nope"])
+        self.assertEqual(payload["error"]["field"], "expression")
+
+
+class WithoutTests(unittest.TestCase):
+    def test_weekdays_without_mondays(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = runs_without("0 9 * * 1-5", "0 9 * * MON", 4, tz="UTC", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T09:00:00+00:00",
+                "2026-01-02T09:00:00+00:00",
+                "2026-01-06T09:00:00+00:00",
+                "2026-01-07T09:00:00+00:00",
+            ],
+        )
+        for run in runs:
+            self.assertTrue(is_run("0 9 * * 1-5", run, tz="UTC"))
+            self.assertFalse(is_run("0 9 * * MON", run, tz="UTC"))
+
+    def test_same_schedule_has_nothing_left(self):
+        with self.assertRaises(CronError) as caught:
+            runs_without(
+                "@hourly",
+                "0 * * * *",
+                1,
+                tz="UTC",
+                start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+        self.assertEqual(caught.exception.field, "expression")
+        self.assertIn("found 0 run", str(caught.exception))
+
+    def test_subset_never_escapes_the_wider_schedule(self):
+        with self.assertRaises(CronError):
+            runs_without(
+                "0 9 * * MON",
+                "0 9 * * 1-5",
+                1,
+                tz="UTC",
+                start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+
+    def test_inclusive_keeps_a_run_the_other_misses(self):
+        start = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+        runs = runs_without("0 9 * * 1-5", "0 9 * * MON", 1, tz="UTC", start=start, inclusive=True)
+        self.assertEqual(_stamp(runs[0]), "2026-01-01T09:00:00+00:00")
+
+    def test_fall_back_skips_only_the_matching_fold(self):
+        start = datetime.fromisoformat("2026-11-01T01:29:00-04:00")
+        runs = runs_without("* * * * *", "30 1 * * *", 3, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-11-01T01:29:00-04:00",
+                "2026-11-01T01:31:00-04:00",
+                "2026-11-01T01:32:00-04:00",
+            ],
+        )
+        later = datetime.fromisoformat("2026-11-01T01:29:00-05:00")
+        second = runs_without("* * * * *", "30 1 * * *", 3, tz="America/New_York", start=later, inclusive=True)
+        self.assertEqual(
+            [_stamp(run) for run in second],
+            [
+                "2026-11-01T01:29:00-05:00",
+                "2026-11-01T01:31:00-05:00",
+                "2026-11-01T01:32:00-05:00",
+            ],
+        )
+
+    def test_spring_forward_drops_the_excluded_minute_after_the_gap(self):
+        start = datetime.fromisoformat("2026-03-08T01:59:00-05:00")
+        runs = runs_without("* * * * *", "0 3 * * *", 2, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-03-08T01:59:00-05:00", "2026-03-08T03:01:00-04:00"],
+        )
+
+
+class WithoutCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_without(self):
+        result = self._run(
+            "without",
+            "0 9 * * 1-5",
+            "0 9 * * MON",
+            "-n",
+            "2",
+            "--from",
+            "2026-01-01T00:00:00Z",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["2026-01-01T09:00:00+00:00", "2026-01-02T09:00:00+00:00"],
+        )
+
+    def test_cli_without_json(self):
+        result = self._run(
+            "without",
+            "0 9 * * 1-5",
+            "0 9 * * MON",
+            "--count",
+            "1",
+            "--from",
+            "2026-01-01T09:00:00Z",
+            "--inclusive",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expressions": ["0 9 * * 1-5", "0 9 * * MON"],
+                "timezone": "UTC",
+                "runs": ["2026-01-01T09:00:00+00:00"],
+            },
+        )
+
+    def test_cli_without_bad_expression(self):
+        result = self._run(
+            "without",
+            "nope",
+            "@daily",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expressions"], ["nope", "@daily"])
         self.assertEqual(payload["error"]["field"], "expression")
 
 

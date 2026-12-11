@@ -451,6 +451,74 @@ def common_runs(
     return found
 
 
+def runs_without(
+    left: str,
+    right: str,
+    count: int,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> list[datetime]:
+    """Return the next ``count`` runs of ``left`` that ``right`` does not also match.
+
+    ``start`` defaults to the current time. A naive ``start`` is read in
+    ``tz``. A run at exactly ``start`` is included only when ``inclusive`` is
+    true. A daylight-saving gap is not a run of either expression. Both copies
+    of a repeated hour are considered separately.
+    """
+    _check_count(count)
+    left_schedule = parse(left)
+    right_schedule = parse(right)
+    if _same_schedule(left_schedule, right_schedule):
+        raise _labeled(
+            f"found 0 run(s) of {left!r} outside {right!r}",
+            "expression",
+        )
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    try:
+        horizon = _as_utc(moment) + MAX_GAP * count
+    except OverflowError:
+        horizon = datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc)
+
+    found: list[datetime] = []
+    cursor = moment
+    include = inclusive
+    while len(found) < count:
+        run = next_runs(left, 1, tz=zone, start=cursor, inclusive=include)[0]
+        if _as_utc(run) > horizon:
+            break
+        if not is_run(right, run, tz=zone):
+            found.append(run)
+        cursor = run
+        include = False
+    if len(found) < count:
+        raise _labeled(
+            f"found {len(found)} run(s) of {left!r} outside {right!r}",
+            "expression",
+        )
+    return found
+
+
+def _same_schedule(left: CronSchedule, right: CronSchedule) -> bool:
+    """Return whether two schedules fire at the same instants."""
+    return (
+        left.minutes == right.minutes
+        and left.hours == right.hours
+        and left.days_of_month == right.days_of_month
+        and left.months == right.months
+        and left.days_of_week == right.days_of_week
+        and left.dom_unrestricted == right.dom_unrestricted
+        and left.dow_unrestricted == right.dow_unrestricted
+        and left.dom_last == right.dom_last
+        and left.dom_last_offsets == right.dom_last_offsets
+        and left.dom_nearest_weekdays == right.dom_nearest_weekdays
+        and left.dom_last_weekday == right.dom_last_weekday
+        and left.dow_last == right.dow_last
+        and left.dow_nth == right.dow_nth
+    )
+
+
 def format_duration(delta: timedelta) -> str:
     """Format ``delta`` as a compact ``1d2h3m4s`` span.
 
@@ -564,6 +632,8 @@ def main(argv: list[str] | None = None) -> int:
         return _until_command(args[1:])
     if args and args[0] == "both":
         return _both_command(args[1:])
+    if args and args[0] == "without":
+        return _without_command(args[1:])
     return _next_command(args)
 
 
@@ -902,6 +972,71 @@ def _both_command(argv: list[str]) -> int:
     return 0
 
 
+def _without_command(argv: list[str]) -> int:
+    """Print runs of the first expression that the second does not also match."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron without",
+        description="Print runs of one cron expression that another does not match.",
+    )
+    parser.add_argument("left", help="expression whose runs are listed")
+    parser.add_argument("right", help="expression whose runs are removed")
+    parser.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        default=5,
+        help="how many run times to print (default: 5)",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone both expressions are evaluated in (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="include the start instant when only the first expression runs then",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        runs = runs_without(
+            args.left,
+            args.right,
+            args.count,
+            tz=zone,
+            start=moment,
+            inclusive=args.inclusive,
+        )
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expressions": [args.left, args.right], "timezone": args.tz},
+        )
+        return 2
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json(
+            {
+                "expressions": [args.left, args.right],
+                "timezone": args.tz,
+                "runs": stamps,
+            }
+        )
+    else:
+        for stamp in stamps:
+            print(stamp)
+    return 0
+
+
 def _until_command(argv: list[str]) -> int:
     """Print the next run and the real time remaining until it."""
     parser = argparse.ArgumentParser(
@@ -987,6 +1122,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
             "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
+            "  r12-cron without '0 9 * * 1-5' '0 9 * * MON' -n 4 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
