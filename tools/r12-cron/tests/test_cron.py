@@ -793,5 +793,207 @@ class ExplainTests(unittest.TestCase):
                     explain(expression)
 
 
+def _at_midnight(dates: list[str]) -> list[str]:
+    return [f"{day}T00:00:00+00:00" for day in dates]
+
+
+class ModifierTests(unittest.TestCase):
+    def _runs(self, expression: str, start: str, count: int = 5) -> list[str]:
+        runs = next_runs(expression, count, tz="UTC", start=datetime.fromisoformat(start))
+        return [_stamp(run) for run in runs]
+
+    def test_parsed_modifier_fields(self):
+        schedule = parse("0 0 15W,L-2 * 5#3,FRIL")
+        self.assertEqual(schedule.days_of_month, frozenset())
+        self.assertEqual(schedule.dom_nearest_weekdays, frozenset({15}))
+        self.assertEqual(schedule.dom_last_offsets, frozenset({2}))
+        self.assertFalse(schedule.dom_last)
+        self.assertEqual(schedule.dow_nth, frozenset({(5, 3)}))
+        self.assertEqual(schedule.dow_last, frozenset({5}))
+        self.assertFalse(schedule.dom_unrestricted)
+        self.assertFalse(schedule.dow_unrestricted)
+
+    def test_last_day_of_month(self):
+        self.assertEqual(
+            self._runs("0 0 L * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"]),
+        )
+
+    def test_last_day_of_february_includes_leap_day(self):
+        self.assertEqual(
+            self._runs("0 0 L 2 *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-02-28", "2027-02-28", "2028-02-29", "2029-02-28", "2030-02-28"]),
+        )
+
+    def test_offset_from_last_day(self):
+        self.assertEqual(
+            self._runs("0 0 L-3 * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-28", "2026-02-25", "2026-03-28", "2026-04-27", "2026-05-28"]),
+        )
+        self.assertEqual(
+            self._runs("0 0 L-2 2 *", "2026-01-01T00:00:00", 3),
+            _at_midnight(["2026-02-26", "2027-02-26", "2028-02-27"]),
+        )
+
+    def test_last_weekday_of_month(self):
+        self.assertEqual(
+            self._runs("0 0 LW * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-30", "2026-02-27", "2026-03-31", "2026-04-30", "2026-05-29"]),
+        )
+
+    def test_nearest_weekday_stays_inside_the_month(self):
+        self.assertEqual(
+            self._runs("0 0 1W * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-02-02", "2026-03-02", "2026-04-01", "2026-05-01", "2026-06-01"]),
+        )
+        # August 1 2026 is Saturday, so 1W is Monday the 3rd, not the previous Friday.
+        self.assertEqual(
+            self._runs("0 0 1W 8 *", "2026-01-01T00:00:00", 3),
+            _at_midnight(["2026-08-03", "2027-08-02", "2028-08-01"]),
+        )
+        self.assertEqual(
+            self._runs("0 0 15W * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-15", "2026-02-16", "2026-03-16", "2026-04-15", "2026-05-15"]),
+        )
+        # May 31 2026 is Sunday, so the nearest weekday is Friday the 29th.
+        self.assertEqual(
+            self._runs("0 0 31W * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-30", "2026-03-31", "2026-05-29", "2026-07-31", "2026-08-31"]),
+        )
+
+    def test_missing_day_never_runs(self):
+        with self.assertRaises(CronError):
+            next_runs("0 0 31W 2 *", 1, tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    def test_nth_and_last_weekday(self):
+        self.assertEqual(
+            self._runs("0 12 * * 5#3", "2026-01-01T00:00:00"),
+            [
+                "2026-01-16T12:00:00+00:00",
+                "2026-02-20T12:00:00+00:00",
+                "2026-03-20T12:00:00+00:00",
+                "2026-04-17T12:00:00+00:00",
+                "2026-05-15T12:00:00+00:00",
+            ],
+        )
+        self.assertEqual(
+            self._runs("0 0 * * 5L", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-30", "2026-02-27", "2026-03-27", "2026-04-24", "2026-05-29"]),
+        )
+        self.assertEqual(
+            self._runs("0 0 * * 5#5", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-30", "2026-05-29", "2026-07-31", "2026-10-30", "2027-01-29"]),
+        )
+        self.assertEqual(
+            self._runs("0 12 * * MON#1", "2026-01-01T00:00:00"),
+            [
+                "2026-01-05T12:00:00+00:00",
+                "2026-02-02T12:00:00+00:00",
+                "2026-03-02T12:00:00+00:00",
+                "2026-04-06T12:00:00+00:00",
+                "2026-05-04T12:00:00+00:00",
+            ],
+        )
+
+    def test_dom_or_dow_modifiers(self):
+        self.assertEqual(
+            self._runs("0 0 L * 5", "2026-01-01T00:00:00", 6),
+            _at_midnight(["2026-01-02", "2026-01-09", "2026-01-16", "2026-01-23", "2026-01-30", "2026-01-31"]),
+        )
+        self.assertEqual(
+            self._runs("0 0 15W * 5L", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-15", "2026-01-30", "2026-02-16", "2026-02-27", "2026-03-16"]),
+        )
+
+    def test_explicit_day_combined_with_last_day(self):
+        self.assertEqual(
+            self._runs("0 0 1,L * *", "2026-01-01T00:00:00"),
+            _at_midnight(["2026-01-31", "2026-02-01", "2026-02-28", "2026-03-01", "2026-03-31"]),
+        )
+
+    def test_modifier_time_of_day(self):
+        runs = next_runs("30 4 L * *", 1, tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(_stamp(runs[0]), "2026-01-31T04:30:00+00:00")
+
+    def test_spellings_match(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        pairs = (
+            ("0 0 l * *", "0 0 L * *"),
+            ("0 0 lw * *", "0 0 LW * *"),
+            ("0 12 * * fri#3", "0 12 * * 5#3"),
+            ("0 0 * * friL", "0 0 * * 5L"),
+            ("0 0 * * 7#1", "0 0 * * SUN#1"),
+            ("0 0 * * L", "0 0 * * 6"),
+            ("0 0 L * ?", "0 0 L * *"),
+        )
+        for left, right in pairs:
+            with self.subTest(left=left, right=right):
+                self.assertEqual(
+                    next_runs(left, 4, tz="UTC", start=start),
+                    next_runs(right, 4, tz="UTC", start=start),
+                )
+                self.assertEqual(explain(left), explain(right))
+
+    def test_modifier_explanations(self):
+        cases = {
+            "0 0 L * *": "At 12:00 AM on the last day of the month.",
+            "0 0 L 2 *": "At 12:00 AM on the last day of February.",
+            "0 0 L JAN,MAR *": "At 12:00 AM on the last day of the month in January and March.",
+            "0 0 L-1 * *": "At 12:00 AM on the day before the last day of the month.",
+            "0 0 L-3 * *": "At 12:00 AM on the 3rd day before the last day of the month.",
+            "0 0 L-2 2 *": "At 12:00 AM on the 2nd day before the last day of February.",
+            "0 0 LW * *": "At 12:00 AM on the last weekday of the month.",
+            "0 0 LW 5 *": "At 12:00 AM on the last weekday of May.",
+            "0 0 15W * *": "At 12:00 AM on the nearest weekday to the 15th of the month.",
+            "0 0 1W 8 *": "At 12:00 AM on the nearest weekday to the 1st of August.",
+            "0 0 15W JAN,JUL *": "At 12:00 AM on the nearest weekday to the 15th of the month in January and July.",
+            "0 0 1W,15W * *": (
+                "At 12:00 AM on the nearest weekday to the 1st of the month "
+                "and the nearest weekday to the 15th of the month."
+            ),
+            "0 0 1,L * *": "At 12:00 AM on the 1st of the month and the last day of the month.",
+            "0 12 * * 5#3": "At 12:00 PM on the third Friday of the month.",
+            "0 0 * * 5L": "At 12:00 AM on the last Friday of the month.",
+            "0 0 * * MON#1": "At 12:00 AM on the first Monday of the month.",
+            "0 0 * 2 5#3": "At 12:00 AM on the third Friday of February.",
+            "0 0 * JAN,JUN 5L": "At 12:00 AM on the last Friday of the month in January and June.",
+            "0 0 * * L": "At 12:00 AM on Saturday.",
+            "0 0 L * 5": "At 12:00 AM on the last day of the month, or on Friday.",
+            "0 0 15W * 5L": (
+                "At 12:00 AM on the nearest weekday to the 15th of the month, "
+                "or on the last Friday of the month."
+            ),
+            "0 0 * * 5L,1L": "At 12:00 AM on the last Monday of the month and the last Friday of the month.",
+            "0 12 * * 5#1,1#1": (
+                "At 12:00 PM on the first Monday of the month and the first Friday of the month."
+            ),
+        }
+        for expression, expected in cases.items():
+            with self.subTest(expression=expression):
+                self.assertEqual(explain(expression), expected)
+
+    def test_invalid_modifiers(self):
+        samples = (
+            "0 0 W * *",
+            "0 0 0W * *",
+            "0 0 32W * *",
+            "0 0 L-0 * *",
+            "0 0 L-31 * *",
+            "0 0 L- * *",
+            "0 0 15W-1 * *",
+            "0 0 * * 5#6",
+            "0 0 * * 5#0",
+            "0 0 * * #3",
+            "0 0 * * 5#",
+            "0 0 * * 8L",
+            "0 0 * * 5##1",
+            "0 0 * * FRI#",
+        )
+        for expression in samples:
+            with self.subTest(expression=expression):
+                with self.assertRaises(CronError):
+                    parse(expression)
+
+
 if __name__ == "__main__":
     unittest.main()
