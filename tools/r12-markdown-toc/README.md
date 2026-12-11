@@ -55,6 +55,13 @@ one file. `--json` prints those results as JSON on standard output. A
 directory adds the `.md` files in that folder, sorted by name, and does not
 search subfolders.
 
+`--fix-links` rewrites a broken link that points at a heading in the same
+file. The replacement is the heading anchor with the smallest edit distance.
+When two anchors are equally close, the earlier heading wins. Links that
+already match, links to other files, images, and links inside code or the
+table of contents stay as they are. Each change is printed as
+`<file>:<line>: #old -> #new`. The file is written only when a link changes.
+
 `--stdout` prints the updated document and does not edit the file. `--check`
 prints nothing and exits 0 when every file is current. Otherwise it prints
 `<file>: table of contents is out of date` for each stale file and exits 1.
@@ -72,6 +79,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--format <name>` | With `--check`, report stale files as `json` or `markdown`, including why each one is out of date. |
 | `--lint` | Report skipped heading levels, empty headings, and duplicate titles across files. Do not write. |
 | `--json` | Print `--lint` results as JSON on standard output. |
+| `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |
 | `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--min-level <N>` | Smallest heading level to include, from 1 to 6. The default is 1. |

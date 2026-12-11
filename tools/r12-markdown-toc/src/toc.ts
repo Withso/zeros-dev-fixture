@@ -404,6 +404,318 @@ function duplicateTitles(files: readonly { file: string; headings: readonly RawH
   return extras;
 }
 
+export interface LinkFix {
+  /** 1-based line of the link that was rewritten. */
+  line: number;
+  /** Fragment as it appeared, without the leading "#". */
+  from: string;
+  /** Heading anchor that replaced it, without the leading "#". */
+  to: string;
+}
+
+export interface FixLinksResult {
+  markdown: string;
+  fixes: LinkFix[];
+}
+
+export function fixHeadingLinks(source: string, partial: Partial<TocOptions> = {}): FixLinksResult {
+  const options = resolveOptions({ ...partial, insertAfter: undefined });
+  assertOptions(options);
+  const document = splitDocument(source);
+  const scanned = scan(document.lines, options);
+  const slugs = assignSlugs(scanned.items).map((heading) => heading.slug);
+  const fixes: LinkFix[] = [];
+  let inFence: { char: "`" | "~"; length: number } | null = null;
+  let inComment = false;
+  let inRegion = false;
+  const frontEnd = frontMatterEnd(document.lines);
+  const lines = document.lines.map((line, index) => {
+    const trimmed = line.trim();
+    if (inRegion) {
+      if (trimmed === options.endMarker) {
+        inRegion = false;
+      }
+      return line;
+    }
+    if (index < frontEnd) {
+      return line;
+    }
+    if (inFence !== null) {
+      if (isFenceClose(line, inFence)) {
+        inFence = null;
+      }
+      return line;
+    }
+    const opened = fenceOpen(line);
+    if (opened !== null) {
+      inFence = opened;
+      return line;
+    }
+    if (trimmed === options.startMarker) {
+      inRegion = true;
+      return line;
+    }
+    if (/^(?: {4,}|\t)/.test(line)) {
+      return line;
+    }
+    const hidden = commentMask(line, inComment);
+    inComment = hidden.inComment;
+    if (hidden.mask.every(Boolean) && line.length > 0) {
+      return line;
+    }
+    const rewritten = rewriteHeadingLinks(line, slugs, hidden.mask);
+    for (const fix of rewritten.fixes) {
+      fixes.push({ line: index + 1, from: fix.from, to: fix.to });
+    }
+    return rewritten.text;
+  });
+  return { markdown: joinDocument(document, lines), fixes };
+}
+
+function commentMask(line: string, inComment: boolean): { mask: boolean[]; inComment: boolean } {
+  const mask = Array<boolean>(line.length).fill(false);
+  let comment = inComment;
+  let index = 0;
+  while (index < line.length) {
+    if (comment) {
+      const end = line.indexOf("-->", index);
+      const stop = end === -1 ? line.length : end + 3;
+      for (let cursor = index; cursor < stop; cursor += 1) {
+        mask[cursor] = true;
+      }
+      if (end === -1) {
+        return { mask, inComment: true };
+      }
+      comment = false;
+      index = end + 3;
+      continue;
+    }
+    const start = line.indexOf("<!--", index);
+    if (start === -1) {
+      return { mask, inComment: false };
+    }
+    comment = true;
+    index = start;
+  }
+  return { mask, inComment: comment };
+}
+
+function codeMask(line: string): boolean[] {
+  const mask = Array<boolean>(line.length).fill(false);
+  let index = 0;
+  while (index < line.length) {
+    if (line[index] !== "`") {
+      index += 1;
+      continue;
+    }
+    let length = 0;
+    while (line[index + length] === "`") {
+      length += 1;
+    }
+    const token = "`".repeat(length);
+    const close = line.indexOf(token, index + length);
+    const end = close === -1 ? line.length : close + length;
+    for (let cursor = index; cursor < end; cursor += 1) {
+      mask[cursor] = true;
+    }
+    index = end;
+  }
+  return mask;
+}
+
+function rewriteHeadingLinks(
+  line: string,
+  slugs: readonly string[],
+  hidden: readonly boolean[],
+): { text: string; fixes: Array<{ from: string; to: string }> } {
+  const reference = rewriteReference(line, slugs);
+  if (reference !== undefined) {
+    return reference;
+  }
+  const code = codeMask(line);
+  const fixes: Array<{ from: string; to: string }> = [];
+  const replacements: Array<{ start: number; end: number; text: string }> = [];
+  let index = 0;
+  while (index < line.length) {
+    if (line[index] !== "[" || hidden[index] === true || code[index] === true) {
+      index += 1;
+      continue;
+    }
+    const image = index > 0 && line[index - 1] === "!" && line[index - 2] !== "\\";
+    const link = readInlineLink(line, index);
+    if (link === undefined) {
+      index += 1;
+      continue;
+    }
+    if (!image) {
+      const fragment = headingFragment(link.dest);
+      const slug = fragment === undefined ? undefined : closestSlug(fragment, slugs);
+      if (fragment !== undefined && slug !== undefined) {
+        fixes.push({ from: fragment, to: slug });
+        replacements.push({ start: link.fragmentStart, end: link.fragmentEnd, text: slug });
+      }
+    }
+    index = link.end;
+  }
+  return { text: applyReplacements(line, replacements), fixes };
+}
+
+function rewriteReference(
+  line: string,
+  slugs: readonly string[],
+): { text: string; fixes: Array<{ from: string; to: string }> } | undefined {
+  const match = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<)?(#([^>\s]*))/.exec(line);
+  if (match === null || match[1] === undefined || match[3] === undefined || match[4] === undefined) {
+    return undefined;
+  }
+  const fragment = match[4];
+  const slug = closestSlug(fragment, slugs);
+  if (slug === undefined) {
+    return { text: line, fixes: [] };
+  }
+  const hash = match[1].length + (match[2]?.length ?? 0);
+  return {
+    text: applyReplacements(line, [{ start: hash + 1, end: hash + 1 + fragment.length, text: slug }]),
+    fixes: [{ from: fragment, to: slug }],
+  };
+}
+
+function readInlineLink(
+  line: string,
+  start: number,
+): { dest: string; fragmentStart: number; fragmentEnd: number; end: number } | undefined {
+  let index = start + 1;
+  let depth = 1;
+  while (index < line.length && depth > 0) {
+    if (line[index] === "\\") {
+      index += 2;
+      continue;
+    }
+    if (line[index] === "[") {
+      depth += 1;
+    } else if (line[index] === "]") {
+      depth -= 1;
+    }
+    if (depth > 0) {
+      index += 1;
+    }
+  }
+  if (depth !== 0 || line[index] !== "]") {
+    return undefined;
+  }
+  index += 1;
+  if (line[index] !== "(") {
+    return undefined;
+  }
+  index += 1;
+  let dest = "";
+  let destStart = index;
+  if (line[index] === "<") {
+    const close = line.indexOf(">", index + 1);
+    if (close === -1) {
+      return undefined;
+    }
+    dest = line.slice(index + 1, close);
+    destStart = index + 1;
+    index = close + 1;
+  } else {
+    destStart = index;
+    while (index < line.length && line[index] !== ")" && !/\s/.test(line[index] ?? "")) {
+      index += 1;
+    }
+    dest = line.slice(destStart, index);
+  }
+  while (index < line.length && /\s/.test(line[index] ?? "")) {
+    index += 1;
+  }
+  const quote = line[index];
+  if (quote === '"' || quote === "'") {
+    index += 1;
+    while (index < line.length && line[index] !== quote) {
+      index += line[index] === "\\" ? 2 : 1;
+    }
+    if (line[index] !== quote) {
+      return undefined;
+    }
+    index += 1;
+  } else if (quote === "(") {
+    index += 1;
+    while (index < line.length && line[index] !== ")") {
+      index += 1;
+    }
+    if (line[index] !== ")") {
+      return undefined;
+    }
+    index += 1;
+  }
+  while (index < line.length && /\s/.test(line[index] ?? "")) {
+    index += 1;
+  }
+  if (line[index] !== ")") {
+    return undefined;
+  }
+  return { dest, fragmentStart: destStart + 1, fragmentEnd: destStart + dest.length, end: index + 1 };
+}
+
+function headingFragment(destination: string): string | undefined {
+  if (!destination.startsWith("#") || destination.includes("/")) {
+    return undefined;
+  }
+  return destination.slice(1);
+}
+
+function closestSlug(fragment: string, slugs: readonly string[]): string | undefined {
+  const decoded = decodeFragment(fragment);
+  if (slugs.includes(fragment) || slugs.includes(decoded)) {
+    return undefined;
+  }
+  let best: string | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const slug of slugs) {
+    const distance = levenshtein(decoded, slug);
+    if (distance < bestDistance) {
+      best = slug;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function decodeFragment(fragment: string): string {
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
+}
+
+function levenshtein(left: string, right: string): number {
+  const a = Array.from(left);
+  const b = Array.from(right);
+  let previous = Array.from({ length: b.length + 1 }, (_unused, index) => index);
+  for (const row of a) {
+    const next = [previous[0] === undefined ? 1 : previous[0] + 1];
+    for (let column = 0; column < b.length; column += 1) {
+      const cost = row === b[column] ? 0 : 1;
+      const insert = (next[column] ?? 0) + 1;
+      const remove = (previous[column + 1] ?? 0) + 1;
+      const replace = (previous[column] ?? 0) + cost;
+      next.push(Math.min(insert, remove, replace));
+    }
+    previous = next;
+  }
+  return previous[b.length] ?? 0;
+}
+
+function applyReplacements(line: string, replacements: readonly { start: number; end: number; text: string }[]): string {
+  const ordered = [...replacements].sort((left, right) => right.start - left.start);
+  let text = line;
+  for (const replacement of ordered) {
+    text = text.slice(0, replacement.start) + replacement.text + text.slice(replacement.end);
+  }
+  return text;
+}
+
 function assignSlugs(items: readonly RawHeading[]): Heading[] {
   const occurrences = new Map<string, number>();
   return items.map((item) => {
