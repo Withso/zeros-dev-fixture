@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { formatGroups, formatGroupsJson, formatJson, formatTable } from "./format.ts";
 import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "./stats.ts";
 
-const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] <file>
+const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] [-d <delim>] <file>
 
 Print count, mean, median, min, max, and distinct for each column of a CSV file.
 The first row is the header. Pass - to read standard input.
@@ -20,7 +20,8 @@ whitespace removed, so a whitespace-only cell shares the blank group. --columns
 keeps only the named columns, in the order given. Repeat the option or separate
 names with commas; surrounding whitespace is ignored and a repeated name is
 reported once. --json prints the statistics as a JSON array. With --group-by,
-each element is {"group", "columns"}.
+each element is {"group", "columns"}. -d sets the field separator. The default
+is a comma; pass \\t for a tab.
 
 The header is required. Names must be unique and nonempty, and every row must
 have the same number of columns. Quoted commas, doubled quotes, and embedded
@@ -30,6 +31,7 @@ Options:
   --json                 Print JSON instead of a table
   --columns <name,...>   Columns to report, in this order
   --group-by <column>    Statistics for each value of this column
+  -d, --delimiter <c>    Field separator (default ,). Use \\t for a tab
   -h, --help             Show this help`;
 
 export interface RunOptions {
@@ -63,7 +65,7 @@ export async function run(argv: string[], opts: RunOptions = {}): Promise<number
   }
 
   try {
-    const rendered = render(text, parsed.json, parsed.groupBy, parsed.columns);
+    const rendered = render(text, parsed.json, parsed.groupBy, parsed.columns, parsed.delimiter);
     if (rendered === "") return 0;
     for (const line of rendered.split("\n")) out(line);
     return 0;
@@ -80,14 +82,15 @@ function render(
   json: boolean,
   groupBy: string | undefined,
   columns: readonly string[] | undefined,
+  delimiter: string,
 ): string {
   if (groupBy === undefined) {
-    const stats = pick(analyzeCsv(csv), columns);
+    const stats = pick(analyzeCsv(csv, delimiter), columns);
     return json ? formatJson(stats) : formatTable(stats);
   }
   // Validate the selection even when every group is empty.
-  if (columns !== undefined) selectColumns(analyzeCsv(csv), columns);
-  const groups = groupCsv(csv, groupBy).map((group) => ({
+  if (columns !== undefined) selectColumns(analyzeCsv(csv, delimiter), columns);
+  const groups = groupCsv(csv, groupBy, delimiter).map((group) => ({
     group: group.group,
     columns: pick(group.columns, columns),
   }));
@@ -103,6 +106,7 @@ interface ParsedArgs {
   json: boolean;
   groupBy?: string;
   columns?: string[];
+  delimiter: string;
 }
 
 function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; message: string } {
@@ -110,6 +114,8 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
   let json = false;
   let groupBy: string | undefined;
   let columns: string[] | undefined;
+  let delimiter = ",";
+  let sawDelimiter = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -124,6 +130,15 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
       if (names.some((name) => name === "")) return { ok: false, message: "--columns: empty column name" };
       columns ??= [];
       columns.push(...names);
+      continue;
+    }
+    const delimiterFlag = takeDelimiter(arg, argv[i + 1]);
+    if (delimiterFlag.kind === "invalid") return { ok: false, message: delimiterFlag.message };
+    if (delimiterFlag.kind === "value") {
+      if (sawDelimiter) return { ok: false, message: "--delimiter: specified more than once" };
+      sawDelimiter = true;
+      delimiter = delimiterFlag.delimiter;
+      if (delimiterFlag.consumedNext) i++;
       continue;
     }
     if (arg === "--group-by" || arg.startsWith("--group-by=")) {
@@ -144,7 +159,33 @@ function parseArgs(argv: string[]): { ok: true } & ParsedArgs | { ok: false; mes
     file = arg;
   }
   if (file === undefined) return { ok: false, message: "expected a CSV file" };
-  return { ok: true, file, json, groupBy, columns };
+  return { ok: true, file, json, groupBy, columns, delimiter };
+}
+
+function takeDelimiter(
+  arg: string,
+  next: string | undefined,
+): { kind: "no" } | { kind: "value"; delimiter: string; consumedNext: boolean } | { kind: "invalid"; message: string } {
+  let flag: string;
+  let raw: string | undefined;
+  let consumedNext = false;
+  if (arg === "--delimiter" || arg.startsWith("--delimiter=")) {
+    flag = "--delimiter";
+    raw = arg === "--delimiter" ? next : arg.slice("--delimiter=".length);
+    consumedNext = arg === "--delimiter";
+  } else if (arg === "-d" || (arg.startsWith("-d") && !arg.startsWith("--"))) {
+    flag = "-d";
+    raw = arg === "-d" ? next : arg.slice(2);
+    consumedNext = arg === "-d";
+  } else {
+    return { kind: "no" };
+  }
+  if (raw === undefined || raw === "") return { kind: "invalid", message: `${flag}: missing delimiter` };
+  const delimiter = raw === "\\t" ? "\t" : raw;
+  if (delimiter.length !== 1 || delimiter === '"' || delimiter === "\n" || delimiter === "\r" || delimiter === "\0") {
+    return { kind: "invalid", message: `${flag}: invalid delimiter ${raw}` };
+  }
+  return { kind: "value", delimiter, consumedNext };
 }
 
 async function readSource(file: string, input: string | undefined): Promise<string> {

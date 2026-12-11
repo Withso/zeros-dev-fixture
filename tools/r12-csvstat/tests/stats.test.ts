@@ -114,6 +114,24 @@ test("signed zero is reported as zero", async () => {
   assert.equal(Object.is(stat?.median, 0), true);
 });
 
+test("reads tab and semicolon separators", async () => {
+  assert.deepEqual(analyzeCsv(await readFixture("scores.tsv"), "\t"), [
+    text("name", 3, 3),
+    numeric("score", 3, 2, 2, 1, 3, 3),
+    text("city", 3, 2),
+  ]);
+  assert.deepEqual(groupCsv(await readFixture("semicolon.csv"), "name", ";"), [
+    {
+      group: "widget",
+      columns: [text("name", 1, 1), text("note", 1, 1), numeric("qty", 1, 2, 2, 2, 2, 1)],
+    },
+    {
+      group: "gizmo",
+      columns: [text("name", 1, 1), text("note", 1, 1), numeric("qty", 1, 4, 4, 4, 4, 1)],
+    },
+  ]);
+});
+
 test("selects columns in the requested order and drops repeats", async () => {
   const stats = analyzeCsv(await readFixture("people.csv"));
   assert.deepEqual(

@@ -66,6 +66,20 @@ test("parses quotes, blank lines, CR breaks, and an empty final field", () => {
   assert.deepEqual(parseCsv("a;b\n1;2\n"), [["a;b"], ["1;2"]]);
 });
 
+test("splits on a custom delimiter and keeps that character inside quotes", () => {
+  assert.deepEqual(parseCsv('a;b\n"1,2";3\n', ";"), [
+    ["a", "b"],
+    ["1,2", "3"],
+  ]);
+  assert.deepEqual(parseCsv("a\tb\n1\t2\n", "\t"), [
+    ["a", "b"],
+    ["1", "2"],
+  ]);
+  assert.throws(() => parseCsv("a", ";;"), /Delimiter must be one character/);
+  assert.throws(() => parseCsv("a", '"'), /Delimiter must be one character/);
+  assert.throws(() => parseCsv("a", "\n"), /Delimiter must be one character/);
+});
+
 const invalidFixtures = [
   ["invalid/short.csv", "Invalid CSV at line 2, record 2: Expected 2 columns from the header, found 1."],
   ["invalid/extra.csv", "Invalid CSV at line 2, record 2: Expected 2 columns from the header, found 3."],
