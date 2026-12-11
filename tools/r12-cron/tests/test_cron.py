@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from r12_cron import (  # noqa: E402
     CronError,
+    common_runs,
     explain,
     format_duration,
     is_run,
@@ -1816,6 +1817,147 @@ class UntilCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
         self.assertEqual(payload["timezone"], "UTC")
+
+
+class BothTests(unittest.TestCase):
+    def test_hourly_and_half_hour_meet_on_the_hour(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = common_runs("0 * * * *", "*/30 * * * *", 3, tz="UTC", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T01:00:00+00:00",
+                "2026-01-01T02:00:00+00:00",
+                "2026-01-01T03:00:00+00:00",
+            ],
+        )
+        for run in runs:
+            self.assertTrue(is_run("0 * * * *", run, tz="UTC"))
+            self.assertTrue(is_run("*/30 * * * *", run, tz="UTC"))
+
+    def test_identical_expressions_share_every_run(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(
+            common_runs("@hourly", "0 * * * *", 4, tz="UTC", start=start),
+            next_runs("@hourly", 4, tz="UTC", start=start),
+        )
+
+    def test_weekday_morning_meets_only_on_monday(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        runs = common_runs("0 9 * * 1-5", "0 9 * * MON", 2, tz="UTC", start=start)
+        self.assertEqual(
+            [run.date().isoformat() for run in runs],
+            ["2026-01-05", "2026-01-12"],
+        )
+
+    def test_inclusive_keeps_a_shared_start(self):
+        start = datetime(2026, 1, 1, 1, tzinfo=timezone.utc)
+        runs = common_runs("@hourly", "0 * * * *", 1, tz="UTC", start=start, inclusive=True)
+        self.assertEqual(_stamp(runs[0]), "2026-01-01T01:00:00+00:00")
+
+    def test_disjoint_days_never_meet(self):
+        with self.assertRaises(CronError) as caught:
+            common_runs(
+                "0 0 1 1 *",
+                "0 0 2 1 *",
+                1,
+                tz="UTC",
+                start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+        self.assertEqual(caught.exception.field, "expression")
+
+    def test_spring_gap_is_not_a_shared_run(self):
+        start = datetime.fromisoformat("2026-03-07T00:00:00")
+        runs = common_runs("30 2 * * *", "* * * * *", 3, tz="America/New_York", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-03-07T02:30:00-05:00",
+                "2026-03-09T02:30:00-04:00",
+                "2026-03-10T02:30:00-04:00",
+            ],
+        )
+
+    def test_fall_back_shares_both_folds(self):
+        start = datetime.fromisoformat("2026-11-01T00:00:00")
+        runs = common_runs("30 1 * * *", "* * * * *", 2, tz="America/New_York", start=start)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+        self.assertLess(_as_utc_stamp(runs[0]), _as_utc_stamp(runs[1]))
+
+
+def _as_utc_stamp(moment: datetime) -> datetime:
+    return moment.astimezone(timezone.utc)
+
+
+class BothCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_both(self):
+        result = self._run(
+            "both",
+            "0 * * * *",
+            "*/30 * * * *",
+            "-n",
+            "3",
+            "--from",
+            "2026-01-01T00:00:00Z",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "2026-01-01T01:00:00+00:00",
+                "2026-01-01T02:00:00+00:00",
+                "2026-01-01T03:00:00+00:00",
+            ],
+        )
+
+    def test_cli_both_json(self):
+        result = self._run(
+            "both",
+            "@hourly",
+            "0 * * * *",
+            "--count",
+            "1",
+            "--from",
+            "2026-01-01T00:00:00Z",
+            "--inclusive",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expressions": ["@hourly", "0 * * * *"],
+                "timezone": "UTC",
+                "runs": ["2026-01-01T00:00:00+00:00"],
+            },
+        )
+
+    def test_cli_both_bad_expression(self):
+        result = self._run(
+            "both",
+            "@daily",
+            "nope",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expressions"], ["@daily", "nope"])
+        self.assertEqual(payload["error"]["field"], "expression")
 
 
 if __name__ == "__main__":

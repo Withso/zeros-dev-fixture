@@ -395,6 +395,62 @@ def time_until(
     return run, _as_utc(run) - _as_utc(moment)
 
 
+def common_runs(
+    left: str,
+    right: str,
+    count: int,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> list[datetime]:
+    """Return the next ``count`` instants when ``left`` and ``right`` both run.
+
+    ``start`` defaults to the current time. A naive ``start`` is read in
+    ``tz``. A run at exactly ``start`` is included only when ``inclusive`` is
+    true. Ordering uses absolute time, so both copies of a repeated hour can
+    be shared runs, and a daylight-saving gap is absent from both sides.
+    """
+    _check_count(count)
+    parse(left)
+    parse(right)
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    try:
+        horizon = _as_utc(moment) + MAX_GAP * count
+    except OverflowError:
+        horizon = datetime(9999, 12, 31, 23, 59, tzinfo=timezone.utc)
+
+    def step_to(expression: str, current: datetime, target: datetime) -> datetime:
+        """Next run of ``expression`` at or after ``target``, strictly after ``current``."""
+        found = next_runs(expression, 1, tz=zone, start=target, inclusive=True)[0]
+        if _as_utc(found) <= _as_utc(current):
+            found = next_runs(expression, 1, tz=zone, start=current, inclusive=False)[0]
+        return found
+
+    left_run = next_runs(left, 1, tz=zone, start=moment, inclusive=inclusive)[0]
+    right_run = next_runs(right, 1, tz=zone, start=moment, inclusive=inclusive)[0]
+    found: list[datetime] = []
+    while len(found) < count:
+        left_utc = _as_utc(left_run)
+        right_utc = _as_utc(right_run)
+        if left_utc > horizon or right_utc > horizon:
+            break
+        if left_utc == right_utc:
+            found.append(left_run)
+            left_run = next_runs(left, 1, tz=zone, start=left_run, inclusive=False)[0]
+            right_run = next_runs(right, 1, tz=zone, start=right_run, inclusive=False)[0]
+        elif left_utc < right_utc:
+            left_run = step_to(left, left_run, right_run)
+        else:
+            right_run = step_to(right, right_run, left_run)
+    if len(found) < count:
+        raise _labeled(
+            f"found {len(found)} common run(s) within the search horizon for {left!r} and {right!r}",
+            "expression",
+        )
+    return found
+
+
 def format_duration(delta: timedelta) -> str:
     """Format ``delta`` as a compact ``1d2h3m4s`` span.
 
@@ -492,7 +548,7 @@ def _collect_runs(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print run times, the wait until the next one, test one instant, explain, validate, or list a range."""
+    """Print run times, shared runs, the wait until the next one, test one instant, explain, validate, or list a range."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
@@ -506,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         return _matches_command(args[1:])
     if args and args[0] == "until":
         return _until_command(args[1:])
+    if args and args[0] == "both":
+        return _both_command(args[1:])
     return _next_command(args)
 
 
@@ -779,6 +837,71 @@ def _matches_command(argv: list[str]) -> int:
     return 0 if hit else 1
 
 
+def _both_command(argv: list[str]) -> int:
+    """Print instants when two cron expressions both run."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron both",
+        description="Print the next N instants when two cron expressions both run.",
+    )
+    parser.add_argument("left", help="first 5-field cron expression or @alias")
+    parser.add_argument("right", help="second 5-field cron expression or @alias")
+    parser.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        default=5,
+        help="how many shared run times to print (default: 5)",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone both expressions are evaluated in (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="include the start instant when both expressions run then",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        runs = common_runs(
+            args.left,
+            args.right,
+            args.count,
+            tz=zone,
+            start=moment,
+            inclusive=args.inclusive,
+        )
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expressions": [args.left, args.right], "timezone": args.tz},
+        )
+        return 2
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json(
+            {
+                "expressions": [args.left, args.right],
+                "timezone": args.tz,
+                "runs": stamps,
+            }
+        )
+    else:
+        for stamp in stamps:
+            print(stamp)
+    return 0
+
+
 def _until_command(argv: list[str]) -> int:
     """Print the next run and the real time remaining until it."""
     parser = argparse.ArgumentParser(
@@ -863,6 +986,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
+            "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
