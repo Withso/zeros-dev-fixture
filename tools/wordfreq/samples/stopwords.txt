@@ -1,0 +1,7 @@
+# Stopwords for the sample texts.
+# Blank lines are ignored, and # starts a comment.
+
+a
+on
+the
+too

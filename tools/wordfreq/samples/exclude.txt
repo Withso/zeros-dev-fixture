@@ -1,0 +1,3 @@
+# Extra words dropped from the sample when this file is passed to --exclude-file.
+cat
+dog

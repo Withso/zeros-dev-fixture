@@ -1,0 +1,22 @@
+{
+  "name": "r10-markdown-toc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generate and update a table of contents in Markdown files.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "r10-markdown-toc": "./src/cli.ts"
+  },
+  "scripts": {
+    "r10-markdown-toc": "node ./src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "test": "tsc -p tsconfig.json --pretty false && node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
