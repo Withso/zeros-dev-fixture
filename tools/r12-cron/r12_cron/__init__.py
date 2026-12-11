@@ -3,6 +3,7 @@
 from .cron import (
     CronError,
     CronSchedule,
+    ScheduleEntry,
     ValidationIssue,
     common_runs,
     format_duration,
@@ -12,6 +13,7 @@ from .cron import (
     previous_runs,
     runs_between,
     runs_without,
+    schedule_text,
     time_since,
     time_until,
     validate_text,
@@ -21,6 +23,7 @@ from .explain import explain
 __all__ = [
     "CronError",
     "CronSchedule",
+    "ScheduleEntry",
     "ValidationIssue",
     "common_runs",
     "explain",
@@ -31,6 +34,7 @@ __all__ = [
     "previous_runs",
     "runs_between",
     "runs_without",
+    "schedule_text",
     "time_since",
     "time_until",
     "validate_text",

@@ -643,6 +643,8 @@ def main(argv: list[str] | None = None) -> int:
         return _explain_command(args[1:])
     if args and args[0] == "validate":
         return _validate_command(args[1:])
+    if args and args[0] == "schedule":
+        return _schedule_command(args[1:])
     if args and args[0] == "between":
         return _between_command(args[1:])
     if args and args[0] == "previous":
@@ -763,6 +765,141 @@ def _validate_command(argv: list[str]) -> int:
         for issue in issues:
             print(issue.format())
     return 1 if issues else 0
+
+
+@dataclass(frozen=True)
+class ScheduleEntry:
+    """One expression from a file, with its next runs or the reason it failed."""
+
+    line: int
+    expression: str
+    runs: tuple[datetime, ...] = ()
+    field: str | None = None
+    reason: str | None = None
+
+    def format(self) -> str:
+        if self.field is not None:
+            return f"{self.line}: {self.expression}: {self.field}: {self.reason}"
+        stamps = ", ".join(run.isoformat(timespec="seconds") for run in self.runs)
+        return f"{self.line}: {self.expression}: {stamps}"
+
+
+def schedule_text(
+    text: str,
+    count: int = 1,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> list[ScheduleEntry]:
+    """Return the next ``count`` runs of each expression in ``text``.
+
+    Blank lines and lines whose first non-whitespace character is ``#`` are
+    skipped. Line numbers match the file. A line that ``parse`` or the run
+    search rejects is an entry with ``field`` and ``reason`` instead of runs.
+    """
+    _check_count(count)
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    entries: list[ScheduleEntry] = []
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        expression = raw_line.strip()
+        if not expression or expression.startswith("#"):
+            continue
+        try:
+            runs = next_runs(expression, count, tz=zone, start=moment, inclusive=inclusive)
+        except CronError as exc:
+            entries.append(
+                ScheduleEntry(
+                    line=number,
+                    expression=expression,
+                    field=exc.field or "expression",
+                    reason=exc.reason or str(exc),
+                )
+            )
+        else:
+            entries.append(ScheduleEntry(line=number, expression=expression, runs=tuple(runs)))
+    return entries
+
+
+def _schedule_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r12-cron schedule",
+        description="Print the next runs of each cron expression in a file.",
+    )
+    parser.add_argument(
+        "path",
+        help="file of expressions; blank lines and # comments are ignored",
+    )
+    parser.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        default=1,
+        help="how many run times to print for each expression (default: 1)",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expressions and a naive --from use (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="include the start instant when it is itself a run",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        text = Path(args.path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        message = f"cannot read {args.path}: {exc}"
+        if args.json:
+            _print_json({"ok": False, "error": message})
+        else:
+            print(message, file=sys.stderr)
+        return 2
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        entries = schedule_text(
+            text,
+            count=args.count,
+            tz=zone,
+            start=moment,
+            inclusive=args.inclusive,
+        )
+    except CronError as exc:
+        _emit_error(exc, json_output=args.json, payload={"timezone": args.tz})
+        return 2
+    failed = any(entry.field is not None for entry in entries)
+    if args.json:
+        _print_json(
+            {
+                "ok": not failed,
+                "timezone": args.tz,
+                "entries": [
+                    {
+                        "line": entry.line,
+                        "expression": entry.expression,
+                        **(
+                            {"error": {"field": entry.field, "reason": entry.reason}}
+                            if entry.field is not None
+                            else {"runs": [run.isoformat(timespec="seconds") for run in entry.runs]}
+                        ),
+                    }
+                    for entry in entries
+                ],
+            }
+        )
+    else:
+        for entry in entries:
+            print(entry.format())
+    return 1 if failed else 0
 
 
 def _between_command(argv: list[str]) -> int:
@@ -1196,6 +1333,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r12-cron explain '0 9 * * MON-FRI'\n"
             "  r12-cron validate cron-list.txt\n"
+            "  r12-cron schedule cron-list.txt --from 2026-01-01T00:00:00Z\n"
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"

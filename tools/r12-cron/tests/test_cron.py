@@ -24,6 +24,7 @@ from r12_cron import (  # noqa: E402
     previous_runs,
     runs_between,
     runs_without,
+    schedule_text,
     time_since,
     time_until,
     validate_text,
@@ -2195,6 +2196,145 @@ class SinceCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
         self.assertEqual(payload["timezone"], "UTC")
+
+
+SCHEDULE_LIST = """\
+# production
+
+@daily
+60 0 * * *
+0 9 * * 1-5
+0 0 31 2 *
+"""
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_lists_runs_and_keeps_invalid_lines(self):
+        entries = schedule_text(SCHEDULE_LIST, count=1, tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        self.assertEqual(
+            [(entry.line, entry.expression, entry.field) for entry in entries],
+            [
+                (3, "@daily", None),
+                (4, "60 0 * * *", "minute"),
+                (5, "0 9 * * 1-5", None),
+                (6, "0 0 31 2 *", "expression"),
+            ],
+        )
+        self.assertEqual(entries[0].format(), "3: @daily: 2026-01-02T00:00:00+00:00")
+        self.assertEqual(entries[1].reason, "value 60 is outside 0-59")
+        self.assertEqual(entries[2].format(), "5: 0 9 * * 1-5: 2026-01-01T09:00:00+00:00")
+        self.assertIn("search horizon", entries[3].reason or "")
+
+    def test_blank_lines_and_comments_are_skipped(self):
+        self.assertEqual(schedule_text("# only\n\n   \n", tz="UTC", start=datetime(2026, 1, 1)), [])
+
+    def test_two_runs_and_both_fall_back_folds(self):
+        text = "@hourly\n30 1 * * *\n"
+        entries = schedule_text(
+            text,
+            count=2,
+            tz="America/New_York",
+            start=datetime.fromisoformat("2026-11-01T00:00:00"),
+        )
+        self.assertEqual(
+            [_stamp(run) for run in entries[0].runs],
+            ["2026-11-01T01:00:00-04:00", "2026-11-01T01:00:00-05:00"],
+        )
+        self.assertEqual(
+            [_stamp(run) for run in entries[1].runs],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+
+    def test_inclusive_keeps_the_start_run(self):
+        entries = schedule_text(
+            "@daily\n",
+            tz="UTC",
+            start=datetime(2026, 5, 1, tzinfo=timezone.utc),
+            inclusive=True,
+        )
+        self.assertEqual(_stamp(entries[0].runs[0]), "2026-05-01T00:00:00+00:00")
+
+
+class ScheduleCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_schedule_reports_each_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text(SCHEDULE_LIST, encoding="utf-8")
+            result = self._run("schedule", str(path), "--from", "2026-01-01T00:00:00Z")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "3: @daily: 2026-01-02T00:00:00+00:00",
+                "4: 60 0 * * *: minute: value 60 is outside 0-59",
+                "5: 0 9 * * 1-5: 2026-01-01T09:00:00+00:00",
+                entries_line(6),
+            ],
+        )
+
+    def test_cli_schedule_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text("# ok\n\n@daily\n", encoding="utf-8")
+            result = self._run(
+                "schedule",
+                str(path),
+                "-n",
+                "2",
+                "--from",
+                "2026-05-01T00:00:00Z",
+                "--inclusive",
+                "--json",
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "ok": True,
+                "timezone": "UTC",
+                "entries": [
+                    {
+                        "line": 3,
+                        "expression": "@daily",
+                        "runs": ["2026-05-01T00:00:00+00:00", "2026-05-02T00:00:00+00:00"],
+                    }
+                ],
+            },
+        )
+
+    def test_cli_schedule_missing_file(self):
+        result = self._run("schedule", "no-such-cron-list.txt", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("cannot read", payload["error"])
+
+    def test_cli_schedule_unknown_timezone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "crons.txt"
+            path.write_text("@daily\n", encoding="utf-8")
+            result = self._run("schedule", str(path), "--tz", "Mars/Olympus", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["timezone"], "Mars/Olympus")
+        self.assertEqual(payload["error"]["field"], "timezone")
+
+
+def entries_line(line: int) -> str:
+    entry = schedule_text("0 0 31 2 *\n", tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))[0]
+    return f"{line}: 0 0 31 2 *: {entry.field}: {entry.reason}"
 
 
 if __name__ == "__main__":
