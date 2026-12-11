@@ -1,0 +1,25 @@
+import { parseAddArgs } from "../input/add.ts";
+import { entryTotal } from "../ledger.ts";
+import { formatAmount } from "../money.ts";
+import { load, save } from "../store.ts";
+import type { Entry } from "../types.ts";
+
+export function addCommand(args: string[], path: string): string {
+  const input = parseAddArgs(args);
+  const data = load(path);
+  const nextId = data.nextId + 1;
+  if (!Number.isSafeInteger(data.nextId) || data.nextId < 1 || !Number.isSafeInteger(nextId)) {
+    throw new Error("The next entry id is too large.");
+  }
+  const entry: Entry = {
+    id: data.nextId,
+    date: input.date,
+    description: input.description,
+    postings: input.postings,
+  };
+  const summary = `Added #${entry.id}: ${entry.description} (${entry.date}, ${formatAmount(entryTotal(entry.postings))})`;
+  data.entries.push(entry);
+  data.nextId = nextId;
+  save(path, data);
+  return summary;
+}
