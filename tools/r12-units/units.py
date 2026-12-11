@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, and force.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, and frequency.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -46,6 +46,7 @@ QUANTITIES = (
     "pressure",
     "power",
     "force",
+    "frequency",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -126,8 +127,9 @@ examples:
   units.py 1 atm bar
   units.py 1 hp W
   units.py 1 kgf N
+  units.py 60 rpm Hz
   units.py list
-  units.py list force
+  units.py list frequency
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -142,6 +144,7 @@ Energy uses joules. A calorie is 4.184 J, and a kilowatt hour is 3.6 MJ.
 Pressure uses pascals. One atmosphere is 101325 Pa, and one torr is 1/760 of that.
 Power uses watts. One metric horsepower is 735.49875 W.
 Force uses newtons. kN is a kilonewton; kn is a knot.
+Frequency uses hertz. One revolution per minute is 1/60 Hz.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -158,9 +161,9 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, watts, or newtons.
-    ``per`` is 1 except when a speed is defined per hour. Temperature units
-    have no factor because the scales use offsets.
+    pascals, watts, newtons, or hertz. ``per`` is 3600 when the unit is defined
+    per hour and 60 when it is defined per minute. Temperature units have no
+    factor because the scales use offsets.
     """
 
     symbol: str
@@ -488,6 +491,38 @@ _UNITS: tuple[Unit, ...] = (
     _unit("lbf", "pound-force", "force", _POUND_FORCE_N, "pound force", "pounds-force", "pounds force"),
     _unit("ozf", "ounce-force", "force", _OUNCE_FORCE_N, "ounce force", "ounces-force", "ounces force"),
     _unit("kip", "kip", "force", _KILOPOUND_FORCE_N, "kips", "kilopound"),
+    _unit("Hz", "hertz", "frequency", "1", "cycle per second", "cycles per second", "cps"),
+    _unit("kHz", "kilohertz", "frequency", "1000"),
+    _unit("MHz", "megahertz", "frequency", "1000000"),
+    _unit("GHz", "gigahertz", "frequency", "1000000000"),
+    _unit("THz", "terahertz", "frequency", "1000000000000"),
+    _unit(
+        "rps",
+        "revolution per second",
+        "frequency",
+        "1",
+        "revolutions per second",
+        "rev/s",
+        "r/s",
+    ),
+    _unit(
+        "rpm",
+        "revolution per minute",
+        "frequency",
+        "1",
+        "revolutions per minute",
+        "rev/min",
+        "r/min",
+        per=_MINUTE_S,
+    ),
+    _unit(
+        "bpm",
+        "beat per minute",
+        "frequency",
+        "1",
+        "beats per minute",
+        per=_MINUTE_S,
+    ),
 )
 
 
@@ -869,7 +904,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_units",
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
-            "time, speed, volume, area, data, energy, pressure, power, or force"
+            "time, speed, volume, area, data, energy, pressure, power, force, or frequency"
         ),
     )
     parser.add_argument(

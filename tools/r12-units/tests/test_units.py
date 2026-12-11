@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, and force."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, and frequency."""
 
 import contextlib
 import io
@@ -188,6 +188,16 @@ EXPECTED_LIST = (
     "  lbf   pound-force\n"
     "  ozf   ounce-force\n"
     "  kip   kip\n"
+    "\n"
+    "frequency\n"
+    "  Hz    hertz\n"
+    "  kHz   kilohertz\n"
+    "  MHz   megahertz\n"
+    "  GHz   gigahertz\n"
+    "  THz   terahertz\n"
+    "  rps   revolution per second\n"
+    "  rpm   revolution per minute\n"
+    "  bpm   beat per minute\n"
 )
 
 
@@ -273,6 +283,7 @@ class CatalogTests(unittest.TestCase):
                 "Pa", "hPa", "kPa", "MPa", "bar", "mbar", "atm", "torr", "inHg", "psi",
                 "W", "kW", "MW", "hp", "PS", "BTUh",
                 "N", "kN", "MN", "dyn", "kgf", "tf", "lbf", "ozf", "kip",
+                "Hz", "kHz", "MHz", "GHz", "THz", "rps", "rpm", "bpm",
             ],
         )
         factors = {
@@ -329,7 +340,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 103)
+        self.assertEqual(len(payload), 111)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -969,6 +980,60 @@ class ForceTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("force")))
         self.assertEqual(listed.stdout, run_cli("--list", "force").stdout)
+
+
+class FrequencyTests(unittest.TestCase):
+    def test_exact_frequency_ratios(self):
+        cases = (
+            ("1", "kHz", "Hz", "1000"),
+            ("1", "MHz", "kHz", "1000"),
+            ("1", "GHz", "MHz", "1000"),
+            ("1", "THz", "GHz", "1000"),
+            ("1", "MHz", "Hz", "1000000"),
+            ("1", "rps", "Hz", "1"),
+            ("1", "Hz", "rpm", "60"),
+            ("60", "rpm", "Hz", "1"),
+            ("1", "kHz", "rpm", "60000"),
+            ("120", "rpm", "Hz", "2"),
+            ("120", "bpm", "Hz", "2"),
+            ("1", "bpm", "rpm", "1"),
+            ("1", "cps", "Hz", "1"),
+            ("1", "rev/min", "Hz", "0.0166666666667"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "frequency")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_frequency_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("Hz").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kHz").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MHz").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("GHz").factor, Decimal(1000000000))
+        self.assertEqual(units.resolve_unit("THz").factor, Decimal(1000000000000))
+        self.assertEqual(units.resolve_unit("rps").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("rps").per, Decimal(1))
+        self.assertEqual(units.resolve_unit("rpm").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("rpm").per, Decimal(60))
+        self.assertEqual(units.resolve_unit("bpm").per, Decimal(60))
+        self.assertIs(units.resolve_unit("mhz"), units.resolve_unit("MHz"))
+        self.assertIs(units.resolve_unit("revolutions per minute"), units.resolve_unit("rpm"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert Hz \(frequency\) to s \(time\)"):
+            units.convert("1", "Hz", "s")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not frequency"):
+            units.convert("1", "kHz", "Hz", delta=True)
+
+    def test_cli_frequency(self):
+        self.assertEqual(run_cli("60", "rpm", "Hz").stdout, "1\n")
+        self.assertEqual(run_cli("1", "kHz", "to", "Hz").stdout, "1000\n")
+        self.assertEqual(run_cli("--precision", "4", "1", "rpm", "Hz").stdout, "0.0167\n")
+        listed = run_cli("list", "frequency")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("frequency")))
+        self.assertEqual(listed.stdout, run_cli("--list", "frequency").stdout)
 
 
 class CliTests(unittest.TestCase):
