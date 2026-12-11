@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, and conductivity.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, conductivity, and resistivity.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -57,6 +57,7 @@ QUANTITIES = (
     "viscosity",
     "kinematic",
     "conductivity",
+    "resistivity",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -156,6 +157,9 @@ with localcontext() as _ctx:
     # A degree fahrenheit interval is 5/9 kelvin, so per fahrenheit is 9/5.
     _BTU_PER_FOOT_F = _BTU_J / _HOUR_S / _FOOT_M * Decimal(9) / Decimal(5)
     _KCAL_PER_METRE_C = Decimal(4184) / _HOUR_S
+    _FOOT_HOUR_F_PER_BTU = Decimal(1) / _BTU_PER_FOOT_F
+    _METRE_HOUR_C_PER_KCAL = Decimal(1) / _KCAL_PER_METRE_C
+    _CM_SECOND_C_PER_CAL = Decimal(1) / Decimal("418.4")
 
 _KELVIN_OFFSET = Decimal("273.15")
 _DEFAULT_SIG = 12
@@ -194,8 +198,9 @@ examples:
   units.py 1 cP Pa·s
   units.py 1 cSt mm2/s
   units.py 1 W/cmK W/mK
+  units.py 1 mK/W cmK/W
   units.py list
-  units.py list conductivity
+  units.py list resistivity
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -221,6 +226,7 @@ Flow is cubic metres per second. gpm is a US gallon per minute, and cfs is a cub
 Viscosity is dynamic viscosity in pascal-seconds. One centipoise is 0.001 Pa·s, and one poise is 0.1 Pa·s.
 Kinematic viscosity uses square metres per second. One stokes is 0.0001 m2/s. Stk is the stokes; st stays the stone.
 Conductivity is thermal conductivity in watts per metre kelvin. One watt per centimetre kelvin is 100.
+Resistivity is thermal resistivity in metre kelvins per watt, the inverse of conductivity.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -240,7 +246,7 @@ class Unit:
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
     cubic metre, candelas per square metre, lux, lumens, cubic metres per
     second, pascal-seconds, square metres per second, or watts per metre
-    kelvin. ``per`` is 3600 when the unit is defined
+    kelvin, or metre kelvins per watt. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -1266,6 +1272,64 @@ _UNITS: tuple[Unit, ...] = (
         "btu per hour foot fahrenheit",
         "btu per hour foot degree fahrenheit",
     ),
+    _unit(
+        "mK/W",
+        "metre kelvin per watt",
+        "resistivity",
+        "1",
+        "m·K/W",
+        "m·C/W",
+        "m·°C/W",
+        "meter kelvin per watt",
+        "metre kelvins per watt",
+        "meters kelvin per watt",
+    ),
+    _unit(
+        "cmK/W",
+        "centimetre kelvin per watt",
+        "resistivity",
+        "0.01",
+        "cm·K/W",
+        "cm·C/W",
+        "centimeter kelvin per watt",
+        "centimetres kelvin per watt",
+    ),
+    _unit(
+        "mmK/W",
+        "millimetre kelvin per watt",
+        "resistivity",
+        "0.001",
+        "mm·K/W",
+        "millimeter kelvin per watt",
+        "millimetres kelvin per watt",
+    ),
+    _unit(
+        "ftBtu",
+        "foot hour fahrenheit per BTU",
+        "resistivity",
+        _FOOT_HOUR_F_PER_BTU,
+        "ft·h·F/BTU",
+        "ft·h·°F/BTU",
+        "foot hour degree fahrenheit per BTU",
+    ),
+    _unit(
+        "mhcal",
+        "metre hour celsius per kilocalorie",
+        "resistivity",
+        _METRE_HOUR_C_PER_KCAL,
+        "m·h·C/kcal",
+        "m·h·°C/kcal",
+        "meter hour celsius per kilocalorie",
+    ),
+    _unit(
+        "cmcal",
+        "centimetre second celsius per calorie",
+        "resistivity",
+        _CM_SECOND_C_PER_CAL,
+        "cm·s·C/cal",
+        "cm·s·°C/cal",
+        "centimeter second celsius per calorie",
+    ),
 )
 
 
@@ -1652,7 +1716,7 @@ def build_parser() -> argparse.ArgumentParser:
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
             "frequency, angle, torque, density, luminance, illuminance, flux, "
-            "flow, viscosity, kinematic, or conductivity"
+            "flow, viscosity, kinematic, conductivity, or resistivity"
         ),
     )
     parser.add_argument(
