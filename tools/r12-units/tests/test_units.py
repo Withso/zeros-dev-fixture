@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow."""
 
 import contextlib
 import io
@@ -256,6 +256,18 @@ EXPECTED_LIST = (
     '  klm     kilolumen\n'
     '  mlm     millilumen\n'
     '  mscp    mean spherical candlepower\n'
+    '\n'
+    'flow\n'
+    '  m3/s    cubic metre per second\n'
+    '  L/s     litre per second\n'
+    '  mL/s    millilitre per second\n'
+    '  L/min   litre per minute\n'
+    '  mL/min  millilitre per minute\n'
+    '  m3/h    cubic metre per hour\n'
+    '  L/h     litre per hour\n'
+    '  gpm     gallon per minute\n'
+    '  cfs     cubic foot per second\n'
+    '  cfm     cubic foot per minute\n'
 )
 
 
@@ -348,6 +360,7 @@ class CatalogTests(unittest.TestCase):
                 "cd/m2", "cd/cm2", "cd/mm2", "cd/ft2", "cd/in2", "lam", "mlam", "fL", "asb",
                 "lx", "klx", "mlx", "ph", "lm/mm2", "fc", "lm/in2",
                 "lm", "klm", "mlm", "mscp",
+                "m3/s", "L/s", "mL/s", "L/min", "mL/min", "m3/h", "L/h", "gpm", "cfs", "cfm",
             ],
         )
         factors = {
@@ -405,7 +418,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 157)
+        self.assertEqual(len(payload), 167)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -416,8 +429,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: flow"):
-            units.list_units("flow")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: viscosity"):
+            units.list_units("viscosity")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1490,6 +1503,77 @@ class FluxTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "flux").stdout)
 
 
+class FlowTests(unittest.TestCase):
+    def test_exact_flow_ratios(self):
+        cases = (
+            ("1", "m3/s", "L/s", "1000"),
+            ("1", "L/s", "mL/s", "1000"),
+            ("1", "L/s", "L/min", "60"),
+            ("1", "L/min", "L/h", "60"),
+            ("1", "mL/s", "mL/min", "60"),
+            ("1", "m3/h", "L/h", "1000"),
+            ("1", "L/s", "m3/h", "3.6"),
+            ("1", "m³/s", "m3/h", "3600"),
+            ("1", "gpm", "L/min", "3.785411784"),
+            ("1", "gal/min", "lpm", "3.785411784"),
+            ("1", "cfs", "L/s", "28.316846592"),
+            ("1", "ft3/s", "m3/s", "0.028316846592"),
+            ("1", "cfm", "L/min", "28.316846592"),
+            ("60", "cfm", "cfs", "1"),
+            ("1", "cfs", "cfm", "60"),
+            ("1", "cfs", "gpm", "448.831168831"),
+            ("1", "L/h", "L/min", "0.0166666666667"),
+            ("1", "cumecs", "L/s", "1000"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "flow")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_cubic_foot_per_second_in_gallons_per_minute_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "cfs", "gpm").value, "448.831168831")
+
+    def test_flow_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("m3/s").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("m3/s").per, Decimal(1))
+        self.assertEqual(units.resolve_unit("L/s").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("mL/s").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("L/min").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("L/min").per, Decimal(60))
+        self.assertEqual(units.resolve_unit("mL/min").per, Decimal(60))
+        self.assertEqual(units.resolve_unit("m3/h").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("L/h").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("gpm").factor, units.resolve_unit("gal").factor)
+        self.assertEqual(units.resolve_unit("gpm").per, Decimal(60))
+        self.assertEqual(units.resolve_unit("cfs").factor, units.resolve_unit("ft3").factor)
+        self.assertEqual(units.resolve_unit("cfs").per, Decimal(1))
+        self.assertEqual(units.resolve_unit("cfm").factor, units.resolve_unit("cfs").factor)
+        self.assertEqual(units.resolve_unit("cfm").per, Decimal(60))
+        for unit in units.list_units("flow"):
+            self.assertGreater(unit.factor, 0)
+        self.assertIs(units.resolve_unit("gal/min"), units.resolve_unit("gpm"))
+        self.assertIs(units.resolve_unit("ft3/s"), units.resolve_unit("cfs"))
+        self.assertIs(units.resolve_unit("ft3/min"), units.resolve_unit("cfm"))
+        self.assertEqual(units.resolve_unit("L/s").symbol, "L/s")
+        self.assertEqual(units.resolve_unit("l/s").symbol, "L/s")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert L/s \(flow\) to L \(volume\)"):
+            units.convert("1", "L/s", "L")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not flow"):
+            units.convert("1", "L/s", "L/min", delta=True)
+
+    def test_cli_flow(self):
+        self.assertEqual(run_cli("1", "L/s", "L/min").stdout, "60\n")
+        self.assertEqual(run_cli("1", "gpm", "to", "L/min").stdout, "3.785411784\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "cfs", "L/s").stdout, "28.32\n")
+        listed = run_cli("list", "flow")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("flow")))
+        self.assertEqual(listed.stdout, run_cli("--list", "flow").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1553,7 +1637,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "flow"), "unknown quantity: flow"),
+            (("--list", "viscosity"), "unknown quantity: viscosity"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1612,7 +1696,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "flow"), "unknown quantity: flow"),
+            (("list", "viscosity"), "unknown quantity: viscosity"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -53,6 +53,7 @@ QUANTITIES = (
     "luminance",
     "illuminance",
     "flux",
+    "flow",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -182,8 +183,9 @@ examples:
   units.py 1 sb cd/m2
   units.py 1 fc lx
   units.py 1 mscp lm
+  units.py 1 gpm L/min
   units.py list
-  units.py list flux
+  units.py list flow
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -205,6 +207,7 @@ Density uses kilograms per cubic metre. One gram per cubic centimetre is 1000.
 Luminance uses candelas per square metre. A stilb is 10000, and a lambert is 10000/pi.
 Illuminance uses lux. A phot is 10000 lux, and one foot-candle is one lumen per square foot.
 Flux is luminous flux in lumens. One mean spherical candlepower is 4 pi lumens.
+Flow is cubic metres per second. gpm is a US gallon per minute, and cfs is a cubic foot per second.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -222,7 +225,8 @@ class Unit:
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
-    cubic metre, candelas per square metre, lux, or lumens. ``per`` is 3600 when the unit is defined
+    cubic metre, candelas per square metre, lux, lumens, or cubic metres per
+    second. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -962,6 +966,116 @@ _UNITS: tuple[Unit, ...] = (
         "spherical candlepower",
         "spherical candlepowers",
     ),
+    _unit(
+        "m3/s",
+        "cubic metre per second",
+        "flow",
+        "1",
+        "m³/s",
+        "m^3/s",
+        "cumecs",
+        "cubic meter per second",
+        "cubic metres per second",
+        "cubic meters per second",
+    ),
+    _unit(
+        "L/s",
+        "litre per second",
+        "flow",
+        "0.001",
+        "l/s",
+        "lps",
+        "liter per second",
+        "litres per second",
+        "liters per second",
+    ),
+    _unit(
+        "mL/s",
+        "millilitre per second",
+        "flow",
+        "0.000001",
+        "ml/s",
+        "milliliter per second",
+        "millilitres per second",
+        "milliliters per second",
+    ),
+    _unit(
+        "L/min",
+        "litre per minute",
+        "flow",
+        "0.001",
+        "l/min",
+        "lpm",
+        "liter per minute",
+        "litres per minute",
+        "liters per minute",
+        per=_MINUTE_S,
+    ),
+    _unit(
+        "mL/min",
+        "millilitre per minute",
+        "flow",
+        "0.000001",
+        "ml/min",
+        "milliliter per minute",
+        "millilitres per minute",
+        "milliliters per minute",
+        per=_MINUTE_S,
+    ),
+    _unit(
+        "m3/h",
+        "cubic metre per hour",
+        "flow",
+        "1",
+        "m³/h",
+        "m^3/h",
+        "cubic meter per hour",
+        "cubic metres per hour",
+        "cubic meters per hour",
+        per=_HOUR_S,
+    ),
+    _unit(
+        "L/h",
+        "litre per hour",
+        "flow",
+        "0.001",
+        "l/h",
+        "liter per hour",
+        "litres per hour",
+        "liters per hour",
+        per=_HOUR_S,
+    ),
+    _unit(
+        "gpm",
+        "gallon per minute",
+        "flow",
+        _GALLON_M3,
+        "gal/min",
+        "gallons per minute",
+        "us gallons per minute",
+        per=_MINUTE_S,
+    ),
+    _unit(
+        "cfs",
+        "cubic foot per second",
+        "flow",
+        _CUBIC_FOOT_M3,
+        "ft3/s",
+        "ft³/s",
+        "cu ft/s",
+        "cubic feet per second",
+    ),
+    _unit(
+        "cfm",
+        "cubic foot per minute",
+        "flow",
+        _CUBIC_FOOT_M3,
+        "ft3/min",
+        "ft³/min",
+        "cu ft/min",
+        "cubic feet per minute",
+        per=_MINUTE_S,
+    ),
 )
 
 
@@ -1347,7 +1461,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, density, luminance, illuminance, or flux"
+            "frequency, angle, torque, density, luminance, illuminance, flux, or flow"
         ),
     )
     parser.add_argument(
