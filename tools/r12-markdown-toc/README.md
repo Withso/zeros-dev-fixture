@@ -103,6 +103,8 @@ omitted. With `--links-only`, the report describes the index file.
 | `--min-depth <N>` | Shallowest nested list level to keep, from 1 to 6. The default is 1. |
 | `--max-depth <N>` | Deepest nested list level to keep, from 1 to 6. The default is 6. |
 | `--toc-style <name>` | `bullets` (default) or `numbers`. |
+| `--bullet <marker>` | List marker: `-`, `*`, `+`, or `1.`. The default is `-`. |
+| `--numbered` | Number the list. Same as `--bullet 1.`. |
 | `--include <pattern>` | Keep headings whose text matches this regular expression. Repeat to combine patterns. With no pattern, every heading is eligible. |
 | `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
@@ -131,7 +133,9 @@ indented code, block quotes, lists, and HTML comments are ignored. A leading
 YAML front matter block, opened and closed by `---`, is not scanned.
 
 The list is nested. `--toc-style bullets`, the default, uses `-`.
-`--toc-style numbers` uses `1.`, `2.`, and so on. Each deeper heading is
+`--bullet` can use `*`, `+`, or `1.` instead. `--numbered` is the same as
+`--bullet 1.`. The last of `--toc-style`, `--bullet`, and `--numbered`
+wins. `--toc-style numbers` uses `1.`, `2.`, and so on. Each deeper heading is
 indented under its parent. Depth is counted from the shallowest heading
 that remains after `--min-level`, `--max-level`, `--skip-title`,
 `--include`, and `--exclude`. `--min-depth 2` drops that top level, and the list is indented

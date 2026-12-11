@@ -9,6 +9,14 @@ export function isTocStyle(value: string): value is TocStyle {
   return (TOC_STYLES as readonly string[]).includes(value);
 }
 
+export const BULLETS = ["-", "*", "+", "1."] as const;
+
+export type Bullet = (typeof BULLETS)[number];
+
+export function isBullet(value: string): value is Bullet {
+  return (BULLETS as readonly string[]).includes(value);
+}
+
 export interface TocOptions {
   minLevel: number;
   maxLevel: number;
@@ -18,6 +26,8 @@ export interface TocOptions {
   maxDepth: number;
   /** bullets uses "-"; numbers uses "1.", "2.", and so on. */
   tocStyle: TocStyle;
+  /** List marker. "1." numbers the list; "-", "*", and "+" are unordered. */
+  bullet: Bullet;
   /** Regular expressions matched against heading text. When any are set, a heading must match one. */
   include: readonly string[];
   /** Regular expressions matched against heading text. Any match is omitted. */
@@ -35,6 +45,7 @@ export const DEFAULT_OPTIONS: TocOptions = {
   minDepth: 1,
   maxDepth: 6,
   tocStyle: "bullets",
+  bullet: "-",
   include: [],
   exclude: [],
   skipTitle: false,
@@ -121,12 +132,15 @@ export function slugify(text: string): string {
 }
 
 function resolveOptions(partial: Partial<TocOptions>): TocOptions {
+  const tocStyle = partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle;
+  const bullet = partial.bullet ?? (tocStyle === "numbers" ? "1." : "-");
   return {
     minLevel: partial.minLevel ?? DEFAULT_OPTIONS.minLevel,
     maxLevel: partial.maxLevel ?? DEFAULT_OPTIONS.maxLevel,
     minDepth: partial.minDepth ?? DEFAULT_OPTIONS.minDepth,
     maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
-    tocStyle: partial.tocStyle ?? DEFAULT_OPTIONS.tocStyle,
+    tocStyle: bullet === "1." ? "numbers" : tocStyle === "numbers" ? "bullets" : tocStyle,
+    bullet,
     include: partial.include ?? DEFAULT_OPTIONS.include,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     insertAfter: partial.insertAfter,
@@ -156,6 +170,9 @@ function assertOptions(options: TocOptions): void {
   }
   if (!isTocStyle(options.tocStyle)) {
     throw new TocError("table of contents style must be bullets or numbers");
+  }
+  if (!isBullet(options.bullet)) {
+    throw new TocError("list marker must be -, *, +, or 1.");
   }
   compileInclude(options.include);
   compileExclude(options.exclude);
@@ -835,10 +852,10 @@ function selectHeadings(headings: readonly Heading[], options: TocOptions): Head
 }
 
 function renderBlock(headings: readonly Heading[], options: TocOptions): string[] {
-  return [options.startMarker, ...renderEntries(headings, options.tocStyle), options.endMarker];
+  return [options.startMarker, ...renderEntries(headings, options.bullet), options.endMarker];
 }
 
-function renderEntries(headings: readonly Heading[], style: TocStyle): string[] {
+function renderEntries(headings: readonly Heading[], bullet: Bullet): string[] {
   if (headings.length === 0) {
     return [];
   }
@@ -850,7 +867,8 @@ function renderEntries(headings: readonly Heading[], style: TocStyle): string[] 
   }
   const counters = new Map<number, number>();
   const markerWidths: number[] = [];
-  const gapWidth = style === "numbers" ? 3 : 2;
+  const numbered = bullet === "1.";
+  const gapWidth = numbered ? 3 : 2;
   return headings.map((heading) => {
     const depth = heading.level - minLevel;
     for (const key of [...counters.keys()]) {
@@ -860,7 +878,7 @@ function renderEntries(headings: readonly Heading[], style: TocStyle): string[] 
     }
     const number = (counters.get(depth) ?? 0) + 1;
     counters.set(depth, number);
-    const marker = style === "numbers" ? `${number}.` : "-";
+    const marker = numbered ? `${number}.` : bullet;
     markerWidths[depth] = marker.length + 1;
     let columns = 0;
     for (let index = 0; index < depth; index += 1) {
@@ -896,10 +914,10 @@ export function renderFolderIndex(
     const nested =
       titleHeading === undefined ? selected : selected.filter((heading) => heading.line !== titleHeading.line);
     fileNumber += 1;
-    const marker = options.tocStyle === "numbers" ? `${fileNumber}.` : "-";
+    const marker = options.bullet === "1." ? `${fileNumber}.` : options.bullet;
     lines.push(`${marker} [${label}](${source.href})`);
     const pad = " ".repeat(marker.length + 1);
-    for (const line of renderEntries(nested, options.tocStyle)) {
+    for (const line of renderEntries(nested, options.bullet)) {
       lines.push(`${pad}${line.replace(/\]\(#([^)]*)\)/g, (_match, slug: string) => `](${source.href}#${slug})`)}`);
     }
   }

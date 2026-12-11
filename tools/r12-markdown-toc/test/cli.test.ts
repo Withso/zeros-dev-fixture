@@ -53,6 +53,8 @@ describe("command line", () => {
         assert.match(text, /--min-depth <N>/);
         assert.match(text, /--max-depth <N>/);
         assert.match(text, /--toc-style <name>/);
+        assert.match(text, /--bullet <marker>/);
+        assert.match(text, /--numbered/);
         assert.match(text, /--include <pattern>/);
         assert.match(text, /--exclude <pattern>/);
         assert.match(text, /Repeated slugs end in -1/);
@@ -176,10 +178,34 @@ describe("command line", () => {
     assert.match(style, /--toc-style expects bullets or numbers, got ordered/);
     const parsed = parseArgs(["--toc-style", "bullets", "--toc-style=numbers", "--include", "API", "--include=^Flags$", "--exclude", "Draft", "--exclude=^Old$", "a.md"]);
     assert.equal(parsed.tocStyle, "numbers");
+    assert.equal(parsed.bullet, "1.");
     assert.deepEqual(parsed.include, ["API", "^Flags$"]);
     assert.deepEqual(parsed.exclude, ["Draft", "^Old$"]);
     assert.equal(parseArgs(["a.md"]).tocStyle, "bullets");
+    assert.equal(parseArgs(["a.md"]).bullet, "-");
     assert.deepEqual(parseArgs(["a.md"]).include, []);
+    assert.equal(parseArgs(["--bullet", "*", "--numbered", "a.md"]).bullet, "1.");
+    assert.equal(parseArgs(["--numbered", "--bullet", "*", "a.md"]).bullet, "*");
+    assert.equal(parseArgs(["--numbered", "--toc-style", "bullets", "a.md"]).bullet, "-");
+    assert.equal(parseArgs(["--bullet=+", "a.md"]).bullet, "+");
+    assert.equal(parseArgs(["--bullet", "1.", "a.md"]).tocStyle, "numbers");
+    assert.throws(() => parseArgs(["--bullet", "star", "a.md"]), /--bullet expects -, \*, \+, or 1\., got star/);
+    assert.throws(() => parseArgs(["--bullet"]), /missing value for --bullet/);
+    assert.throws(() => parseArgs(["--numbered=yes", "a.md"]), /--numbered does not take a value/);
+    let bulletReads = 0;
+    const badBullet = main(["--bullet", "star", "a.md"], {
+      readFile(): string {
+        bulletReads += 1;
+        return "# A\n";
+      },
+      writeStdout(): void {},
+      writeStderr(): void {},
+      writeFile(): void {
+        bulletReads += 1;
+      },
+    });
+    assert.equal(badBullet, 1);
+    assert.equal(bulletReads, 0);
   });
 
   test("--check reports a stale file and leaves it unchanged", () => {
@@ -322,6 +348,19 @@ describe("command line", () => {
       assert.doesNotMatch(picked.stdout, /\[Internal/);
       assert.doesNotMatch(picked.stdout, /\[Public\]/);
       assert.equal(readFileSync(path, "utf8"), api);
+      const nested = "# One\n\n## Two\n\n### Three\n";
+      writeFileSync(path, nested);
+      const starred = runCli(["--stdout", "--bullet", "*", path]);
+      assert.equal(starred.status, 0, starred.stderr);
+      assert.equal(starred.stdout, updateMarkdown(nested, { bullet: "*" }).markdown);
+      assert.match(starred.stdout, /\* \[One\]\(#one\)/);
+      assert.match(starred.stdout, / {2}\* \[Two\]\(#two\)/);
+      const ordered = runCli(["--stdout", "--numbered", "--min-depth", "2", path]);
+      assert.equal(ordered.status, 0, ordered.stderr);
+      assert.equal(ordered.stdout, updateMarkdown(nested, { bullet: "1.", minDepth: 2 }).markdown);
+      assert.match(ordered.stdout, /^1\. \[Two\]\(#two\)/m);
+      assert.doesNotMatch(ordered.stdout, /\[One\]/);
+      assert.equal(readFileSync(path, "utf8"), nested);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

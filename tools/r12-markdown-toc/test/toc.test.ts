@@ -254,6 +254,60 @@ describe("headings", () => {
     assert.throws(() => updateMarkdown("# T\n", { include: ["["] }), /include pattern is not a valid regular expression/);
     assert.throws(() => updateMarkdown("# T\n", { include: [""] }), /include pattern must not be empty/);
     assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);
+    assert.throws(() => updateMarkdown("# T\n", { bullet: "star" as "-" }), /list marker/);
+  });
+
+  test("uses a chosen bullet and restarts numbered counters", () => {
+    expectUpdate(
+      doc(["# A", "", "## B", "", "## C", "", "# D"]),
+      doc([
+        "# A",
+        "",
+        DEFAULT_START,
+        "1. [A](#a)",
+        "   1. [B](#b)",
+        "   2. [C](#c)",
+        "2. [D](#d)",
+        DEFAULT_END,
+        "",
+        "## B",
+        "",
+        "## C",
+        "",
+        "# D",
+      ]),
+      { bullet: "1." },
+    );
+    expectUpdate(
+      doc(["# A", "", "### C"]),
+      doc(["# A", "", DEFAULT_START, "* [A](#a)", "    * [C](#c)", DEFAULT_END, "", "### C"]),
+      { bullet: "*" },
+    );
+    expectUpdate(
+      doc(["# A", "", "## B"]),
+      doc(["# A", "", DEFAULT_START, "+ [A](#a)", "  + [B](#b)", DEFAULT_END, "", "## B"]),
+      { bullet: "+" },
+    );
+    const rows = Array.from({ length: 10 }, (_unused, index) => `# Item ${index + 1}`);
+    const deep = updateMarkdown(doc([...rows, "## Child"]), { bullet: "1." });
+    const toc = deep.markdown.split("\n");
+    assert.equal(
+      toc.find((line) => line.includes("[Item 10]")),
+      "10. [Item 10](#item-10)",
+    );
+    assert.equal(
+      toc.find((line) => line.includes("[Child]")),
+      "    1. [Child](#child)",
+    );
+    assert.equal(updateMarkdown(deep.markdown, { bullet: "1." }).changed, false);
+    assert.equal(
+      renderFolderIndex(
+        [{ href: "api.md", fallbackLabel: "api", markdown: "# API\n\n## Functions\n" }],
+        "Docs",
+        { bullet: "+" },
+      ),
+      ["# Docs", "", "+ [API](api.md)", "  + [Functions](api.md#functions)", ""].join("\n"),
+    );
   });
 
   test("inserts after an explicit marker and prints a unified diff", () => {

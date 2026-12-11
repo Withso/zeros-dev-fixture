@@ -14,8 +14,10 @@ import {
   compileInclude,
   formatCheckReport,
   formatLintJson,
+  isBullet,
   isCheckFormat,
   isTocStyle,
+  type Bullet,
   fixHeadingLinks,
   fixSkippedHeadings,
   lintDocuments,
@@ -66,6 +68,8 @@ Options:
   --min-depth <N>        Shallowest nested list level to include, from 1 to 6 (default: 1)
   --max-depth <N>        Deepest nested list level to include, from 1 to 6 (default: 6)
   --toc-style <name>     List style: bullets (default) or numbers
+  --bullet <marker>      List marker: -, *, +, or 1. (default: -)
+  --numbered             Number the list. Same as --bullet 1.
   --include <pattern>    Keep headings whose text matches this regular expression
   --exclude <pattern>    Omit headings whose text matches this regular expression
   --skip-title           Omit the first heading when it is a level-1 title
@@ -180,8 +184,10 @@ and $ to match the whole heading. Repeat --exclude to combine patterns. A
 heading is omitted when any exclude pattern matches. Matching is
 case-sensitive.
 
-The list is nested. --toc-style bullets, the default, uses "-". --toc-style
-numbers uses "1.", "2.", and so on. Each deeper heading is indented under
+The list is nested. --toc-style bullets, the default, uses "-". --bullet
+sets the marker to "-", "*", "+", or "1.". --numbered is the same as
+--bullet 1. The last of --toc-style, --bullet, and --numbered wins.
+--toc-style numbers uses "1.", "2.", and so on. Each deeper heading is indented under
 its parent. Depth 1 is the shallowest heading that remains after the other
 filters, including --include and --exclude. --min-depth 1 keeps that top
 level. --min-depth 2 drops it and indents the list again from what remains.
@@ -191,7 +197,7 @@ every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except
 --exclude and --include, which add a pattern. --check, --lint, --json, --fix, --fix-links,
---stdout, --stdin, and --skip-title do not take values.
+--stdout, --stdin, --numbered, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is rejected. Pass -- before a
@@ -207,6 +213,8 @@ Examples:
   r12-markdown-toc --min-depth 2 --max-depth 3 chapter.md
   r12-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r12-markdown-toc --include '^API' --exclude 'Internal' chapter.md
+  r12-markdown-toc --bullet '*' chapter.md
+  r12-markdown-toc --numbered chapter.md
   r12-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r12-markdown-toc --dry-run chapter.md
   r12-markdown-toc --fix --dry-run chapter.md
@@ -249,6 +257,7 @@ export interface CliArgs {
   minDepth: number;
   maxDepth: number;
   tocStyle: TocStyle;
+  bullet: Bullet;
   include: string[];
   exclude: string[];
   startMarker: string;
@@ -302,6 +311,7 @@ function baseArgs(): CliArgs {
     minDepth: 1,
     maxDepth: 6,
     tocStyle: "bullets",
+    bullet: "-",
     include: [],
     exclude: [],
     startMarker: DEFAULT_START,
@@ -362,6 +372,13 @@ function parseFormat(value: string): CheckFormat {
     return value;
   }
   throw new CliError(`--format expects json or markdown, got ${value}`);
+}
+
+function parseBullet(value: string): Bullet {
+  if (isBullet(value)) {
+    return value;
+  }
+  throw new CliError(`--bullet expects -, *, +, or 1., got ${value}`);
 }
 
 function parseStyle(value: string): TocStyle {
@@ -520,8 +537,24 @@ export function parseArgs(argv: readonly string[]): CliArgs {
         index += 1;
       }
       args.tocStyle = parseStyle(value);
+      args.bullet = args.tocStyle === "numbers" ? "1." : "-";
       continue;
     }
+    if (arg === "--bullet" || arg.startsWith("--bullet=")) {
+      const value = readOptionValue("--bullet", arg, argv, index);
+      if (arg === "--bullet") {
+        index += 1;
+      }
+      args.bullet = parseBullet(value);
+      args.tocStyle = args.bullet === "1." ? "numbers" : "bullets";
+      continue;
+    }
+    if (arg === "--numbered") {
+      args.bullet = "1.";
+      args.tocStyle = "numbers";
+      continue;
+    }
+    rejectValue("--numbered", arg);
     if (arg === "--include" || arg.startsWith("--include=")) {
       const value = readOptionValue("--include", arg, argv, index);
       if (arg === "--include") {
@@ -704,6 +737,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     minDepth: args.minDepth,
     maxDepth: args.maxDepth,
     tocStyle: args.tocStyle,
+    bullet: args.bullet,
     include: args.include,
     exclude: args.exclude,
     skipTitle: args.skipTitle,
