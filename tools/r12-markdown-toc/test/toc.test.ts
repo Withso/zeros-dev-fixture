@@ -17,6 +17,7 @@ import {
   lintDocuments,
   renderFolderIndex,
   slugify,
+  stripMarkdown,
   unifiedDiff,
   updateMarkdown,
   type TocOptions,
@@ -775,6 +776,30 @@ describe("check format", () => {
       ["## notes.md", "", "table of contents is missing", "", "missing entry: - [Title](#title)", "missing entry:   - [Section](#section)", ""].join("\n"),
     );
     assert.equal(formatCheckReport(missing === undefined ? [] : [missing], "json"), `${JSON.stringify([missing], null, 2)}\n`);
+  });
+});
+
+describe("strip", () => {
+  test("removes a table of contents and collapses the surrounding blank line", () => {
+    const input = doc([
+      "# Title",
+      "",
+      DEFAULT_START,
+      "- [Title](#title)",
+      "  - [Section](#section)",
+      DEFAULT_END,
+      "",
+      "## Section",
+    ]);
+    const stripped = stripMarkdown(input);
+    assert.equal(stripped.changed, true);
+    assert.equal(stripped.markdown, doc(["# Title", "", "## Section"]));
+    assert.equal(stripMarkdown(stripped.markdown).changed, false);
+    assert.equal(
+      stripMarkdown(doc([DEFAULT_START, "- [Title](#title)", DEFAULT_END, "", "# Title"])).markdown,
+      doc(["# Title"]),
+    );
+    assert.throws(() => stripMarkdown(doc([DEFAULT_START, "- [Title](#title)"])), /unclosed table of contents/);
   });
 });
 

@@ -46,6 +46,7 @@ describe("command line", () => {
         assert.match(text, /^  --fix /m);
         assert.match(text, /--fix-links/);
         assert.match(text, /--check-links/);
+        assert.match(text, /--strip/);
         assert.match(text, /--stdin/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
@@ -675,6 +676,44 @@ describe("command line", () => {
       assert.equal(clean.stderr, "");
       assert.throws(() => parseArgs(["--check-links", "--fix-links", "a.md"]), /--check-links cannot be combined with --fix-links/);
       assert.throws(() => parseArgs(["--check-links=yes", "a.md"]), /--check-links does not take a value/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("--strip removes the table of contents without inserting a new one", () => {
+    const directory = mkdtempSync(join(tmpdir(), "r12-markdown-toc-"));
+    try {
+      const path = join(directory, "notes.md");
+      const original = [
+        "# Title",
+        "",
+        "<!-- r12-markdown-toc:start -->",
+        "- [Title](#title)",
+        "<!-- r12-markdown-toc:end -->",
+        "",
+        "## Section",
+        "",
+      ].join("\n");
+      writeFileSync(path, original);
+      const preview = runCli(["--strip", "--dry-run", path]);
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.match(preview.stdout, /^-<!-- r12-markdown-toc:start -->/m);
+      assert.equal(readFileSync(path, "utf8"), original);
+      const checked = runCli(["--strip", "--check", path]);
+      assert.equal(checked.status, 1);
+      assert.equal(checked.stderr, `${path}: table of contents is present\n`);
+      assert.equal(readFileSync(path, "utf8"), original);
+      const removed = runCli(["--strip", path]);
+      assert.equal(removed.status, 0, removed.stderr);
+      assert.equal(removed.stdout, `updated ${path}\n`);
+      assert.equal(readFileSync(path, "utf8"), ["# Title", "", "## Section", ""].join("\n"));
+      const again = runCli(["--strip", path]);
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(again.stdout, "");
+      assert.equal(readFileSync(path, "utf8"), ["# Title", "", "## Section", ""].join("\n"));
+      assert.throws(() => parseArgs(["--strip=yes", "a.md"]), /--strip does not take a value/);
+      assert.throws(() => parseArgs(["--strip", "--lint", "a.md"]), /--strip cannot be combined with --lint/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

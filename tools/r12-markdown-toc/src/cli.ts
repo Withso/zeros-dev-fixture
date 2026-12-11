@@ -22,6 +22,7 @@ import {
   fixSkippedHeadings,
   lintDocuments,
   renderFolderIndex,
+  stripMarkdown,
   unifiedDiff,
   updateMarkdown,
   type CheckFormat,
@@ -62,6 +63,7 @@ Options:
   --dry-run              Print a unified diff and do not write files
   --fix-links            Rewrite broken same-file heading links to the closest anchor
   --check-links          Report those broken links and do not write
+  --strip                Remove the table of contents and do not insert a new one
   --stdout               Print updated Markdown instead of editing files
   --stdin                Read one Markdown document from standard input and write the result to standard output
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
@@ -165,6 +167,14 @@ any. A directory contributes its Markdown files, sorted by name, and does
 not look in subfolders. --check-links cannot be combined with --check,
 --lint, --fix, --fix-links, --stdout, --dry-run, or --links-only.
 
+--strip removes the table of contents and does not insert a new one. A
+blank line left on both sides of the region is collapsed. A file with no
+region is left unchanged. --check exits 1 when a region is present and does
+not write. --dry-run prints the removal as a diff. --stdout and --stdin
+write the stripped document to standard output. --strip cannot be combined
+with --lint, --fix, --fix-links, --check-links, --links-only, --contents,
+--insert-after, or --format.
+
 --fix-links cannot be combined with --check, --lint, --links-only,
 --stdout, --dry-run, or --insert-after.
 
@@ -248,6 +258,7 @@ Examples:
   r12-markdown-toc --fix chapter.md
   r12-markdown-toc --fix-links chapter.md
   r12-markdown-toc --check-links chapter.md
+  r12-markdown-toc --strip chapter.md
   r12-markdown-toc --lint docs/
   r12-markdown-toc --lint --json chapter.md
   r12-markdown-toc --links-only --title Docs --output index.md docs/
@@ -274,6 +285,7 @@ export interface CliArgs {
   fix: boolean;
   fixLinks: boolean;
   checkLinks: boolean;
+  strip: boolean;
   stdout: boolean;
   stdin: boolean;
   linksOnly: boolean;
@@ -334,6 +346,7 @@ function baseArgs(): CliArgs {
     fix: false,
     fixLinks: false,
     checkLinks: false,
+    strip: false,
     stdout: false,
     stdin: false,
     linksOnly: false,
@@ -529,6 +542,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--check-links", arg);
+    if (arg === "--strip") {
+      args.strip = true;
+      continue;
+    }
+    rejectValue("--strip", arg);
     if (arg === "--links-only") {
       args.linksOnly = true;
       continue;
@@ -760,6 +778,30 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.checkLinks && args.linksOnly) {
     throw new CliError("--check-links cannot be combined with --links-only");
+  }
+  if (args.strip && args.lint) {
+    throw new CliError("--strip cannot be combined with --lint");
+  }
+  if (args.strip && args.fix) {
+    throw new CliError("--strip cannot be combined with --fix");
+  }
+  if (args.strip && args.fixLinks) {
+    throw new CliError("--strip cannot be combined with --fix-links");
+  }
+  if (args.strip && args.checkLinks) {
+    throw new CliError("--strip cannot be combined with --check-links");
+  }
+  if (args.strip && args.linksOnly) {
+    throw new CliError("--strip cannot be combined with --links-only");
+  }
+  if (args.strip && args.contents !== undefined) {
+    throw new CliError("--strip cannot be combined with --contents");
+  }
+  if (args.strip && args.insertAfter !== undefined) {
+    throw new CliError("--strip cannot be combined with --insert-after");
+  }
+  if (args.strip && args.format !== undefined) {
+    throw new CliError("--strip cannot be combined with --format");
   }
   if (args.fixLinks && args.check) {
     throw new CliError("--fix-links cannot be combined with --check");
@@ -1039,6 +1081,43 @@ function fixSkippedFiles(args: CliArgs, options: TocOptions, io: CliIo): number 
   return 0;
 }
 
+function stripFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
+  if (args.stdout) {
+    const parts: string[] = [];
+    for (const filePath of args.files) {
+      parts.push(stripMarkdown(readTextFile(io, filePath), options).markdown);
+    }
+    io.writeStdout(parts.join(""));
+    return 0;
+  }
+  if (args.dryRun) {
+    let output = "";
+    for (const filePath of args.files) {
+      const before = readTextFile(io, filePath);
+      const after = stripMarkdown(before, options).markdown;
+      output += unifiedDiff(filePath, before, after);
+    }
+    io.writeStdout(output);
+    return 0;
+  }
+  let present = false;
+  for (const filePath of args.files) {
+    const before = readTextFile(io, filePath);
+    const stripped = stripMarkdown(before, options);
+    if (!stripped.changed) {
+      continue;
+    }
+    present = true;
+    if (args.check) {
+      io.writeStderr(`${filePath}: table of contents is present\n`);
+      continue;
+    }
+    io.writeFile(filePath, stripped.markdown);
+    io.writeStdout(`updated ${filePath}\n`);
+  }
+  return args.check && present ? 1 : 0;
+}
+
 function checkLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
   let found = false;
   for (const filePath of lintInputs(args.files)) {
@@ -1091,6 +1170,22 @@ function readStandardInput(io: CliIo): string {
 
 function runStdin(args: CliArgs, options: TocOptions, io: CliIo): number {
   const before = readStandardInput(io);
+  if (args.strip) {
+    const stripped = stripMarkdown(before, options);
+    if (args.dryRun) {
+      io.writeStdout(unifiedDiff("stdin", before, stripped.markdown));
+      return 0;
+    }
+    if (args.check) {
+      if (stripped.changed) {
+        io.writeStderr("standard input: table of contents is present\n");
+        return 1;
+      }
+      return 0;
+    }
+    io.writeStdout(stripped.markdown);
+    return 0;
+  }
   if (args.checkLinks) {
     const fixes = fixHeadingLinks(before, options).fixes;
     for (const fix of fixes) {
@@ -1192,6 +1287,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     }
     if (args.checkLinks) {
       return checkLinkFiles(args, options, io);
+    }
+    if (args.strip) {
+      return stripFiles(args, options, io);
     }
     if (args.linksOnly) {
       return writeLinksIndex(args, options, io);

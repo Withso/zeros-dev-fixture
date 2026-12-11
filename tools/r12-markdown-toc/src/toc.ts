@@ -241,6 +241,24 @@ export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}
   return { markdown: prepared.markdown, changed: prepared.markdown !== source, headings: prepared.headings };
 }
 
+export function stripMarkdown(source: string, partial: Partial<TocOptions> = {}): UpdateResult {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const document = splitDocument(source);
+  const scanned = scan(document.lines, options);
+  const headings = assignSlugs(scanned.items);
+  if (scanned.region === null) {
+    return { markdown: source, changed: false, headings };
+  }
+  const before = document.lines.slice(0, scanned.region.start);
+  let after = document.lines.slice(scanned.region.end + 1);
+  if (after[0] === "" && (before.length === 0 || before[before.length - 1] === "")) {
+    after = after.slice(1);
+  }
+  const markdown = joinDocument(document, [...before, ...after]);
+  return { markdown, changed: markdown !== source, headings };
+}
+
 export const CHECK_FORMATS = ["json", "markdown"] as const;
 
 export type CheckFormat = (typeof CHECK_FORMATS)[number];

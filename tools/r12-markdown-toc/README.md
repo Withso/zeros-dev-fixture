@@ -41,6 +41,11 @@ standard output. It does not take file arguments. `--check` reports
 and `--check --format` label it `stdin`. `--fix` writes the repaired
 document to standard output.
 
+`--strip` removes the table of contents and does not insert a new one. A
+blank line left on both sides of the region is collapsed. A file with no
+region is left unchanged. `--check` exits 1 when a region is present and
+does not write. `--dry-run` prints the removal as a diff.
+
 `--dry-run` prints a unified diff and does not edit the file. `--insert-after`
 places a new table of contents after the first matching line. A line inside
 fenced code or an HTML comment is not a match. An existing table-of-contents
@@ -108,6 +113,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--json` | Print `--lint` results as JSON on standard output. |
 | `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |
 | `--check-links` | Report those broken links and the closest heading anchor. Do not write. |
+| `--strip` | Remove the table of contents and do not insert a new one. |
 | `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--stdin` | Read one Markdown document from standard input and write the result to standard output. |
