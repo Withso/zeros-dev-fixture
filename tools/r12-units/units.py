@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, and kinematic.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, and conductivity.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -56,6 +56,7 @@ QUANTITIES = (
     "flow",
     "viscosity",
     "kinematic",
+    "conductivity",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -151,6 +152,10 @@ with localcontext() as _ctx:
     _FOOT_LAMBERT = Decimal(1) / (_PI * _SQUARE_FOOT_M2)
     # One mean spherical candlepower emits one candela uniformly over a sphere.
     _MEAN_SPHERICAL_CANDLEPOWER = Decimal(4) * _PI
+    # Thermal conductivity. A degree celsius interval equals one kelvin.
+    # A degree fahrenheit interval is 5/9 kelvin, so per fahrenheit is 9/5.
+    _BTU_PER_FOOT_F = _BTU_J / _HOUR_S / _FOOT_M * Decimal(9) / Decimal(5)
+    _KCAL_PER_METRE_C = Decimal(4184) / _HOUR_S
 
 _KELVIN_OFFSET = Decimal("273.15")
 _DEFAULT_SIG = 12
@@ -188,8 +193,9 @@ examples:
   units.py 1 gpm L/min
   units.py 1 cP Pa·s
   units.py 1 cSt mm2/s
+  units.py 1 W/cmK W/mK
   units.py list
-  units.py list kinematic
+  units.py list conductivity
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -214,6 +220,7 @@ Flux is luminous flux in lumens. One mean spherical candlepower is 4 pi lumens.
 Flow is cubic metres per second. gpm is a US gallon per minute, and cfs is a cubic foot per second.
 Viscosity is dynamic viscosity in pascal-seconds. One centipoise is 0.001 Pa·s, and one poise is 0.1 Pa·s.
 Kinematic viscosity uses square metres per second. One stokes is 0.0001 m2/s. Stk is the stokes; st stays the stone.
+Conductivity is thermal conductivity in watts per metre kelvin. One watt per centimetre kelvin is 100.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -232,7 +239,8 @@ class Unit:
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
     cubic metre, candelas per square metre, lux, lumens, cubic metres per
-    second, pascal-seconds, or square metres per second. ``per`` is 3600 when the unit is defined
+    second, pascal-seconds, square metres per second, or watts per metre
+    kelvin. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -1197,6 +1205,67 @@ _UNITS: tuple[Unit, ...] = (
         "sq in/s",
         "square inches per second",
     ),
+    _unit(
+        "W/mK",
+        "watt per metre kelvin",
+        "conductivity",
+        "1",
+        "W/(m·K)",
+        "W/(m·C)",
+        "W/(m·°C)",
+        "W/m·K",
+        "watt per meter kelvin",
+        "watts per metre kelvin",
+        "watts per meter kelvin",
+    ),
+    _unit(
+        "W/cmK",
+        "watt per centimetre kelvin",
+        "conductivity",
+        "100",
+        "W/(cm·K)",
+        "watt per centimeter kelvin",
+        "watts per centimetre kelvin",
+    ),
+    _unit(
+        "kW/mK",
+        "kilowatt per metre kelvin",
+        "conductivity",
+        "1000",
+        "kW/(m·K)",
+        "kilowatt per meter kelvin",
+        "kilowatts per metre kelvin",
+    ),
+    _unit(
+        "calcm",
+        "calorie per second centimetre",
+        "conductivity",
+        "418.4",
+        "cal/(s·cm·C)",
+        "cal/(s·cm·°C)",
+        "calorie per second centimeter",
+        "calories per second centimetre",
+    ),
+    _unit(
+        "kcalm",
+        "kilocalorie per hour metre",
+        "conductivity",
+        _KCAL_PER_METRE_C,
+        "kcal/(h·m·C)",
+        "kcal/(h·m·°C)",
+        "kilocalorie per hour meter",
+        "kilocalories per hour metre",
+    ),
+    _unit(
+        "Btuft",
+        "BTU per hour foot fahrenheit",
+        "conductivity",
+        _BTU_PER_FOOT_F,
+        "BTU/(h·ft·F)",
+        "BTU/(h·ft·°F)",
+        "btu per hour foot fahrenheit",
+        "btu per hour foot degree fahrenheit",
+    ),
 )
 
 
@@ -1583,7 +1652,7 @@ def build_parser() -> argparse.ArgumentParser:
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
             "frequency, angle, torque, density, luminance, illuminance, flux, "
-            "flow, viscosity, or kinematic"
+            "flow, viscosity, kinematic, or conductivity"
         ),
     )
     parser.add_argument(

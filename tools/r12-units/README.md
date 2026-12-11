@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, and kinematic.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, and conductivity.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -28,6 +28,7 @@ python3 tools/r12-units/units.py 1 mscp lm
 python3 tools/r12-units/units.py 1 gpm L/min
 python3 tools/r12-units/units.py 1 cP Pa·s
 python3 tools/r12-units/units.py 1 cSt mm2/s
+python3 tools/r12-units/units.py 1 W/cmK W/mK
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -92,7 +93,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, `illuminance`, `flux`, `flow`, `viscosity`, or `kinematic`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, `illuminance`, `flux`, `flow`, `viscosity`, `kinematic`, or `conductivity`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -664,10 +665,38 @@ python3 tools/r12-units/units.py 1 cSt mm2/s
 1
 ```
 
+Conductivity is thermal conductivity, based on the watt per metre kelvin. A
+temperature interval of one degree celsius is one kelvin, so `W/(m·°C)` is the
+same size as `W/(m·K)`. One watt per centimetre kelvin is 100 W/(m·K), and one
+kilowatt per metre kelvin is 1000. One thermochemical calorie per second per
+centimetre per degree celsius is 418.4 W/(m·K). A kilocalorie per hour per
+metre uses 4184 J and 3600 s. A BTU per hour per foot per degree fahrenheit
+uses the International Table BTU, the foot, and a fahrenheit interval of 5/9
+kelvin. Names ignore case, so `kW/mK` is the kilowatt form.
+
+| Unit | Symbol | Watts per metre kelvin |
+| --- | --- | --- |
+| watt per metre kelvin | W/mK | 1 |
+| watt per centimetre kelvin | W/cmK | 100 |
+| kilowatt per metre kelvin | kW/mK | 1000 |
+| calorie per second centimetre | calcm | 418.4 |
+| kilocalorie per hour metre | kcalm | 4184/3600 |
+| BTU per hour foot fahrenheit | Btuft | BTU / hour / foot * 9/5 |
+
+One watt per centimetre kelvin is 100 watts per metre kelvin:
+
+```sh
+python3 tools/r12-units/units.py 1 W/cmK W/mK
+```
+
+```text
+100
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, `phot`, `lumen`, `gpm`, `cfm`, `poise`, and `stokes`.
+`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, `phot`, `lumen`, `gpm`, `cfm`, `poise`, `stokes`, and `watt per metre kelvin`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -725,14 +754,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
 metres per second, cubic metres, square metres, bytes, joules, pascals, watts,
-newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, lux, lumens, cubic metres per second, pascal-seconds, or square metres per second. `per` is 3600 for units defined per hour and 60 for
+newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, lux, lumens, cubic metres per second, pascal-seconds, square metres per second, or watts per metre kelvin. `per` is 3600 for units defined per hour and 60 for
 revolutions per minute and beats per minute. Every other scale unit uses 1.
 Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, and kinematic. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, and conductivity. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

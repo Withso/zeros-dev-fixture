@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, and kinematic."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, kinematic, and conductivity."""
 
 import contextlib
 import io
@@ -285,6 +285,14 @@ EXPECTED_LIST = (
     '  cSt     centistokes\n'
     '  ft2/s   square foot per second\n'
     '  in2/s   square inch per second\n'
+    '\n'
+    'conductivity\n'
+    '  W/mK    watt per metre kelvin\n'
+    '  W/cmK   watt per centimetre kelvin\n'
+    '  kW/mK   kilowatt per metre kelvin\n'
+    '  calcm   calorie per second centimetre\n'
+    '  kcalm   kilocalorie per hour metre\n'
+    '  Btuft   BTU per hour foot fahrenheit\n'
 )
 
 
@@ -380,6 +388,7 @@ class CatalogTests(unittest.TestCase):
                 "m3/s", "L/s", "mL/s", "L/min", "mL/min", "m3/h", "L/h", "gpm", "cfs", "cfm",
                 "Pa·s", "mPa·s", "P", "cP", "psi·s", "psf·s",
                 "m2/s", "cm2/s", "mm2/s", "Stk", "cSt", "ft2/s", "in2/s",
+                "W/mK", "W/cmK", "kW/mK", "calcm", "kcalm", "Btuft",
             ],
         )
         factors = {
@@ -437,7 +446,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 180)
+        self.assertEqual(len(payload), 186)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -448,8 +457,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: conductivity"):
-            units.list_units("conductivity")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: resistivity"):
+            units.list_units("resistivity")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1716,6 +1725,67 @@ class KinematicTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "kinematic").stdout)
 
 
+class ConductivityTests(unittest.TestCase):
+    def test_exact_conductivity_ratios(self):
+        cases = (
+            ("1", "W/cmK", "W/mK", "100"),
+            ("1", "W/mK", "W/cmK", "0.01"),
+            ("1", "kW/mK", "W/mK", "1000"),
+            ("1", "W/mK", "kW/mK", "0.001"),
+            ("1", "W/(m·K)", "W/mK", "1"),
+            ("1", "W/(m·°C)", "W/mK", "1"),
+            ("1", "W/(m·C)", "watt per metre kelvin", "1"),
+            ("1", "calcm", "W/mK", "418.4"),
+            ("1", "cal/(s·cm·C)", "W/cmK", "4.184"),
+            ("100", "W/mK", "W/cmK", "1"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "conductivity")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_imperial_and_food_calorie_rates_round_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "Btuft", "W/mK").value, "1.73073466637")
+        self.assertEqual(units.convert("1", "kcalm", "W/mK").value, "1.16222222222")
+
+    def test_conductivity_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("W/mK").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("W/cmK").factor, Decimal(100))
+        self.assertEqual(units.resolve_unit("kW/mK").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("calcm").factor, Decimal("418.4"))
+        btu = Decimal("1055.05585262")
+        with localcontext() as ctx:
+            ctx.prec = 160
+            foot = Decimal("0.0254") * 12
+            self.assertEqual(
+                units.resolve_unit("Btuft").factor,
+                btu / Decimal(3600) / foot * Decimal(9) / Decimal(5),
+            )
+            self.assertEqual(units.resolve_unit("kcalm").factor, Decimal(4184) / Decimal(3600))
+        for unit in units.list_units("conductivity"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("W/(m·K)"), units.resolve_unit("W/mK"))
+        self.assertIs(units.resolve_unit("W/(m·C)"), units.resolve_unit("W/mK"))
+        self.assertEqual(units.resolve_unit("kW/mK").symbol, "kW/mK")
+        self.assertEqual(units.resolve_unit("KW/MK").symbol, "kW/mK")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert W/mK \(conductivity\) to W \(power\)"):
+            units.convert("1", "W/mK", "W")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not conductivity"):
+            units.convert("1", "W/cmK", "W/mK", delta=True)
+
+    def test_cli_conductivity(self):
+        self.assertEqual(run_cli("1", "W/cmK", "W/mK").stdout, "100\n")
+        self.assertEqual(run_cli("1", "calcm", "to", "W/mK").stdout, "418.4\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "Btuft", "W/mK").stdout, "1.73\n")
+        listed = run_cli("list", "conductivity")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("conductivity")))
+        self.assertEqual(listed.stdout, run_cli("--list", "conductivity").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1779,7 +1849,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "conductivity"), "unknown quantity: conductivity"),
+            (("--list", "resistivity"), "unknown quantity: resistivity"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1838,7 +1908,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "conductivity"), "unknown quantity: conductivity"),
+            (("list", "resistivity"), "unknown quantity: resistivity"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
