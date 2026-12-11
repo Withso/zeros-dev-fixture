@@ -12,10 +12,10 @@ const cli = join(import.meta.dirname, "../src/cli.ts");
 const exec = promisify(execFile);
 
 const PEOPLE_TABLE = [
-  "column  count  nulls  nums  sum   mean  q1  median    q3              stdev  min  max  distinct  len    mode  freq",
-  "name        4      0     0    -      -   -       -     -                  -    -    -         4    9     Ada     1",
-  "age         4      0     4  147  36.75  33      36  40.5  5.356071321407137   30   45         3    2      36     2",
-  "city        4      0     0    -      -   -       -     -                  -    -    -         3    8  London     2",
+  "column  count  nulls  nums  sum   mean  q1  median    q3              stdev  min  max  range  distinct  len    mode  freq",
+  "name        4      0     0    -      -   -       -     -                  -    -    -      -         4    9     Ada     1",
+  "age         4      0     4  147  36.75  33      36  40.5  5.356071321407137   30   45     15         3    2      36     2",
+  "city        4      0     0    -      -   -       -     -                  -    -    -      -         3    8  London     2",
 ].join("\n");
 
 const samples = [
@@ -61,19 +61,19 @@ test("prints medians for the numbers fixture and dashes for an empty column", as
   const numbers = await runCli([join(fixtureDir, "numbers.csv")]);
   assert.equal(numbers.status, 0);
   const table = numbers.out.join("\n");
-  assert.match(table, /even\s+4\s+6\s+4\s+10\s+2\.5\s+1\.5\s+2\.5\s+3\.5\s+1\.118033988749895\s+1\s+4\s+4/);
-  assert.match(table, /signed\s+3\s+7\s+3\s+-4\s+-1\.3333333333333333\s+-5\s+-1\s+2\s+2\.8674417556808756\s+-5\s+2\s+3/);
-  assert.match(table, /mixed\s+10\s+0\s+5\s+99\s+19\.8\s+-1\.25\s+0\.5\s+50\.5\s+40\.11807572653504\s+-2\.5\s+100\s+10/);
+  assert.match(table, /even\s+4\s+6\s+4\s+10\s+2\.5\s+1\.5\s+2\.5\s+3\.5\s+1\.118033988749895\s+1\s+4\s+3\s+4/);
+  assert.match(table, /signed\s+3\s+7\s+3\s+-4\s+-1\.3333333333333333\s+-5\s+-1\s+2\s+2\.8674417556808756\s+-5\s+2\s+7\s+3/);
+  assert.match(table, /mixed\s+10\s+0\s+5\s+99\s+19\.8\s+-1\.25\s+0\.5\s+50\.5\s+40\.11807572653504\s+-2\.5\s+100\s+102\.5\s+10/);
 
   const headerOnly = await runCli([join(fixtureDir, "header-only.csv")]);
   assert.equal(headerOnly.status, 0);
-  assert.match(headerOnly.out.join("\n"), /name\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
-  assert.match(headerOnly.out.join("\n"), /age\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /name\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /age\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
 
   const extremes = await runCli([join(fixtureDir, "extremes.csv")]);
   assert.equal(extremes.status, 0);
-  assert.match(extremes.out.join("\n"), /high\s+2\s+0\s+2\s+-\s+1e\+308\s+1e\+308\s+1e\+308\s+1e\+308\s+0\s+1e\+308\s+1e\+308\s+1/);
-  assert.match(extremes.out.join("\n"), /span\s+2\s+0\s+2\s+0\s+0\s+-1e\+308\s+0\s+1e\+308\s+-\s+-1e\+308\s+1e\+308\s+2/);
+  assert.match(extremes.out.join("\n"), /high\s+2\s+0\s+2\s+-\s+1e\+308\s+1e\+308\s+1e\+308\s+1e\+308\s+0\s+1e\+308\s+1e\+308\s+0\s+1/);
+  assert.match(extremes.out.join("\n"), /span\s+2\s+0\s+2\s+0\s+0\s+-1e\+308\s+0\s+1e\+308\s+-\s+-1e\+308\s+1e\+308\s+-\s+2/);
 });
 
 test("reads every sample fixture", async () => {
@@ -82,7 +82,7 @@ test("reads every sample fixture", async () => {
     assert.equal(status, 0, `${name}\n${err.join("\n")}`);
     assert.match(
       out[0] ?? "",
-      /^column\s+count\s+nulls\s+nums\s+sum\s+mean\s+q1\s+median\s+q3\s+stdev\s+min\s+max\s+distinct\s+len\s+mode\s+freq$/,
+      /^column\s+count\s+nulls\s+nums\s+sum\s+mean\s+q1\s+median\s+q3\s+stdev\s+min\s+max\s+range\s+distinct\s+len\s+mode\s+freq$/,
       name,
     );
     assert.ok(out.length >= 2, name);
@@ -94,13 +94,13 @@ test("keeps a multiline header on one table row", async () => {
   assert.equal(status, 0, err.join("\n"));
   assert.equal(out.length, 3);
   assert.ok(out[1]?.includes("line\\nbreak"));
-  assert.match(out[2] ?? "", /value\s+1\s+0\s+1\s+1\s+1\s+1\s+1\s+1\s+0\s+1\s+1\s+1/);
+  assert.match(out[2] ?? "", /value\s+1\s+0\s+1\s+1\s+1\s+1\s+1\s+1\s+0\s+1\s+1\s+0\s+1/);
 });
 
 test("reads stdin and reports parse errors with the file name", async () => {
   const stdin = await runCli(["-"], "n\n1\n3\n");
   assert.equal(stdin.status, 0);
-  assert.match(stdin.out.join("\n"), /n\s+2\s+0\s+2\s+4\s+2\s+1\s+2\s+3\s+1\s+1\s+3\s+2/);
+  assert.match(stdin.out.join("\n"), /n\s+2\s+0\s+2\s+4\s+2\s+1\s+2\s+3\s+1\s+1\s+3\s+2\s+2/);
 
   const bad = await runCli(["-"], 'a,b\n1,"bad');
   assert.equal(bad.status, 1);
@@ -154,6 +154,7 @@ test("explains usage and rejects unknown arguments", async () => {
     assert.match(out[0] ?? "", /stdev/);
     assert.match(out[0] ?? "", /min/);
     assert.match(out[0] ?? "", /max/);
+    assert.match(out[0] ?? "", /\brange\b/);
     assert.match(out[0] ?? "", /distinct/);
     assert.match(out[0] ?? "", /\blen\b/);
     assert.match(out[0] ?? "", /mode/);
@@ -230,6 +231,7 @@ test("prints JSON for a fixture", async () => {
       stdev: 5.356071321407137,
       min: 30,
       max: 45,
+      range: 15,
       distinct: 3,
       len: 2,
       mode: "36",
@@ -249,7 +251,7 @@ test("prints JSON for a fixture", async () => {
     assert.ok(
       parsed.every(
         (column) =>
-          "nulls" in column && "nums" in column && "len" in column && "mode" in column && "freq" in column,
+          "nulls" in column && "nums" in column && "range" in column && "len" in column && "mode" in column,
       ),
       name,
     );
@@ -265,7 +267,7 @@ test("groups a fixture in text and JSON", async () => {
   assert.equal(text.out[5], "");
   assert.equal(text.out[6], 'group "New York"');
   assert.ok(text.out.includes('group "Beijing"'));
-  assert.match(text.out.join("\n"), /age\s+2\s+0\s+2\s+66\s+33\s+30\s+33\s+36\s+3\s+30\s+36\s+2/);
+  assert.match(text.out.join("\n"), /age\s+2\s+0\s+2\s+66\s+33\s+30\s+33\s+36\s+3\s+30\s+36\s+6\s+2/);
 
   const equals = await runCli([people, "--group-by=city", "--json"]);
   assert.equal(equals.status, 0);
@@ -313,7 +315,7 @@ test("limits the report to the requested columns", async () => {
   const selected = await runCli(["--columns", "age,name", people]);
   assert.equal(selected.status, 0);
   assert.deepEqual(selected.err, []);
-  assert.match(selected.out.join("\n"), /age\s+4\s+0\s+4\s+147\s+36\.75\s+33\s+36\s+40\.5\s+5\.356071321407137\s+30\s+45\s+3/);
+  assert.match(selected.out.join("\n"), /age\s+4\s+0\s+4\s+147\s+36\.75\s+33\s+36\s+40\.5\s+5\.356071321407137\s+30\s+45\s+15\s+3/);
   assert.deepEqual(
     selected.out.filter((line) => /^(name|age|city)\s/.test(line)).map((line) => line.split(/\s+/)[0]),
     ["age", "name"],
@@ -350,7 +352,7 @@ test("limits the report to the requested columns", async () => {
 
   const headerOnly = await runCli(["--columns", "name", join(fixtureDir, "header-only.csv")]);
   assert.equal(headerOnly.status, 0);
-  assert.match(headerOnly.out.join("\n"), /name\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
+  assert.match(headerOnly.out.join("\n"), /name\s+0\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+0/);
   assert.equal(headerOnly.out.some((line) => line.startsWith("age")), false);
 });
 
@@ -414,8 +416,8 @@ test("reads a tab-separated fixture and a semicolon file", async () => {
   const table = await runCli(["-d", "\\t", scores]);
   assert.equal(table.status, 0);
   assert.deepEqual(table.err, []);
-  assert.match(table.out.join("\n"), /score\s+3\s+0\s+3\s+6\s+2\s+1\s+2\s+3\s+0\.816496580927726\s+1\s+3\s+3/);
-  assert.match(table.out.join("\n"), /city\s+3\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+2/);
+  assert.match(table.out.join("\n"), /score\s+3\s+0\s+3\s+6\s+2\s+1\s+2\s+3\s+0\.816496580927726\s+1\s+3\s+2\s+3/);
+  assert.match(table.out.join("\n"), /city\s+3\s+0\s+0\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+2/);
 
   const json = await runCli(["--delimiter=\t", "--json", "--columns", "score,name", scores]);
   assert.equal(json.status, 0);
@@ -563,6 +565,7 @@ function textColumn(column: string, count: number, distinct: number, mode: strin
     stdev: null,
     min: null,
     max: null,
+    range: null,
     distinct,
     len,
     mode,

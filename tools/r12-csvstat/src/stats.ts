@@ -13,6 +13,7 @@ export interface ColumnStats {
   stdev: number | null;
   min: number | null;
   max: number | null;
+  range: number | null;
   distinct: number;
   len: number | null;
   mode: string | null;
@@ -126,6 +127,8 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
   }
 
   const quartiles = quartilesOf(numbers);
+  const min = extreme(numbers, "min");
+  const max = extreme(numbers, "max");
   return {
     column,
     count,
@@ -137,13 +140,21 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     median: medianOf(numbers),
     q3: quartiles.q3,
     stdev: stdevOf(numbers),
-    min: extreme(numbers, "min"),
-    max: extreme(numbers, "max"),
+    min,
+    max,
+    range: rangeOf(min, max),
     distinct: distinct.size,
     len: count === 0 ? null : len,
     mode,
     freq: mode === null ? null : freq,
   };
+}
+
+function rangeOf(min: number | null, max: number | null): number | null {
+  if (min === null || max === null) return null;
+  const range = max - min;
+  if (!Number.isFinite(range)) return null;
+  return finish(range);
 }
 
 function sumOf(values: readonly number[]): number | null {
