@@ -4,6 +4,7 @@ import { balanceCommand } from "./balance.ts";
 import { budgetCommand } from "./budget.ts";
 import { closePeriodCommand } from "./close-period.ts";
 import { exportCommand } from "./export.ts";
+import { exportJsonCommand } from "./export-json.ts";
 import { findCommand } from "./find.ts";
 import { importCommand } from "./import.ts";
 import { reconcileCommand } from "./reconcile.ts";
@@ -21,6 +22,7 @@ export const ledgerCommands = {
   "close-period": closePeriodCommand,
   report: reportCommand,
   export: exportCommand,
+  "export-json": exportJsonCommand,
   find: findCommand,
   import: importCommand,
   reverse: reverseCommand,

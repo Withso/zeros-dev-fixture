@@ -25,8 +25,10 @@ Commands:
         Move that month's income and expense balances to equity and close the period
   export [--month <YYYY-MM>]
         Print postings as CSV
-  import <file.csv>
-        Append entries from a CSV file in the export format
+  export-json [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>]
+        Print the ledger as JSON, optionally limited to an inclusive date range
+  import <file.csv|file.json>
+        Append entries from a CSV or JSON export
   reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]
         Post a reversing entry for that id (--description is an alias of --desc)
   recurring add <day> <description> <debit-account> <credit-account> <amount>

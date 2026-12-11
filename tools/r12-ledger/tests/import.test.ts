@@ -171,7 +171,7 @@ test("import rejects a bad header, a missing file, a directory, and a missing pa
   assert.match(directory.stderr, /directory, not a CSV file/);
 
   assert.equal(cli(["import"], ledger).code, 2);
-  assert.match(cli(["import", "a.csv", "b.csv"], ledger).stderr, /import requires a CSV file/);
+  assert.match(cli(["import", "a.csv", "b.csv"], ledger).stderr, /import requires a CSV or JSON file/);
   const valid = csvFile([
     header,
     "1,2026-01-01,Rent,Expenses:Rent,1.00,0.00",
