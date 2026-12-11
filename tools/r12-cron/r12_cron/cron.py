@@ -277,6 +277,68 @@ def runs_between(
     return found[:limit], truncated
 
 
+def previous_runs(
+    expression: str,
+    count: int,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> list[datetime]:
+    """Return the previous ``count`` run times of ``expression`` in ``tz``.
+
+    Results are chronological, oldest first. ``start`` defaults to the current
+    time. A naive ``start`` is read in ``tz``; an aware ``start`` is converted
+    to ``tz``. The run at exactly ``start`` is included only when ``inclusive``
+    is true. A daylight-saving gap is skipped, and a repeated hour contributes
+    one run per real instant.
+    """
+    _check_count(count)
+    schedule = parse(expression)
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    local = moment.astimezone(zone)
+    cursor = datetime(local.year, local.month, local.day, local.hour, local.minute)
+    floor = datetime(1, 1, 1, 0, 0)
+    try:
+        limit = cursor - MAX_GAP * count
+    except OverflowError:
+        limit = floor
+    if limit < floor:
+        limit = floor
+
+    cutoff = _as_utc(moment)
+    found_rev: list[datetime] = []
+    while len(found_rev) < count:
+        match = _prev_wall(schedule, cursor, limit)
+        if match is None:
+            break
+        instants = _wall_instants(match.year, match.month, match.day, match.hour, match.minute, zone)
+        eligible = [
+            instant
+            for instant in instants
+            if (_as_utc(instant) <= cutoff if inclusive else _as_utc(instant) < cutoff)
+        ]
+        for instant in reversed(eligible):
+            if found_rev and _as_utc(instant) >= _as_utc(found_rev[-1]):
+                continue
+            found_rev.append(instant)
+            if len(found_rev) == count:
+                break
+        if match <= limit:
+            break
+        try:
+            cursor = match - timedelta(minutes=1)
+        except OverflowError:
+            break
+    if len(found_rev) < count:
+        raise _labeled(
+            f"found {len(found_rev)} run(s) within the search horizon for {schedule.expression!r}",
+            "expression",
+        )
+    found_rev.reverse()
+    return found_rev
+
+
 def _check_count(count: int, field: str = "count") -> None:
     if isinstance(count, bool) or not isinstance(count, int):
         raise _labeled(f"{field} must be an integer", field)
@@ -348,7 +410,7 @@ def _collect_runs(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the next run times, explain an expression, validate a file, or list a range."""
+    """Print the next or previous run times, explain an expression, validate a file, or list a range."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
@@ -356,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
         return _validate_command(args[1:])
     if args and args[0] == "between":
         return _between_command(args[1:])
+    if args and args[0] == "previous":
+        return _previous_command(args[1:])
     return _next_command(args)
 
 
@@ -523,6 +587,66 @@ def _between_command(argv: list[str]) -> int:
     return 0
 
 
+def _previous_command(argv: list[str]) -> int:
+    """Print the previous run times, oldest first, one ISO-8601 timestamp per line."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron previous",
+        description="Print the previous N times a cron expression ran.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        default=5,
+        help="how many run times to print (default: 5)",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression is evaluated in (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="include the start instant when it is itself a run time",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        runs = previous_runs(
+            args.expression,
+            args.count,
+            tz=zone,
+            start=moment,
+            inclusive=args.inclusive,
+        )
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz},
+        )
+        return 2
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json({"expression": args.expression, "timezone": args.tz, "runs": stamps})
+    else:
+        for stamp in stamps:
+            print(stamp)
+    return 0
+
+
 def _next_command(argv: list[str]) -> int:
     """Print the next run times, one ISO-8601 timestamp per line."""
     parser = argparse.ArgumentParser(
@@ -535,6 +659,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron explain '0 9 * * MON-FRI'\n"
             "  r12-cron validate cron-list.txt\n"
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
+            "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -911,6 +1036,79 @@ def _next_higher(values: frozenset[int], current: int) -> int | None:
     if not higher:
         return None
     return min(higher)
+
+
+def _prev_lower(values: frozenset[int], current: int) -> int | None:
+    lower = [value for value in values if value < current]
+    if not lower:
+        return None
+    return max(lower)
+
+
+def _prev_matching_month(cur: datetime, months: frozenset[int]) -> datetime:
+    year = cur.year
+    month = cur.month
+    for _ in range(12):
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+            if year < 1:
+                raise CronError("search reached the year 1 limit")
+        if month in months:
+            last = _days_in_month(year, month)
+            return datetime(year, month, last, 23, 59)
+    raise CronError("cron expression has no valid month")
+
+
+def _end_of_previous_day(cur: datetime) -> datetime:
+    try:
+        midnight = cur.replace(hour=0, minute=0, second=0, microsecond=0)
+        return (midnight - timedelta(days=1)).replace(hour=23, minute=59)
+    except OverflowError as exc:
+        raise CronError("search reached the year 1 limit") from exc
+
+
+def _retreat(previous: datetime, current: datetime) -> datetime:
+    if current >= previous:
+        raise CronError("internal error: schedule search did not retreat")
+    return current
+
+
+def _prev_wall(schedule: CronSchedule, start: datetime, limit: datetime) -> datetime | None:
+    """Return the latest matching naive wall-clock minute in ``[limit, start]``."""
+    cur = start
+    while cur >= limit:
+        previous = cur
+        if cur.month not in schedule.months:
+            cur = _retreat(previous, _prev_matching_month(cur, schedule.months))
+            continue
+        if not schedule.matches_day(cur.date()):
+            cur = _retreat(previous, _end_of_previous_day(cur))
+            continue
+        if cur.hour not in schedule.hours:
+            hour = _prev_lower(schedule.hours, cur.hour)
+            if hour is None:
+                cur = _retreat(previous, _end_of_previous_day(cur))
+            else:
+                cur = _retreat(previous, cur.replace(hour=hour, minute=max(schedule.minutes), second=0, microsecond=0))
+            continue
+        if cur.minute not in schedule.minutes:
+            minute = _prev_lower(schedule.minutes, cur.minute)
+            if minute is None:
+                hour = _prev_lower(schedule.hours, cur.hour)
+                if hour is None:
+                    cur = _retreat(previous, _end_of_previous_day(cur))
+                else:
+                    cur = _retreat(
+                        previous,
+                        cur.replace(hour=hour, minute=max(schedule.minutes), second=0, microsecond=0),
+                    )
+            else:
+                cur = _retreat(previous, cur.replace(minute=minute, second=0, microsecond=0))
+            continue
+        return cur.replace(second=0, microsecond=0)
+    return None
 
 
 def _next_matching_month(cur: datetime, months: frozenset[int]) -> datetime:
