@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, and viscosity.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -26,6 +26,7 @@ python3 tools/r12-units/units.py 1 sb cd/m2
 python3 tools/r12-units/units.py 1 fc lx
 python3 tools/r12-units/units.py 1 mscp lm
 python3 tools/r12-units/units.py 1 gpm L/min
+python3 tools/r12-units/units.py 1 cP Pa·s
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -90,7 +91,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, `illuminance`, `flux`, or `flow`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, `illuminance`, `flux`, `flow`, or `viscosity`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -606,10 +607,37 @@ python3 tools/r12-units/units.py 1 gpm L/min
 3.785411784
 ```
 
+Viscosity here is dynamic viscosity, based on the pascal-second. One poise is
+0.1 Pa·s. One centipoise and one millipascal-second are the same size, 0.001
+Pa·s, which is about the dynamic viscosity of water. A poise is also one dyne
+second per square centimetre. A pound-force second per square inch, also
+called a reyn, uses the same pound-force and square inch as psi. A
+pound-force second per square foot uses the square foot, so one psi·s is 144
+of those.
+
+| Unit | Symbol | Pascal-seconds |
+| --- | --- | --- |
+| pascal-second | Pa·s | 1 |
+| millipascal-second | mPa·s | 0.001 |
+| poise | P | 0.1 |
+| centipoise | cP | 0.001 |
+| pound-force second per square inch | psi·s | psi |
+| pound-force second per square foot | psf·s | pound-force / square foot |
+
+One centipoise is 0.001 pascal-seconds:
+
+```sh
+python3 tools/r12-units/units.py 1 cP Pa·s
+```
+
+```text
+0.001
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, `phot`, `lumen`, `gpm`, and `cfm`.
+`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, `phot`, `lumen`, `gpm`, `cfm`, and `poise`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -667,14 +695,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
 metres per second, cubic metres, square metres, bytes, joules, pascals, watts,
-newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, lux, lumens, or cubic metres per second. `per` is 3600 for units defined per hour and 60 for
+newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, lux, lumens, cubic metres per second, or pascal-seconds. `per` is 3600 for units defined per hour and 60 for
 revolutions per minute and beats per minute. Every other scale unit uses 1.
 Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, and viscosity. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

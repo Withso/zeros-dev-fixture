@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, and viscosity.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -54,6 +54,7 @@ QUANTITIES = (
     "illuminance",
     "flux",
     "flow",
+    "viscosity",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -184,8 +185,9 @@ examples:
   units.py 1 fc lx
   units.py 1 mscp lm
   units.py 1 gpm L/min
+  units.py 1 cP Pa·s
   units.py list
-  units.py list flow
+  units.py list viscosity
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -208,6 +210,7 @@ Luminance uses candelas per square metre. A stilb is 10000, and a lambert is 100
 Illuminance uses lux. A phot is 10000 lux, and one foot-candle is one lumen per square foot.
 Flux is luminous flux in lumens. One mean spherical candlepower is 4 pi lumens.
 Flow is cubic metres per second. gpm is a US gallon per minute, and cfs is a cubic foot per second.
+Viscosity is dynamic viscosity in pascal-seconds. One centipoise is 0.001 Pa·s, and one poise is 0.1 Pa·s.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -225,8 +228,8 @@ class Unit:
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
-    cubic metre, candelas per square metre, lux, lumens, or cubic metres per
-    second. ``per`` is 3600 when the unit is defined
+    cubic metre, candelas per square metre, lux, lumens, cubic metres per
+    second, or pascal-seconds. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -1076,6 +1079,66 @@ _UNITS: tuple[Unit, ...] = (
         "cubic feet per minute",
         per=_MINUTE_S,
     ),
+    _unit(
+        "Pa·s",
+        "pascal-second",
+        "viscosity",
+        "1",
+        "Pa s",
+        "Pas",
+        "pascal second",
+        "pascal seconds",
+        "N·s/m2",
+        "N·s/m²",
+        "N s/m2",
+        "newton second per square metre",
+        "newton-second per square metre",
+    ),
+    _unit(
+        "mPa·s",
+        "millipascal-second",
+        "viscosity",
+        "0.001",
+        "mPa s",
+        "mPas",
+        "millipascal second",
+        "millipascal seconds",
+    ),
+    _unit(
+        "P",
+        "poise",
+        "viscosity",
+        "0.1",
+        "poises",
+        "dyn·s/cm2",
+        "dyn·s/cm²",
+        "dyne second per square centimetre",
+        "dyne seconds per square centimetre",
+    ),
+    _unit("cP", "centipoise", "viscosity", "0.001", "centipoises"),
+    _unit(
+        "psi·s",
+        "pound-force second per square inch",
+        "viscosity",
+        _POUND_FORCE_N,
+        "psi s",
+        "psi-s",
+        "reyn",
+        "reyns",
+        "lbf·s/in2",
+        "lbf·s/in²",
+        per=_SQUARE_INCH_M2,
+    ),
+    _unit(
+        "psf·s",
+        "pound-force second per square foot",
+        "viscosity",
+        _POUND_FORCE_N,
+        "psf s",
+        "lbf·s/ft2",
+        "lbf·s/ft²",
+        per=_SQUARE_FOOT_M2,
+    ),
 )
 
 
@@ -1461,7 +1524,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, density, luminance, illuminance, flux, or flow"
+            "frequency, angle, torque, density, luminance, illuminance, flux, flow, or viscosity"
         ),
     )
     parser.add_argument(

@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, and flow."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, and viscosity."""
 
 import contextlib
 import io
@@ -268,6 +268,14 @@ EXPECTED_LIST = (
     '  gpm     gallon per minute\n'
     '  cfs     cubic foot per second\n'
     '  cfm     cubic foot per minute\n'
+    '\n'
+    'viscosity\n'
+    '  Pa·s    pascal-second\n'
+    '  mPa·s   millipascal-second\n'
+    '  P       poise\n'
+    '  cP      centipoise\n'
+    '  psi·s   pound-force second per square inch\n'
+    '  psf·s   pound-force second per square foot\n'
 )
 
 
@@ -361,6 +369,7 @@ class CatalogTests(unittest.TestCase):
                 "lx", "klx", "mlx", "ph", "lm/mm2", "fc", "lm/in2",
                 "lm", "klm", "mlm", "mscp",
                 "m3/s", "L/s", "mL/s", "L/min", "mL/min", "m3/h", "L/h", "gpm", "cfs", "cfm",
+                "Pa·s", "mPa·s", "P", "cP", "psi·s", "psf·s",
             ],
         )
         factors = {
@@ -418,7 +427,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 167)
+        self.assertEqual(len(payload), 173)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -429,8 +438,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: viscosity"):
-            units.list_units("viscosity")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: kinematic"):
+            units.list_units("kinematic")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1574,6 +1583,66 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "flow").stdout)
 
 
+class ViscosityTests(unittest.TestCase):
+    def test_exact_viscosity_ratios(self):
+        cases = (
+            ("1", "P", "Pa·s", "0.1"),
+            ("1", "Pa·s", "P", "10"),
+            ("1", "cP", "Pa·s", "0.001"),
+            ("1", "cP", "mPa·s", "1"),
+            ("1", "mPa·s", "cP", "1"),
+            ("1", "P", "cP", "100"),
+            ("1", "Pa·s", "cP", "1000"),
+            ("1", "poise", "centipoise", "100"),
+            ("1", "N·s/m2", "Pa·s", "1"),
+            ("1", "psi·s", "psf·s", "144"),
+            ("144", "psf·s", "psi·s", "1"),
+            ("1", "reyn", "psi·s", "1"),
+            ("1", "psi·s", "Pa·s", "6894.75729317"),
+            ("1", "lbf·s/ft2", "psf·s", "1"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "viscosity")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_psi_second_in_pascal_seconds_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "psi·s", "Pa·s").value, "6894.75729317")
+
+    def test_viscosity_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("Pa·s").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("mPa·s").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("P").factor, Decimal("0.1"))
+        self.assertEqual(units.resolve_unit("cP").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("psi·s").factor, units.resolve_unit("lbf").factor)
+        self.assertEqual(units.resolve_unit("psi·s").per, units.resolve_unit("in2").factor)
+        self.assertEqual(units.resolve_unit("psf·s").factor, units.resolve_unit("lbf").factor)
+        self.assertEqual(units.resolve_unit("psf·s").per, units.resolve_unit("ft2").factor)
+        for symbol in ("Pa·s", "mPa·s", "P", "cP"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        self.assertIs(units.resolve_unit("poise"), units.resolve_unit("P"))
+        self.assertIs(units.resolve_unit("reyn"), units.resolve_unit("psi·s"))
+        self.assertIs(units.resolve_unit("dyn·s/cm2"), units.resolve_unit("P"))
+        self.assertEqual(units.resolve_unit("cP").symbol, "cP")
+        self.assertEqual(units.resolve_unit("CP").symbol, "cP")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert Pa·s \(viscosity\) to Pa \(pressure\)"):
+            units.convert("1", "Pa·s", "Pa")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not viscosity"):
+            units.convert("1", "cP", "P", delta=True)
+
+    def test_cli_viscosity(self):
+        self.assertEqual(run_cli("1", "cP", "mPa·s").stdout, "1\n")
+        self.assertEqual(run_cli("1", "P", "to", "cP").stdout, "100\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "psi·s", "Pa·s").stdout, "6894.76\n")
+        listed = run_cli("list", "viscosity")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("viscosity")))
+        self.assertEqual(listed.stdout, run_cli("--list", "viscosity").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1637,7 +1706,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "viscosity"), "unknown quantity: viscosity"),
+            (("--list", "kinematic"), "unknown quantity: kinematic"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1696,7 +1765,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "viscosity"), "unknown quantity: viscosity"),
+            (("list", "kinematic"), "unknown quantity: kinematic"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
