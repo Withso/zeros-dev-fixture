@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +16,13 @@ sys.path.insert(0, str(ROOT))
 from r12_cron import (  # noqa: E402
     CronError,
     explain,
+    format_duration,
     is_run,
     next_runs,
     parse,
     previous_runs,
     runs_between,
+    time_until,
     validate_text,
 )
 
@@ -1712,6 +1714,108 @@ class MatchCliTests(unittest.TestCase):
         payload = json.loads(bad_time.stdout)
         self.assertEqual(payload["error"]["field"], "at")
         self.assertIn("invalid time", payload["error"]["reason"])
+
+
+class UntilTests(unittest.TestCase):
+    def test_daily_wait_is_the_real_gap(self):
+        start = datetime.fromisoformat("2026-01-01T10:30:00+00:00")
+        run, delta = time_until("@daily", tz="UTC", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-01-02T00:00:00+00:00")
+        self.assertEqual(delta, datetime.fromisoformat("2026-01-02T00:00:00+00:00") - start)
+        self.assertEqual(format_duration(delta), "13h30m")
+
+    def test_inclusive_exact_start_waits_zero(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        run, delta = time_until("@daily", tz="UTC", start=start, inclusive=True)
+        self.assertEqual(run, start)
+        self.assertEqual(delta, timedelta(0))
+        self.assertEqual(format_duration(delta), "0s")
+
+    def test_seconds_past_a_minute_wait_for_the_next_one(self):
+        start = datetime(2026, 1, 1, 0, 0, 30, tzinfo=timezone.utc)
+        run, delta = time_until("* * * * *", tz="UTC", start=start, inclusive=True)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-01-01T00:01:00+00:00")
+        self.assertEqual(format_duration(delta), "30s")
+
+    def test_spring_forward_wait_is_shorter_than_the_clock(self):
+        start = datetime.fromisoformat("2026-03-08T01:59:00-05:00")
+        run, delta = time_until("* * * * *", tz="America/New_York", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-03-08T03:00:00-04:00")
+        self.assertEqual(delta, timedelta(minutes=1))
+        self.assertEqual(format_duration(delta), "1m")
+
+    def test_fall_back_second_fold_is_an_hour_later(self):
+        start = datetime.fromisoformat("2026-11-01T01:30:00-04:00")
+        run, delta = time_until("30 1 * * *", tz="America/New_York", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-11-01T01:30:00-05:00")
+        self.assertEqual(delta, timedelta(hours=1))
+        self.assertEqual(format_duration(delta), "1h")
+
+    def test_leap_day_wait_counts_real_days(self):
+        start = datetime(2027, 3, 1, tzinfo=timezone.utc)
+        run, delta = time_until("0 0 29 2 *", tz="UTC", start=start)
+        self.assertEqual(run.date().isoformat(), "2028-02-29")
+        self.assertEqual(format_duration(delta), "365d")
+
+    def test_duration_matches_the_next_run(self):
+        start = datetime(2026, 6, 15, 12, 7, tzinfo=timezone.utc)
+        run, delta = time_until("0 */6 * * *", tz="UTC", start=start)
+        upcoming = next_runs("0 */6 * * *", 1, tz="UTC", start=start)
+        self.assertEqual(run, upcoming[0])
+        self.assertEqual(delta, upcoming[0] - start)
+
+    def test_unknown_timezone_and_impossible_day(self):
+        with self.assertRaises(CronError) as unknown:
+            time_until("@daily", tz="Not/AZone", start=datetime(2026, 1, 1))
+        self.assertEqual(unknown.exception.field, "timezone")
+        with self.assertRaises(CronError):
+            time_until("0 0 31 2 *", tz="UTC", start=datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+
+class UntilCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_until(self):
+        result = self._run("until", "@daily", "--from", "2026-01-01T10:30:00Z")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["2026-01-02T00:00:00+00:00", "13h30m"])
+
+    def test_cli_until_json_and_spring_gap(self):
+        result = self._run(
+            "until",
+            "* * * * *",
+            "--from",
+            "2026-03-08T01:59:00",
+            "--tz",
+            "America/New_York",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "* * * * *",
+                "timezone": "America/New_York",
+                "from": "2026-03-08T01:59:00-05:00",
+                "run": "2026-03-08T03:00:00-04:00",
+                "duration": "1m",
+            },
+        )
+
+    def test_cli_until_bad_expression(self):
+        result = self._run("until", "nope", "--from", "2026-01-01T00:00:00", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["timezone"], "UTC")
 
 
 if __name__ == "__main__":

@@ -373,6 +373,54 @@ def is_run(expression: str, moment: datetime, tz: str | ZoneInfo = "UTC") -> boo
     )
 
 
+def time_until(
+    expression: str,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> tuple[datetime, timedelta]:
+    """Return the next run and the real time from ``start`` until that run.
+
+    ``start`` defaults to the current time. A naive ``start`` is read in
+    ``tz``; an aware ``start`` is converted to ``tz``. The duration is absolute
+    time, so a daylight-saving spring-forward is shorter than the civil clock
+    and a repeated hour is longer. The run at exactly ``start`` is used only
+    when ``inclusive`` is true, and then the duration is zero.
+    """
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    run = next_runs(expression, 1, tz=zone, start=moment, inclusive=inclusive)[0]
+    # Same-zone subtraction ignores fold, so both copies of a repeated hour
+    # would look simultaneous. The gap is the difference of absolute instants.
+    return run, _as_utc(run) - _as_utc(moment)
+
+
+def format_duration(delta: timedelta) -> str:
+    """Format ``delta`` as a compact ``1d2h3m4s`` span.
+
+    Zero components are left out. A zero span is ``0s``. A fractional second
+    stays on the seconds component.
+    """
+    if delta.days < 0 or delta.seconds < 0 or delta.microseconds < 0:
+        raise CronError("duration is negative", field="duration", reason="duration is negative")
+    days, rem = divmod(delta.days * 86400 + delta.seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+    chunks: list[str] = []
+    if days:
+        chunks.append(f"{days}d")
+    if hours:
+        chunks.append(f"{hours}h")
+    if minutes:
+        chunks.append(f"{minutes}m")
+    if seconds or delta.microseconds or not chunks:
+        if delta.microseconds:
+            chunks.append(f"{seconds}.{delta.microseconds:06d}s")
+        else:
+            chunks.append(f"{seconds}s")
+    return "".join(chunks)
+
+
 def _check_count(count: int, field: str = "count") -> None:
     if isinstance(count, bool) or not isinstance(count, int):
         raise _labeled(f"{field} must be an integer", field)
@@ -444,7 +492,7 @@ def _collect_runs(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print run times, test one instant, explain an expression, validate a file, or list a range."""
+    """Print run times, the wait until the next one, test one instant, explain, validate, or list a range."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
@@ -456,6 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         return _previous_command(args[1:])
     if args and args[0] == "matches":
         return _matches_command(args[1:])
+    if args and args[0] == "until":
+        return _until_command(args[1:])
     return _next_command(args)
 
 
@@ -729,6 +779,62 @@ def _matches_command(argv: list[str]) -> int:
     return 0 if hit else 1
 
 
+def _until_command(argv: list[str]) -> int:
+    """Print the next run and the real time remaining until it."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron until",
+        description="Print the next run of a cron expression and how long until it.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and a naive --from use (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="a start instant that is itself a run has a wait of 0s",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        run, delta = time_until(args.expression, tz=zone, start=moment, inclusive=args.inclusive)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz},
+        )
+        return 2
+    stamp = run.isoformat(timespec="seconds")
+    remaining = format_duration(delta)
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "from": moment.isoformat(timespec="seconds"),
+                "run": stamp,
+                "duration": remaining,
+            }
+        )
+    else:
+        print(stamp)
+        print(remaining)
+    return 0
+
+
 def _parse_user_time(value: str) -> datetime:
     """Parse a timestamp, leaving it naive when the text has no offset."""
     text = value.strip()
@@ -756,6 +862,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
+            "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
