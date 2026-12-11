@@ -116,6 +116,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--exclude <pattern>` | Omit headings whose text matches this regular expression. Repeat to combine patterns. |
 | `--ignore-case` | Match `--include` and `--exclude` patterns without case. |
 | `--skip-title` | Omit the first heading when it is a level-1 title. |
+| `--skip-details` | Omit headings inside an HTML `<details>` element. They still use an anchor. |
 | `--start <text>` | Opening marker line. |
 | `--end <text>` | Closing marker line. |
 | `--contents <text>` | Line placed inside the table of contents, before the list. |
@@ -140,6 +141,11 @@ heading is a paragraph followed by a line of `=` or `-`. Several lines in
 that paragraph are joined with a space. Headings inside fenced code,
 indented code, block quotes, lists, and HTML comments are ignored. A leading
 YAML front matter block, opened and closed by `---`, is not scanned.
+`--skip-details` also omits a heading when an HTML `<details>` element is
+already open at the start of its line. The line that opens the element can
+still be a heading. Tags inside fenced code or an HTML comment do not open
+or close it. An omitted heading stays in the document and still uses its
+anchor.
 
 The list is nested. `--toc-style bullets`, the default, uses `-`.
 `--bullet` can use `*`, `+`, or `1.` instead. `--numbered` is the same as

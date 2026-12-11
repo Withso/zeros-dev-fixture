@@ -59,6 +59,7 @@ describe("command line", () => {
         assert.match(text, /--include <pattern>/);
         assert.match(text, /--exclude <pattern>/);
         assert.match(text, /--ignore-case/);
+        assert.match(text, /--skip-details/);
         assert.match(text, /Repeated slugs end in -1/);
         assert.match(text, /out of date/);
       },
@@ -200,6 +201,9 @@ describe("command line", () => {
     assert.equal(parseArgs(["a.md"]).ignoreCase, false);
     assert.equal(parseArgs(["--ignore-case", "a.md"]).ignoreCase, true);
     assert.throws(() => parseArgs(["--ignore-case=yes", "a.md"]), /--ignore-case does not take a value/);
+    assert.equal(parseArgs(["a.md"]).skipDetails, false);
+    assert.equal(parseArgs(["--skip-details", "a.md"]).skipDetails, true);
+    assert.throws(() => parseArgs(["--skip-details=yes", "a.md"]), /--skip-details does not take a value/);
     let bulletReads = 0;
     const badBullet = main(["--bullet", "star", "a.md"], {
       readFile(): string {

@@ -74,6 +74,7 @@ Options:
   --exclude <pattern>    Omit headings whose text matches this regular expression
   --ignore-case          Match --include and --exclude patterns without case
   --skip-title           Omit the first heading when it is a level-1 title
+  --skip-details         Omit headings inside an HTML details element
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
   --contents <text>      Line placed inside the table of contents, before the list
@@ -182,8 +183,13 @@ Link text is the heading with inline Markdown removed. The fragment is a
 GitHub-style slug: lowercase, punctuation removed, spaces turned into
 hyphens. Repeated slugs end in -1, -2, and so on, including a heading whose
 text already ends in that suffix. Slugs count every heading, including
-headings left out by --skip-title, --min-depth, --max-depth, --include,
---exclude, or the level range. An empty heading is labeled "(empty)".
+headings left out by --skip-title, --min-depth, --max-depth, --skip-details,
+--include, --exclude, or the level range. An empty heading is labeled "(empty)".
+
+--skip-details omits a heading when an HTML details element is already open
+at the start of its line. The line that opens details can still be a heading.
+Tags inside fenced code or an HTML comment do not open or close the element.
+An omitted heading stays in the document and still uses its anchor.
 
 --include keeps a heading only when its visible text matches the regular
 expression. With no --include pattern, every heading is eligible. Repeat
@@ -208,7 +214,7 @@ every nested level. --min-depth cannot be greater than --max-depth.
 --min-level cannot be greater than --max-level. The last value wins when
 an option is repeated, except
 --exclude and --include, which add a pattern. --check, --lint, --json, --fix, --fix-links,
---stdout, --stdin, --numbered, --ignore-case, and --skip-title do not take values.
+--stdout, --stdin, --numbered, --ignore-case, --skip-details, and --skip-title do not take values.
 
 Paths are relative to the current working directory. A file or standard
 input that contains a null byte is binary and is rejected. Pass -- before a
@@ -225,6 +231,7 @@ Examples:
   r12-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r12-markdown-toc --include '^API' --exclude 'Internal' chapter.md
   r12-markdown-toc --ignore-case --include '^api' chapter.md
+  r12-markdown-toc --skip-details chapter.md
   r12-markdown-toc --bullet '*' chapter.md
   r12-markdown-toc --numbered chapter.md
   r12-markdown-toc --contents '## Contents' chapter.md
@@ -266,6 +273,7 @@ export interface CliArgs {
   insertAfter?: string;
   contents?: string;
   skipTitle: boolean;
+  skipDetails: boolean;
   minLevel: number;
   maxLevel: number;
   minDepth: number;
@@ -321,6 +329,7 @@ function baseArgs(): CliArgs {
     linksOnly: false,
     title: "Index",
     skipTitle: false,
+    skipDetails: false,
     minLevel: 1,
     maxLevel: 6,
     minDepth: 1,
@@ -515,6 +524,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--skip-title", arg);
+    if (arg === "--skip-details") {
+      args.skipDetails = true;
+      continue;
+    }
+    rejectValue("--skip-details", arg);
     if (arg === "--min-level" || arg.startsWith("--min-level=")) {
       const value = readOptionValue("--min-level", arg, argv, index);
       if (arg === "--min-level") {
@@ -783,6 +797,7 @@ function optionsFromArgs(args: CliArgs): TocOptions {
     exclude: args.exclude,
     ignoreCase: args.ignoreCase,
     skipTitle: args.skipTitle,
+    skipDetails: args.skipDetails,
     insertAfter: args.insertAfter,
     contents: args.contents,
     startMarker: args.startMarker,

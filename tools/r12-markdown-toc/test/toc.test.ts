@@ -263,6 +263,44 @@ describe("headings", () => {
       updateMarkdown(doc(["# API"]), { ignoreCase: false, include: ["^api$"] }).headings.map((heading) => heading.text),
       [],
     );
+    const details = doc([
+      "# Guide",
+      "",
+      "<details>",
+      "",
+      "## Hidden",
+      "",
+      "</DETAILS>",
+      "",
+      "## Shown",
+      "",
+      "```",
+      "<details>",
+      "```",
+      "",
+      "## After code",
+      "",
+      "`<details>`",
+      "",
+      "## After code span",
+    ]);
+    assert.deepEqual(
+      updateMarkdown(details).headings.map((heading) => heading.text),
+      ["Guide", "Hidden", "Shown", "After code", "After code span"],
+    );
+    const skipped = updateMarkdown(details, { skipDetails: true });
+    assert.deepEqual(
+      skipped.headings.map((heading) => heading.text),
+      ["Guide", "Shown", "After code", "After code span"],
+    );
+    assert.doesNotMatch(skipped.markdown, /\[Hidden\]/);
+    assert.match(skipped.markdown, /\[Shown\]\(#shown\)/);
+    assert.deepEqual(
+      updateMarkdown(doc(["# Notes", "", "<details>", "", "## Notes", "", "</details>", "", "## Notes"]), {
+        skipDetails: true,
+      }).headings.map((heading) => heading.slug),
+      ["notes", "notes-2"],
+    );
     assert.throws(() => updateMarkdown("# T\n", { include: ["["] }), /include pattern is not a valid regular expression/);
     assert.throws(() => updateMarkdown("# T\n", { include: [""] }), /include pattern must not be empty/);
     assert.throws(() => updateMarkdown("# T\n", { tocStyle: "ordered" as "bullets" }), /bullets or numbers/);

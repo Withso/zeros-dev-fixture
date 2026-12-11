@@ -34,6 +34,8 @@ export interface TocOptions {
   exclude: readonly string[];
   /** When true, include and exclude patterns ignore case. */
   ignoreCase: boolean;
+  /** Omit headings that sit inside an HTML details element. They still use an anchor. */
+  skipDetails: boolean;
   /** When set, and the file has no table-of-contents region, insert after this exact line. */
   insertAfter?: string;
   /** Optional line inside the table of contents, after the opening marker. */
@@ -53,6 +55,7 @@ export const DEFAULT_OPTIONS: TocOptions = {
   include: [],
   exclude: [],
   ignoreCase: false,
+  skipDetails: false,
   skipTitle: false,
   startMarker: DEFAULT_START,
   endMarker: DEFAULT_END,
@@ -91,6 +94,8 @@ interface RawHeading {
   line: number;
   level: number;
   text: string;
+  /** True when an HTML details element was already open at the start of this line. */
+  inDetails: boolean;
 }
 
 interface Region {
@@ -149,6 +154,7 @@ function resolveOptions(partial: Partial<TocOptions>): TocOptions {
     include: partial.include ?? DEFAULT_OPTIONS.include,
     exclude: partial.exclude ?? DEFAULT_OPTIONS.exclude,
     ignoreCase: partial.ignoreCase ?? DEFAULT_OPTIONS.ignoreCase,
+    skipDetails: partial.skipDetails ?? DEFAULT_OPTIONS.skipDetails,
     insertAfter: partial.insertAfter,
     contents: partial.contents,
     skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
@@ -218,7 +224,9 @@ function prepareUpdate(source: string, partial: Partial<TocOptions>): PreparedUp
   assertOptions(options);
   const document = splitDocument(source);
   const scanned = scan(document.lines, options);
-  const headings = selectHeadings(assignSlugs(scanned.items), options);
+  const slugged = assignSlugs(scanned.items);
+  const listed = slugged.filter((_heading, index) => !(options.skipDetails && scanned.items[index]?.inDetails === true));
+  const headings = selectHeadings(listed, options);
   const indent = scanned.region === null ? "" : leadingWhitespace(document.lines[scanned.region.start] ?? "");
   const block = withIndent(indent, renderBlock(headings, options));
   const lines =
@@ -1050,10 +1058,11 @@ function scan(lines: readonly string[], options: TocOptions): { items: RawHeadin
   let markerAt: number | null = null;
   let inFence: { char: "`" | "~"; length: number } | null = null;
   let inComment = false;
+  let detailsDepth = 0;
   let candidate: { parts: string[]; line: number } | null = null;
 
-  const add = (level: number, text: string, line: number, after: number): void => {
-    items.push({ level, text, line });
+  const add = (level: number, text: string, line: number, after: number, inDetails: boolean): void => {
+    items.push({ level, text, line, inDetails });
     if (insertAt === null) {
       insertAt = after;
     }
@@ -1121,15 +1130,17 @@ function scan(lines: readonly string[], options: TocOptions): { items: RawHeadin
       candidate = null;
       continue;
     }
+    const inDetails = detailsDepth > 0;
+    detailsDepth = nextDetailsDepth(detailsDepth, line);
     const atx = parseAtx(line);
     if (atx !== undefined) {
-      add(atx.level, headingPlainText(atx.raw), index + 1, index + 1);
+      add(atx.level, headingPlainText(atx.raw), index + 1, index + 1, inDetails);
       candidate = null;
       continue;
     }
     const underline = setextUnderline(line);
     if (candidate !== null && underline !== undefined) {
-      add(underline, headingPlainText(candidate.parts.join(" ")), candidate.line, index + 1);
+      add(underline, headingPlainText(candidate.parts.join(" ")), candidate.line, index + 1, inDetails);
       candidate = null;
       continue;
     }
@@ -1294,6 +1305,20 @@ function formatHunks(ops: readonly DiffOp[], context: number): string {
     rendered += body.map((line) => `${line}\n`).join("");
   }
   return rendered;
+}
+
+function nextDetailsDepth(depth: number, line: string): number {
+  const visible = stripComments(line).replace(/`+[^`]*`+/g, "");
+  const tokens = visible.match(/<\/?details\b/gi) ?? [];
+  let next = depth;
+  for (const token of tokens) {
+    if (token.startsWith("</")) {
+      next = Math.max(0, next - 1);
+    } else {
+      next += 1;
+    }
+  }
+  return next;
 }
 
 function frontMatterEnd(lines: readonly string[]): number {
