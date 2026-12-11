@@ -385,6 +385,10 @@ def previous_runs(
 
     cutoff = _as_utc(moment)
     found_rev: list[datetime] = []
+    # First copies of later minutes in a repeated hour are still in the past
+    # once the clock is on the second copy. The backward wall scan never
+    # visits those later minutes, so gather them before the scan.
+    folded = _first_folds_after_cursor(schedule, zone, moment, inclusive)
     while len(found_rev) < count:
         match = _prev_wall(schedule, cursor, limit)
         if match is None:
@@ -407,13 +411,13 @@ def previous_runs(
             cursor = match - timedelta(minutes=1)
         except OverflowError:
             break
-    if len(found_rev) < count:
+    merged = _unique_by_instant(found_rev + folded)
+    if len(merged) < count:
         raise _labeled(
-            f"found {len(found_rev)} run(s) within the search horizon for {schedule.expression!r}",
+            f"found {len(merged)} run(s) within the search horizon for {schedule.expression!r}",
             "expression",
         )
-    found_rev.reverse()
-    return found_rev
+    return merged[-count:]
 
 
 def is_run(expression: str, moment: datetime, tz: str | ZoneInfo = "UTC") -> bool:
@@ -491,6 +495,29 @@ def time_since(
     moment = _moment_in_zone(start, zone)
     run = previous_runs(expression, 1, tz=zone, start=moment, inclusive=inclusive)[0]
     return run, _as_utc(moment) - _as_utc(run)
+
+
+def run_gaps(
+    expression: str,
+    count: int,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> list[tuple[datetime, timedelta]]:
+    """Return ``count`` runs and the real time from each run to the next one.
+
+    ``start`` defaults to the current time. A naive ``start`` is read in
+    ``tz``. The run at exactly ``start`` is included only when ``inclusive``
+    is true. Each duration is absolute time, so a day that contains a
+    daylight-saving spring-forward is 23 hours and a day that contains a
+    fall-back is 25 hours. The minute across a spring-forward gap is one
+    minute long.
+    """
+    _check_count(count)
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    runs = next_runs(expression, count + 1, tz=zone, start=moment, inclusive=inclusive)
+    return [(runs[index], _as_utc(runs[index + 1]) - _as_utc(runs[index])) for index in range(count)]
 
 
 def common_runs(
@@ -696,6 +723,12 @@ def _collect_runs(
     sequence = 0
     results: list[datetime] = []
     end_utc = None if end is None else _as_utc(end)
+    # Second copies of earlier minutes are still ahead while the clock is on
+    # the first copy of a repeated hour. The forward scan starts at the current
+    # minute, so seed those copies before it walks on.
+    for instant in _second_folds_before_cursor(schedule, zone, moment):
+        heapq.heappush(heap, (_as_utc(instant), sequence, instant))
+        sequence += 1
 
     while len(results) < count:
         match = _next_wall(schedule, cursor, horizon)
@@ -732,6 +765,8 @@ def main(argv: list[str] | None = None) -> int:
         return _matches_command(args[1:])
     if args and args[0] == "until":
         return _until_command(args[1:])
+    if args and args[0] == "gaps":
+        return _gaps_command(args[1:])
     if args and args[0] == "since":
         return _since_command(args[1:])
     if args and args[0] == "both":
@@ -1299,6 +1334,69 @@ def _without_command(argv: list[str]) -> int:
     return 0
 
 
+def _gaps_command(argv: list[str]) -> int:
+    """Print runs and the real time from each one to the next."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron gaps",
+        description="Print the next N runs and the real time until the run after each one.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument(
+        "-n",
+        "--count",
+        type=int,
+        default=5,
+        help="how many gaps to print (default: 5)",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and a naive --from use (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="include the start instant when it is itself a run",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        gaps = run_gaps(
+            args.expression,
+            args.count,
+            tz=zone,
+            start=moment,
+            inclusive=args.inclusive,
+        )
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz},
+        )
+        return 2
+    rows = [
+        {"run": run.isoformat(timespec="seconds"), "duration": format_duration(delta)}
+        for run, delta in gaps
+    ]
+    if args.json:
+        _print_json({"expression": args.expression, "timezone": args.tz, "gaps": rows})
+    else:
+        for row in rows:
+            print(f"{row['run']} {row['duration']}")
+    return 0
+
+
 def _since_command(argv: list[str]) -> int:
     """Print the previous run and the real time since it."""
     parser = argparse.ArgumentParser(
@@ -1441,6 +1539,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
+            "  r12-cron gaps @daily -n 3 --from 2026-03-07T00:00:00 --tz America/New_York --inclusive\n"
             "  r12-cron since @daily --from 2026-01-02T10:30:00Z\n"
             "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron without '0 9 * * 1-5' '0 9 * * MON' -n 4 --from 2026-01-01T00:00:00Z\n"
@@ -1973,6 +2072,87 @@ def _wall_instants(
         found.append(local)
     found.sort(key=lambda item: item.astimezone(timezone.utc))
     return found
+
+
+def _second_fold_boundary(zone: ZoneInfo, year: int, month: int, day: int, hour: int) -> datetime | None:
+    """Earliest instant of the second copy of ``hour``, if that hour repeats."""
+    at_zero = _wall_instants(year, month, day, hour, 0, zone)
+    if len(at_zero) >= 2:
+        return at_zero[-1]
+    earliest: datetime | None = None
+    for minute in range(1, 60):
+        instants = _wall_instants(year, month, day, hour, minute, zone)
+        if len(instants) < 2:
+            continue
+        if earliest is None or _as_utc(instants[-1]) < _as_utc(earliest):
+            earliest = instants[-1]
+    return earliest
+
+
+def _hour_is_scheduled(schedule: CronSchedule, local: datetime) -> bool:
+    return (
+        local.month in schedule.months
+        and local.hour in schedule.hours
+        and schedule.matches_day(local.date())
+    )
+
+
+def _second_folds_before_cursor(schedule: CronSchedule, zone: ZoneInfo, moment: datetime) -> list[datetime]:
+    """Second copies of earlier minutes in this hour that are still after ``moment``."""
+    local = moment.astimezone(zone)
+    if local.minute == 0 or not _hour_is_scheduled(schedule, local):
+        return []
+    boundary = _second_fold_boundary(zone, local.year, local.month, local.day, local.hour)
+    if boundary is None or _as_utc(moment) >= _as_utc(boundary):
+        return []
+    cutoff = _as_utc(moment)
+    found: list[datetime] = []
+    for minute in range(local.minute):
+        if minute not in schedule.minutes:
+            continue
+        instants = _wall_instants(local.year, local.month, local.day, local.hour, minute, zone)
+        if len(instants) < 2 or _as_utc(instants[-1]) <= cutoff:
+            continue
+        found.append(instants[-1])
+    return found
+
+
+def _first_folds_after_cursor(
+    schedule: CronSchedule,
+    zone: ZoneInfo,
+    moment: datetime,
+    inclusive: bool,
+) -> list[datetime]:
+    """First copies of later minutes in this hour that are still before ``moment``."""
+    local = moment.astimezone(zone)
+    if local.minute >= 59 or not _hour_is_scheduled(schedule, local):
+        return []
+    boundary = _second_fold_boundary(zone, local.year, local.month, local.day, local.hour)
+    if boundary is None or _as_utc(moment) < _as_utc(boundary):
+        return []
+    cutoff = _as_utc(moment)
+    found: list[datetime] = []
+    for minute in range(local.minute + 1, 60):
+        if minute not in schedule.minutes:
+            continue
+        instants = _wall_instants(local.year, local.month, local.day, local.hour, minute, zone)
+        if not instants:
+            continue
+        utc = _as_utc(instants[0])
+        if utc < cutoff or (inclusive and utc == cutoff):
+            found.append(instants[0])
+    return found
+
+
+def _unique_by_instant(instants: list[datetime]) -> list[datetime]:
+    """Return ``instants`` in absolute order without duplicate instants."""
+    ordered = sorted(instants, key=_as_utc)
+    unique: list[datetime] = []
+    for instant in ordered:
+        if unique and _as_utc(instant) == _as_utc(unique[-1]):
+            continue
+        unique.append(instant)
+    return unique
 
 
 def _earliest_real_instant(wall: datetime, zone: ZoneInfo) -> datetime:

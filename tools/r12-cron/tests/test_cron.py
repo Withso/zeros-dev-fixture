@@ -23,6 +23,7 @@ from r12_cron import (  # noqa: E402
     normalize,
     parse,
     previous_runs,
+    run_gaps,
     runs_between,
     runs_without,
     schedule_text,
@@ -2451,6 +2452,136 @@ class NormalizeCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["expression"], "@reboot")
         self.assertEqual(payload["error"]["field"], "expression")
+
+
+class GapTests(unittest.TestCase):
+    def test_hourly_gaps_are_one_hour(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        gaps = run_gaps("@hourly", 3, tz="UTC", start=start, inclusive=True)
+        self.assertEqual(
+            [(run.isoformat(timespec="seconds"), format_duration(delta)) for run, delta in gaps],
+            [
+                ("2026-01-01T00:00:00+00:00", "1h"),
+                ("2026-01-01T01:00:00+00:00", "1h"),
+                ("2026-01-01T02:00:00+00:00", "1h"),
+            ],
+        )
+
+    def test_spring_forward_day_is_23_hours(self):
+        start = datetime.fromisoformat("2026-03-07T00:00:00")
+        gaps = run_gaps("@daily", 3, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(
+            [(run.isoformat(timespec="seconds"), format_duration(delta)) for run, delta in gaps],
+            [
+                ("2026-03-07T00:00:00-05:00", "1d"),
+                ("2026-03-08T00:00:00-05:00", "23h"),
+                ("2026-03-09T00:00:00-04:00", "1d"),
+            ],
+        )
+
+    def test_fall_back_day_is_25_hours(self):
+        start = datetime.fromisoformat("2026-10-31T00:00:00")
+        gaps = run_gaps("@daily", 3, tz="America/New_York", start=start, inclusive=True)
+        self.assertEqual(
+            [(run.isoformat(timespec="seconds"), format_duration(delta)) for run, delta in gaps],
+            [
+                ("2026-10-31T00:00:00-04:00", "1d"),
+                ("2026-11-01T00:00:00-04:00", "1d1h"),
+                ("2026-11-02T00:00:00-05:00", "1d"),
+            ],
+        )
+
+    def test_spring_gap_between_minutes_is_one_minute(self):
+        start = datetime.fromisoformat("2026-03-08T01:59:00-05:00")
+        gaps = run_gaps("* * * * *", 1, tz="America/New_York", start=start, inclusive=True)
+        run, delta = gaps[0]
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-03-08T01:59:00-05:00")
+        self.assertEqual(delta, timedelta(minutes=1))
+        self.assertEqual(format_duration(delta), "1m")
+
+    def test_search_sees_both_copies_from_inside_the_hour(self):
+        first = datetime.fromisoformat("2026-11-01T01:45:00-04:00")
+        upcoming = next_runs("30 1 * * *", 1, tz="America/New_York", start=first)
+        self.assertEqual(upcoming[0].isoformat(timespec="seconds"), "2026-11-01T01:30:00-05:00")
+        second = datetime.fromisoformat("2026-11-01T01:00:00-05:00")
+        earlier = previous_runs("30 1 * * *", 1, tz="America/New_York", start=second)
+        self.assertEqual(earlier[0].isoformat(timespec="seconds"), "2026-11-01T01:30:00-04:00")
+        minutes = previous_runs("* * * * *", 2, tz="America/New_York", start=second)
+        self.assertEqual(
+            [run.isoformat(timespec="seconds") for run in minutes],
+            ["2026-11-01T01:58:00-04:00", "2026-11-01T01:59:00-04:00"],
+        )
+
+    def test_repeated_hour_minute_is_one_minute(self):
+        start = datetime.fromisoformat("2026-11-01T01:59:00-04:00")
+        gaps = run_gaps("* * * * *", 1, tz="America/New_York", start=start, inclusive=True)
+        run, delta = gaps[0]
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-11-01T01:59:00-04:00")
+        self.assertEqual(delta, timedelta(minutes=1))
+        following = next_runs("* * * * *", 1, tz="America/New_York", start=run)
+        self.assertEqual(following[0].isoformat(timespec="seconds"), "2026-11-01T01:00:00-05:00")
+
+
+class GapCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_gaps(self):
+        result = self._run(
+            "gaps",
+            "@daily",
+            "-n",
+            "3",
+            "--from",
+            "2026-03-07T00:00:00",
+            "--tz",
+            "America/New_York",
+            "--inclusive",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "2026-03-07T00:00:00-05:00 1d",
+                "2026-03-08T00:00:00-05:00 23h",
+                "2026-03-09T00:00:00-04:00 1d",
+            ],
+        )
+
+    def test_cli_gaps_json(self):
+        result = self._run(
+            "gaps",
+            "@hourly",
+            "--count",
+            "1",
+            "--from",
+            "2026-01-01T00:00:00Z",
+            "--inclusive",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "@hourly",
+                "timezone": "UTC",
+                "gaps": [{"run": "2026-01-01T00:00:00+00:00", "duration": "1h"}],
+            },
+        )
+
+    def test_cli_gaps_bad_expression(self):
+        result = self._run("gaps", "nope", "--from", "2026-01-01T00:00:00", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["timezone"], "UTC")
 
 
 def entries_line(line: int) -> str:
