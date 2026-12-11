@@ -4,6 +4,7 @@ export interface ColumnStats {
   column: string;
   count: number;
   nulls: number;
+  nums: number;
   sum: number | null;
   mean: number | null;
   q1: number | null;
@@ -129,6 +130,7 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     column,
     count,
     nulls: values.length - count,
+    nums: numbers.length,
     sum: sumOf(numbers),
     mean: meanOf(numbers),
     q1: quartiles.q1,
