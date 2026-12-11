@@ -329,6 +329,8 @@ test("help, unknown commands, and file selection", () => {
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
     "recurring add <day> <description> <debit-account> <credit-account> <amount>",
     "recurring apply <YYYY-MM>",
+    "budget set <account> <YYYY-MM> <amount>",
+    "budget alerts [--month <YYYY-MM>]",
     "R12_LEDGER_FILE",
     "~/.r12-ledger.json",
     "two decimal places",

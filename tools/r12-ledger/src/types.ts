@@ -20,9 +20,16 @@ export interface Recurring {
   postings: Posting[];
 }
 
+export interface Budget {
+  account: string;
+  month: string;
+  limit: number;
+}
+
 export interface LedgerData {
   nextId: number;
   entries: Entry[];
+  budgets?: Budget[];
   recurring?: Recurring[];
   nextRecurringId?: number;
 }
