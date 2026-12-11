@@ -327,6 +327,8 @@ test("help, unknown commands, and file selection", () => {
     "export [--month <YYYY-MM>]",
     "import <file.csv>",
     "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
+    "recurring add <day> <description> <debit-account> <credit-account> <amount>",
+    "recurring apply <YYYY-MM>",
     "R12_LEDGER_FILE",
     "~/.r12-ledger.json",
     "two decimal places",

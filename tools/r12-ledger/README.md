@@ -216,6 +216,23 @@ node src/cli.ts --file ./year.json find rent --account Assets:Cash
 
 A ledger with no matches prints `No matching entries.` `find` does not create or rewrite the ledger.
 
+## Recurring entries
+
+`recurring add` stores a journal entry that can be posted once each month. The day is from 1 to 31. In a shorter month, the posting uses the last real day, so day 31 in February 2026 is dated 2026-02-28 and day 31 in February 2024 is dated 2024-02-29.
+
+```sh
+node src/cli.ts --file ./year.json recurring add 1 "Monthly rent" Expenses:Rent Assets:Cash 1200
+# Added recurring #1: Monthly rent (day 1, 1200.00)
+node src/cli.ts --file ./year.json recurring list
+node src/cli.ts --file ./year.json recurring apply 2026-01
+# Applied #1 from recurring #1: Monthly rent (2026-01-01, 1200.00)
+node src/cli.ts --file ./year.json recurring remove 1
+```
+
+The flag form matches `add`: `--day`, `--desc`, and one or more `--debit` and `--credit` pairs. `recurring` with no subcommand lists the stored entries and does not create a missing file.
+
+`apply` posts each stored entry for that month in stored order. A later apply for the same month skips entries that already have that recurring id and leaves the file unchanged. Removing a template does not delete entries already posted, and the recurring id is not reused. Posted entries include `recurringId`.
+
 ## Storage
 
 Resolution order:
@@ -224,7 +241,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry.
+`account`, `balance`, `find`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry. `recurring add`, `recurring remove`, and a `recurring apply` that posts at least one entry use that same write. `recurring` and `recurring list` do not create a missing file, and neither does `apply` when nothing is stored.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
@@ -254,6 +271,8 @@ Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One o
 ```
 
 Ids start at 1 and increase. The file is pretty-printed with a trailing newline. On the next successful `add`, the CLI rewrites this schema; unknown fields are dropped. A missing or too-small `nextId` is raised to one past the highest id. A larger `nextId` is kept, so an id is not reused.
+
+A recurring template is stored separately from the journal. Posted copies include `recurringId`. `nextRecurringId` stays behind after the last template is removed so that id is not reused.
 
 ## Validation and exit codes
 

@@ -1,5 +1,5 @@
 import { addCents, formatAmount } from "./money.ts";
-import type { Entry, LedgerData, Posting } from "./types.ts";
+import type { Entry, LedgerData, Posting, Recurring } from "./types.ts";
 import { isRealDate } from "./validate/dates.ts";
 import { MAX_POSTINGS } from "./validate/limits.ts";
 import { accountIssue, descriptionIssue } from "./validate/text.ts";
@@ -65,9 +65,57 @@ function readEntry(path: string, value: unknown, index: number, seen: Set<number
   if (debit !== credit) {
     fail(path, `${where} debits (${formatAmount(debit)}) must equal credits (${formatAmount(credit)})`);
   }
-  return {
+  const entry: Entry = {
     id: value.id,
     date: value.date as string,
+    description: value.description as string,
+    postings,
+  };
+  if (value.recurringId !== undefined) {
+    if (!isSafeInt(value.recurringId) || value.recurringId < 1) {
+      fail(path, `${where}.recurringId must be a positive integer`);
+    }
+    entry.recurringId = value.recurringId;
+  }
+  return entry;
+}
+
+function readRecurring(path: string, value: unknown, index: number, seen: Set<number>): Recurring {
+  const where = `recurring[${index}]`;
+  if (!isObject(value)) fail(path, `${where} is not an object`);
+  if (!isSafeInt(value.id) || value.id < 1) fail(path, `${where}.id must be a positive integer`);
+  if (seen.has(value.id)) fail(path, `duplicate recurring id ${value.id}`);
+  seen.add(value.id);
+  if (!isSafeInt(value.day) || value.day < 1 || value.day > 31) {
+    fail(path, `${where}.day must be an integer from 1 to 31`);
+  }
+  const described = descriptionIssue(value.description, `${where}.description`);
+  if (described) fail(path, described);
+  if (!Array.isArray(value.postings) || value.postings.length < 2) {
+    fail(path, `${where}.postings must contain at least two postings`);
+  }
+  if (value.postings.length > MAX_POSTINGS) {
+    fail(path, `${where}.postings can have at most ${MAX_POSTINGS} postings`);
+  }
+  const postings = value.postings.map((posting, postingIndex) =>
+    readPosting(path, posting, `${where}.postings[${postingIndex}]`),
+  );
+  let debit = 0;
+  let credit = 0;
+  try {
+    for (const posting of postings) {
+      debit = addCents(debit, posting.debit);
+      credit = addCents(credit, posting.credit);
+    }
+  } catch (error) {
+    fail(path, `${where}: ${(error as Error).message}`);
+  }
+  if (debit !== credit) {
+    fail(path, `${where} debits (${formatAmount(debit)}) must equal credits (${formatAmount(credit)})`);
+  }
+  return {
+    id: value.id,
+    day: value.day,
     description: value.description as string,
     postings,
   };
@@ -88,5 +136,23 @@ export function parseLedger(path: string, parsed: unknown): LedgerData {
   if (!Number.isSafeInteger(nextId)) {
     throw new Error(`Invalid ledger file ${path}: nextId overflow`);
   }
-  return { nextId, entries };
+  const data: LedgerData = { nextId, entries };
+  let recurring: Recurring[] = [];
+  if (parsed.recurring !== undefined) {
+    if (!Array.isArray(parsed.recurring)) fail(path, `"recurring" must be an array`);
+    const seenRecurring = new Set<number>();
+    recurring = parsed.recurring.map((item, index) => readRecurring(path, item, index, seenRecurring));
+    if (recurring.length > 0) data.recurring = recurring;
+  }
+  const maxRecurringId = recurring.reduce((max, item) => Math.max(max, item.id), 0);
+  if (parsed.nextRecurringId === undefined) {
+    if (maxRecurringId > 0) data.nextRecurringId = maxRecurringId + 1;
+  } else if (!isSafeInt(parsed.nextRecurringId) || parsed.nextRecurringId < 1) {
+    fail(path, "nextRecurringId must be a positive integer");
+  } else {
+    const nextRecurringId = Math.max(parsed.nextRecurringId, maxRecurringId + 1);
+    if (!Number.isSafeInteger(nextRecurringId)) fail(path, "nextRecurringId overflow");
+    data.nextRecurringId = nextRecurringId;
+  }
+  return data;
 }
