@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from r12_cron import CronError, explain, next_runs, parse, validate_text  # noqa: E402
+from r12_cron import CronError, explain, next_runs, parse, runs_between, validate_text  # noqa: E402
 
 
 def _case(name, expression, tz, start, expected):
@@ -1227,6 +1227,172 @@ class ValidateTests(unittest.TestCase):
 
     def test_valid_modifiers_are_accepted(self):
         self.assertEqual(validate_text("0 0 LW * *\n0 12 * * FRI#3\n0 0 15W * 5L\n"), [])
+
+
+class BetweenTests(unittest.TestCase):
+    def test_includes_both_endpoints(self):
+        runs, truncated = runs_between(
+            "@hourly",
+            datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, 3, 0, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertFalse(truncated)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T01:00:00+00:00",
+                "2026-01-01T02:00:00+00:00",
+                "2026-01-01T03:00:00+00:00",
+            ],
+        )
+
+    def test_excludes_runs_outside_the_window(self):
+        runs, truncated = runs_between(
+            "@hourly",
+            datetime(2026, 1, 1, 1, 30, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, 2, 30, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertFalse(truncated)
+        self.assertEqual([_stamp(run) for run in runs], ["2026-01-01T02:00:00+00:00"])
+
+    def test_empty_window(self):
+        runs, truncated = runs_between(
+            "@daily",
+            datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertEqual(runs, [])
+        self.assertFalse(truncated)
+
+    def test_limit_stops_early(self):
+        runs, truncated = runs_between(
+            "* * * * *",
+            datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
+            tz="UTC",
+            limit=3,
+        )
+        self.assertTrue(truncated)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            [
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:01:00+00:00",
+                "2026-01-01T00:02:00+00:00",
+            ],
+        )
+
+    def test_end_before_start_is_rejected(self):
+        with self.assertRaises(CronError) as caught:
+            runs_between(
+                "@daily",
+                datetime(2026, 1, 2, tzinfo=timezone.utc),
+                datetime(2026, 1, 1, tzinfo=timezone.utc),
+                tz="UTC",
+            )
+        self.assertEqual(caught.exception.field, "end")
+
+    def test_spring_forward_skips_the_missing_hour(self):
+        runs, truncated = runs_between(
+            "30 2 * * *",
+            datetime.fromisoformat("2026-03-07T00:00:00"),
+            datetime.fromisoformat("2026-03-10T00:00:00"),
+            tz="America/New_York",
+        )
+        self.assertFalse(truncated)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-03-07T02:30:00-05:00", "2026-03-09T02:30:00-04:00"],
+        )
+
+    def test_fall_back_lists_both_occurrences(self):
+        runs, truncated = runs_between(
+            "30 1 * * *",
+            datetime.fromisoformat("2026-11-01T00:00:00"),
+            datetime.fromisoformat("2026-11-02T00:00:00"),
+            tz="America/New_York",
+        )
+        self.assertFalse(truncated)
+        self.assertEqual(
+            [_stamp(run) for run in runs],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+
+    def test_end_on_the_first_fold_excludes_the_second(self):
+        runs, _truncated = runs_between(
+            "30 1 * * *",
+            datetime.fromisoformat("2026-11-01T01:00:00-04:00"),
+            datetime.fromisoformat("2026-11-01T01:30:00-04:00"),
+            tz="America/New_York",
+        )
+        self.assertEqual([_stamp(run) for run in runs], ["2026-11-01T01:30:00-04:00"])
+
+
+class BetweenCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_between(self):
+        result = self._run(
+            "between",
+            "30 2 * * *",
+            "--from",
+            "2026-03-07T00:00:00",
+            "--to",
+            "2026-03-10T00:00:00",
+            "--tz",
+            "America/New_York",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["2026-03-07T02:30:00-05:00", "2026-03-09T02:30:00-04:00"],
+        )
+
+    def test_cli_between_limit_and_json(self):
+        result = self._run(
+            "between",
+            "* * * * *",
+            "--from",
+            "2026-01-01T00:00:00Z",
+            "--to",
+            "2026-01-01T01:00:00Z",
+            "--limit",
+            "2",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["truncated"])
+        self.assertEqual(
+            payload["runs"],
+            ["2026-01-01T00:00:00+00:00", "2026-01-01T00:01:00+00:00"],
+        )
+        self.assertEqual(payload["timezone"], "UTC")
+
+    def test_cli_between_bad_expression(self):
+        result = self._run(
+            "between",
+            "nope",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--to",
+            "2026-01-02T00:00:00",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
 
 
 if __name__ == "__main__":
