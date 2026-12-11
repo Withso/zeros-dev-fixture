@@ -1,4 +1,4 @@
-import { accountActivity, entriesInMonth, type TrialBalance } from "./ledger.ts";
+import { accountActivity, entriesInMonth, type StatementLine, type TrialBalance } from "./ledger.ts";
 import { addCents, formatAmount } from "./money.ts";
 import type { Entry } from "./types.ts";
 
@@ -83,6 +83,41 @@ export function formatReport(month: string, entries: Entry[]): string {
       activity,
       ["left", "right", "right"],
       ["Total", formatAmount(totalDebit), formatAmount(totalCredit)],
+    ),
+  ].join("\n");
+}
+
+function formatSide(balance: number): string {
+  if (balance > 0) return `${formatAmount(balance)} DR`;
+  if (balance < 0) return `${formatAmount(-balance)} CR`;
+  return formatAmount(0);
+}
+
+export function formatAccountStatement(account: string, lines: StatementLine[]): string {
+  const noun = lines.length === 1 ? "posting" : "postings";
+  const body = lines.map((line) => [
+    line.date,
+    String(line.id),
+    line.description,
+    line.debit === 0 ? "" : formatAmount(line.debit),
+    line.credit === 0 ? "" : formatAmount(line.credit),
+    formatSide(line.balance),
+  ]);
+  let totalDebit = 0;
+  let totalCredit = 0;
+  for (const line of lines) {
+    totalDebit = addCents(totalDebit, line.debit);
+    totalCredit = addCents(totalCredit, line.credit);
+  }
+  const ending = lines[lines.length - 1].balance;
+  return [
+    `${account} (${lines.length} ${noun})`,
+    "",
+    renderTable(
+      ["Date", "ID", "Description", "Debit", "Credit", "Balance"],
+      body,
+      ["left", "left", "left", "right", "right", "right"],
+      ["Total", "", "", formatAmount(totalDebit), formatAmount(totalCredit), formatSide(ending)],
     ),
   ].join("\n");
 }
