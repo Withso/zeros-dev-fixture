@@ -1,0 +1,520 @@
+export const DEFAULT_START = "<!-- r12-markdown-toc:start -->";
+export const DEFAULT_END = "<!-- r12-markdown-toc:end -->";
+
+export interface TocOptions {
+  minLevel: number;
+  maxLevel: number;
+  /** Deepest nested list level to emit. 1 is only the shallowest included heading. */
+  maxDepth: number;
+  skipTitle: boolean;
+  startMarker: string;
+  endMarker: string;
+}
+
+export const DEFAULT_OPTIONS: TocOptions = {
+  minLevel: 1,
+  maxLevel: 6,
+  maxDepth: 6,
+  skipTitle: false,
+  startMarker: DEFAULT_START,
+  endMarker: DEFAULT_END,
+};
+
+export interface Heading {
+  /** 1-based line of the heading text. Setext uses the first text line. */
+  line: number;
+  level: number;
+  text: string;
+  /** Fragment without the leading "#". */
+  slug: string;
+}
+
+export interface UpdateResult {
+  markdown: string;
+  changed: boolean;
+  headings: Heading[];
+}
+
+export class TocError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TocError";
+  }
+}
+
+interface DocumentParts {
+  bom: string;
+  newline: "\n" | "\r\n";
+  lines: string[];
+  trailingNewline: boolean;
+}
+
+interface RawHeading {
+  line: number;
+  level: number;
+  text: string;
+}
+
+interface Region {
+  start: number;
+  end: number;
+}
+
+const CODE_SLOT = "\uE000";
+
+export function headingPlainText(raw: string): string {
+  const codes: string[] = [];
+  let text = raw.replace(/(`+)([^\n]*?)\1/g, (_match, _quotes: string, code: string) => {
+    codes.push(code);
+    return `${CODE_SLOT}${codes.length - 1}${CODE_SLOT}`;
+  });
+  text = text.replace(/(?<!\\)!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1");
+  text = text.replace(/(?<!\\)\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1");
+  text = text.replace(/(?<!\\)\[([^\]]*)\]\[[^\]]*\]/g, "$1");
+  text = stripComments(text);
+  text = text.replace(/<\/?[A-Za-z][^>\n]*>/g, "");
+  text = stripEmphasis(text);
+  text = text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_match, dec: string) => fromCodePoint(Number(dec)))
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+  text = text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1");
+  text = text.replace(new RegExp(`${CODE_SLOT}(\\d+)${CODE_SLOT}`, "g"), (_match, index: string) => {
+    return codes[Number(index)] ?? "";
+  });
+  return text.replace(/\s+/g, " ").trim().normalize("NFC");
+}
+
+export function slugify(text: string): string {
+  return text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+    .replace(/ /g, "-");
+}
+
+function resolveOptions(partial: Partial<TocOptions>): TocOptions {
+  return {
+    minLevel: partial.minLevel ?? DEFAULT_OPTIONS.minLevel,
+    maxLevel: partial.maxLevel ?? DEFAULT_OPTIONS.maxLevel,
+    maxDepth: partial.maxDepth ?? DEFAULT_OPTIONS.maxDepth,
+    skipTitle: partial.skipTitle ?? DEFAULT_OPTIONS.skipTitle,
+    startMarker: partial.startMarker ?? DEFAULT_OPTIONS.startMarker,
+    endMarker: partial.endMarker ?? DEFAULT_OPTIONS.endMarker,
+  };
+}
+
+function assertOptions(options: TocOptions): void {
+  for (const [label, level] of [
+    ["minimum heading level", options.minLevel],
+    ["maximum heading level", options.maxLevel],
+  ] as const) {
+    if (!Number.isInteger(level) || level < 1 || level > 6) {
+      throw new TocError(`${label} must be an integer from 1 to 6`);
+    }
+  }
+  if (!Number.isInteger(options.maxDepth) || options.maxDepth < 1 || options.maxDepth > 6) {
+    throw new TocError("maximum list depth must be an integer from 1 to 6");
+  }
+  if (options.minLevel > options.maxLevel) {
+    throw new TocError("minimum heading level cannot be greater than maximum heading level");
+  }
+  if (options.startMarker.trim() === "" || options.endMarker.trim() === "") {
+    throw new TocError("table of contents markers must not be empty");
+  }
+  if (options.startMarker === options.endMarker) {
+    throw new TocError("table of contents markers must be different");
+  }
+}
+
+export function updateMarkdown(source: string, partial: Partial<TocOptions> = {}): UpdateResult {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const document = splitDocument(source);
+  const scanned = scan(document.lines, options);
+  const headings = selectHeadings(assignSlugs(scanned.items), options);
+  const indent = scanned.region === null ? "" : leadingWhitespace(document.lines[scanned.region.start] ?? "");
+  const block = withIndent(indent, renderBlock(headings, options));
+  const lines =
+    scanned.region === null
+      ? insertBlock(document.lines, scanned.insertAt, block)
+      : replaceRegion(document.lines, scanned.region, block);
+  const markdown = joinDocument(document, lines);
+  return { markdown, changed: markdown !== source, headings };
+}
+
+function assignSlugs(items: readonly RawHeading[]): Heading[] {
+  const occurrences = new Map<string, number>();
+  return items.map((item) => {
+    const base = slugify(item.text);
+    let slug = base;
+    while (occurrences.has(slug)) {
+      const count = (occurrences.get(base) ?? 0) + 1;
+      occurrences.set(base, count);
+      slug = `${base}-${count}`;
+    }
+    occurrences.set(slug, 0);
+    return { line: item.line, level: item.level, text: item.text, slug };
+  });
+}
+
+function selectHeadings(headings: readonly Heading[], options: TocOptions): Heading[] {
+  const titleIndex = options.skipTitle && headings[0]?.level === 1 ? 0 : -1;
+  const leveled = headings.filter((heading, index) => {
+    if (index === titleIndex) {
+      return false;
+    }
+    return heading.level >= options.minLevel && heading.level <= options.maxLevel;
+  });
+  let minLevel = 6;
+  for (const heading of leveled) {
+    if (heading.level < minLevel) {
+      minLevel = heading.level;
+    }
+  }
+  return leveled.filter((heading) => heading.level - minLevel + 1 <= options.maxDepth);
+}
+
+function renderBlock(headings: readonly Heading[], options: TocOptions): string[] {
+  return [options.startMarker, ...renderEntries(headings), options.endMarker];
+}
+
+function renderEntries(headings: readonly Heading[]): string[] {
+  if (headings.length === 0) {
+    return [];
+  }
+  let minLevel = 6;
+  for (const heading of headings) {
+    if (heading.level < minLevel) {
+      minLevel = heading.level;
+    }
+  }
+  return headings.map((heading) => {
+    const indent = " ".repeat((heading.level - minLevel) * 2);
+    const label = heading.text.length === 0 ? "(empty)" : heading.text.replace(/[\\[\]]/g, (character) => `\\${character}`);
+    return `${indent}- [${label}](#${heading.slug})`;
+  });
+}
+
+function splitDocument(source: string): DocumentParts {
+  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = bom.length > 0 ? source.slice(1) : source;
+  const newline: "\n" | "\r\n" = body.includes("\r\n") ? "\r\n" : "\n";
+  if (body.length === 0) {
+    return { bom, newline, lines: [], trailingNewline: false };
+  }
+  const trailingNewline = body.endsWith("\n");
+  const lines = body.split(/\r?\n/);
+  if (trailingNewline) {
+    lines.pop();
+  }
+  return { bom, newline, lines, trailingNewline };
+}
+
+function joinDocument(document: DocumentParts, lines: readonly string[]): string {
+  if (lines.length === 0) {
+    return document.bom + (document.trailingNewline ? document.newline : "");
+  }
+  const trailing = document.lines.length === 0 ? true : document.trailingNewline;
+  return document.bom + lines.join(document.newline) + (trailing ? document.newline : "");
+}
+
+function insertBlock(lines: readonly string[], index: number, block: readonly string[]): string[] {
+  const before = lines.slice(0, index);
+  const after = lines.slice(index);
+  const result = [...before];
+  if (result.length > 0 && result[result.length - 1] !== "") {
+    result.push("");
+  }
+  result.push(...block);
+  if (after.length > 0 && after[0] !== "") {
+    result.push("");
+  }
+  result.push(...after);
+  return result;
+}
+
+function replaceRegion(lines: readonly string[], region: Region, block: readonly string[]): string[] {
+  return [...lines.slice(0, region.start), ...block, ...lines.slice(region.end + 1)];
+}
+
+function leadingWhitespace(line: string): string {
+  return /^[ \t]*/.exec(line)?.[0] ?? "";
+}
+
+function withIndent(indent: string, lines: readonly string[]): string[] {
+  if (indent.length === 0) {
+    return [...lines];
+  }
+  return lines.map((line) => `${indent}${line}`);
+}
+
+function scan(lines: readonly string[], options: TocOptions): { items: RawHeading[]; region: Region | null; insertAt: number } {
+  const frontEnd = frontMatterEnd(lines);
+  const items: RawHeading[] = [];
+  let region: Region | null = null;
+  let regionStart: number | null = null;
+  let insertAt: number | null = null;
+  let inFence: { char: "`" | "~"; length: number } | null = null;
+  let inComment = false;
+  let candidate: { parts: string[]; line: number } | null = null;
+
+  const add = (level: number, text: string, line: number, after: number): void => {
+    items.push({ level, text, line });
+    if (insertAt === null) {
+      insertAt = after;
+    }
+  };
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const trimmed = line.trim();
+    if (regionStart !== null) {
+      if (trimmed === options.endMarker) {
+        region = { start: regionStart, end: index };
+        regionStart = null;
+        candidate = null;
+      }
+      continue;
+    }
+    if (index < frontEnd) {
+      if (trimmed === options.startMarker) {
+        if (region !== null) {
+          throw new TocError("multiple table of contents regions");
+        }
+        regionStart = index;
+      } else if (trimmed === options.endMarker) {
+        throw new TocError("closing table of contents marker without an opening marker");
+      }
+      continue;
+    }
+    if (inFence !== null) {
+      if (isFenceClose(line, inFence)) {
+        inFence = null;
+      }
+      candidate = null;
+      continue;
+    }
+    const opened = fenceOpen(line);
+    if (opened !== null) {
+      inFence = opened;
+      candidate = null;
+      continue;
+    }
+    if (inComment) {
+      inComment = nextCommentState(line, true).inComment;
+      candidate = null;
+      continue;
+    }
+    if (trimmed === options.startMarker) {
+      if (region !== null) {
+        throw new TocError("multiple table of contents regions");
+      }
+      regionStart = index;
+      candidate = null;
+      continue;
+    }
+    if (trimmed === options.endMarker) {
+      throw new TocError("closing table of contents marker without an opening marker");
+    }
+    const comment = nextCommentState(line, false);
+    if (trimmed.startsWith("<!--")) {
+      inComment = comment.inComment;
+    }
+    if (comment.hidden || stripComments(line).trim() === "") {
+      candidate = null;
+      continue;
+    }
+    const atx = parseAtx(line);
+    if (atx !== undefined) {
+      add(atx.level, headingPlainText(atx.raw), index + 1, index + 1);
+      candidate = null;
+      continue;
+    }
+    const underline = setextUnderline(line);
+    if (candidate !== null && underline !== undefined) {
+      add(underline, headingPlainText(candidate.parts.join(" ")), candidate.line, index + 1);
+      candidate = null;
+      continue;
+    }
+    if (isSetextContent(line)) {
+      const part = line.trim();
+      if (candidate === null) {
+        candidate = { parts: [part], line: index + 1 };
+      } else {
+        candidate.parts.push(part);
+      }
+      continue;
+    }
+    candidate = null;
+  }
+  if (regionStart !== null) {
+    throw new TocError(`unclosed table of contents: missing closing marker ${options.endMarker}`);
+  }
+  return { items, region, insertAt: insertAt ?? frontEnd };
+}
+
+function frontMatterEnd(lines: readonly string[]): number {
+  if (!/^---[ \t]*$/.test(lines[0] ?? "")) {
+    return 0;
+  }
+  for (let index = 1; index < lines.length; index += 1) {
+    if (/^---[ \t]*$/.test(lines[index] ?? "")) {
+      return index + 1;
+    }
+  }
+  return 0;
+}
+
+function nextCommentState(line: string, inComment: boolean): { inComment: boolean; hidden: boolean } {
+  let comment = inComment;
+  let visible = 0;
+  let index = 0;
+  while (index < line.length) {
+    if (comment) {
+      const end = line.indexOf("-->", index);
+      if (end === -1) {
+        return { inComment: true, hidden: visible === 0 };
+      }
+      comment = false;
+      index = end + 3;
+      continue;
+    }
+    const start = line.indexOf("<!--", index);
+    if (start === -1) {
+      visible += line.length - index;
+      break;
+    }
+    visible += start - index;
+    comment = true;
+    index = start + 4;
+  }
+  return { inComment: comment, hidden: visible === 0 };
+}
+
+function stripComments(line: string): string {
+  let result = "";
+  let index = 0;
+  while (index < line.length) {
+    const start = line.indexOf("<!--", index);
+    if (start === -1) {
+      return result + line.slice(index);
+    }
+    result += line.slice(index, start);
+    const end = line.indexOf("-->", start + 4);
+    if (end === -1) {
+      return result;
+    }
+    index = end + 3;
+  }
+  return result;
+}
+
+function fenceOpen(line: string): { char: "`" | "~"; length: number } | null {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line);
+  if (match === null) {
+    return null;
+  }
+  const token = match[2] ?? "";
+  const info = match[3] ?? "";
+  const char = token[0];
+  if ((char !== "`" && char !== "~") || (char === "`" && info.includes("`"))) {
+    return null;
+  }
+  return { char, length: token.length };
+}
+
+function isFenceClose(line: string, fence: { char: "`" | "~"; length: number }): boolean {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(line);
+  if (match === null) {
+    return false;
+  }
+  const token = match[2] ?? "";
+  return token[0] === fence.char && token.length >= fence.length;
+}
+
+function parseAtx(line: string): { level: number; raw: string } | undefined {
+  const match = /^( {0,3})(#{1,6})(?:[ \t](.*))?$/.exec(line);
+  if (match === null || match[2] === undefined) {
+    return undefined;
+  }
+  return { level: match[2].length, raw: stripAtxClosing(match[3] ?? "").trim() };
+}
+
+function stripAtxClosing(content: string): string {
+  let end = content.length;
+  while (end > 0 && (content[end - 1] === " " || content[end - 1] === "\t")) {
+    end -= 1;
+  }
+  let hashStart = end;
+  while (hashStart > 0 && content[hashStart - 1] === "#") {
+    hashStart -= 1;
+  }
+  const before = hashStart === 0 ? undefined : content[hashStart - 1];
+  if (hashStart < end && (hashStart === 0 || before === " " || before === "\t")) {
+    end = hashStart;
+    while (end > 0 && (content[end - 1] === " " || content[end - 1] === "\t")) {
+      end -= 1;
+    }
+  }
+  return content.slice(0, end);
+}
+
+function setextUnderline(line: string): 1 | 2 | undefined {
+  const match = /^( {0,3})(=+|-+)[ \t]*$/.exec(line);
+  if (match === null) {
+    return undefined;
+  }
+  return (match[2] ?? "").startsWith("=") ? 1 : 2;
+}
+
+function isSetextContent(line: string): boolean {
+  if (stripComments(line).trim() === "" || /^ {4,}/.test(line) || line.startsWith("\t")) {
+    return false;
+  }
+  if (parseAtx(line) !== undefined || setextUnderline(line) !== undefined || fenceOpen(line) !== null) {
+    return false;
+  }
+  if (/^( {0,3})>/.test(line) || /^( {0,3})[-*+]([ \t]|$)/.test(line)) {
+    return false;
+  }
+  if (/^( {0,3})\d{1,9}[.)]([ \t]|$)/.test(line)) {
+    return false;
+  }
+  if (/^( {0,3})((\*[ \t]*){3,}|(-\s*){3,}|(_[ \t]*){3,})$/.test(line)) {
+    return false;
+  }
+  return true;
+}
+
+function stripEmphasis(text: string): string {
+  let current = text;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = current
+      .replace(/(?<!\\)\*\*\*([^*]+)\*\*\*/g, "$1")
+      .replace(/(?<!\\)\*\*([^*]+)\*\*/g, "$1")
+      .replace(/(?<!\\)\*([^*]+)\*/g, "$1")
+      .replace(/~~([^~]+)~~/g, "$1");
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function fromCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) {
+    return "";
+  }
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return "";
+  }
+}

@@ -10,3 +10,5 @@ Small synthetic fixture for zeros-dev Alpha qualification
 `tools/r10-markdown-toc` inserts and checks Markdown tables of contents. See [tools/r10-markdown-toc/README.md](tools/r10-markdown-toc/README.md).
 
 `tools/r11-markdown-toc` inserts and checks Markdown tables of contents. See [tools/r11-markdown-toc/README.md](tools/r11-markdown-toc/README.md).
+
+`tools/r12-markdown-toc` inserts and checks Markdown tables of contents. See [tools/r12-markdown-toc/README.md](tools/r12-markdown-toc/README.md).
