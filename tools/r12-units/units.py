@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -52,6 +52,7 @@ QUANTITIES = (
     "density",
     "luminance",
     "illuminance",
+    "flux",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -145,6 +146,8 @@ with localcontext() as _ctx:
     _LAMBERT = Decimal(10000) / _PI
     _MILLILAMBERT = Decimal(10) / _PI
     _FOOT_LAMBERT = Decimal(1) / (_PI * _SQUARE_FOOT_M2)
+    # One mean spherical candlepower emits one candela uniformly over a sphere.
+    _MEAN_SPHERICAL_CANDLEPOWER = Decimal(4) * _PI
 
 _KELVIN_OFFSET = Decimal("273.15")
 _DEFAULT_SIG = 12
@@ -178,8 +181,9 @@ examples:
   units.py 1 g/cm3 kg/m3
   units.py 1 sb cd/m2
   units.py 1 fc lx
+  units.py 1 mscp lm
   units.py list
-  units.py list illuminance
+  units.py list flux
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -200,6 +204,7 @@ Torque uses newton-metres. Nm is a newton-metre; nm is still a nanometre.
 Density uses kilograms per cubic metre. One gram per cubic centimetre is 1000.
 Luminance uses candelas per square metre. A stilb is 10000, and a lambert is 10000/pi.
 Illuminance uses lux. A phot is 10000 lux, and one foot-candle is one lumen per square foot.
+Flux is luminous flux in lumens. One mean spherical candlepower is 4 pi lumens.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -217,7 +222,7 @@ class Unit:
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
-    cubic metre, candelas per square metre, or lux. ``per`` is 3600 when the unit is defined
+    cubic metre, candelas per square metre, lux, or lumens. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -934,6 +939,29 @@ _UNITS: tuple[Unit, ...] = (
         "lm/in^2",
         "lumens per square inch",
     ),
+    _unit(
+        "lm",
+        "lumen",
+        "flux",
+        "1",
+        "lumens",
+        "cd·sr",
+        "cd sr",
+        "cd-sr",
+        "candela steradian",
+        "candela-steradian",
+    ),
+    _unit("klm", "kilolumen", "flux", "1000", "kilolumens"),
+    _unit("mlm", "millilumen", "flux", "0.001", "millilumens"),
+    _unit(
+        "mscp",
+        "mean spherical candlepower",
+        "flux",
+        _MEAN_SPHERICAL_CANDLEPOWER,
+        "mean spherical candlepowers",
+        "spherical candlepower",
+        "spherical candlepowers",
+    ),
 )
 
 
@@ -1319,7 +1347,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, density, luminance, or illuminance"
+            "frequency, angle, torque, density, luminance, illuminance, or flux"
         ),
     )
     parser.add_argument(

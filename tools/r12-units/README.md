@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance.
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -24,6 +24,7 @@ python3 tools/r12-units/units.py 1 lbf·ft N·m
 python3 tools/r12-units/units.py 1 g/cm3 kg/m3
 python3 tools/r12-units/units.py 1 sb cd/m2
 python3 tools/r12-units/units.py 1 fc lx
+python3 tools/r12-units/units.py 1 mscp lm
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -88,7 +89,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, or `illuminance`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, `power`, `force`, `frequency`, `angle`, `torque`, `density`, `luminance`, `illuminance`, or `flux`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -551,10 +552,33 @@ python3 tools/r12-units/units.py 1 fc lx
 10.7639104167
 ```
 
+Flux is luminous flux, based on the lumen. One lumen is one candela steradian.
+A kilolumen is 1000 lm and a millilumen is 0.001 lm. One mean spherical
+candlepower is the flux from one candela emitted uniformly over a sphere,
+exactly 4π lumens. Pi is the same 130-digit value used for angles. Flux and
+illuminance stay separate: a lumen is not a lux.
+
+| Unit | Symbol | Lumens |
+| --- | --- | --- |
+| lumen | lm | 1 |
+| kilolumen | klm | 1000 |
+| millilumen | mlm | 0.001 |
+| mean spherical candlepower | mscp | 4 pi |
+
+One mean spherical candlepower is 12.5663706144 lumens when shown to 12 significant digits:
+
+```sh
+python3 tools/r12-units/units.py 1 mscp lm
+```
+
+```text
+12.5663706144
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
 `kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
-`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, and `phot`.
+`pascal`, `watt`, `newton`, `hertz`, `degree`, `newton-metre`, `density`, `nit`, `stilb`, `lambert`, `lux`, `phot`, and `lumen`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -612,14 +636,14 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
 metres per second, cubic metres, square metres, bytes, joules, pascals, watts,
-newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, or lux. `per` is 3600 for units defined per hour and 60 for
+newtons, hertz, radians, newton-metres, kilograms per cubic metre, candelas per square metre, lux, or lumens. `per` is 3600 for units defined per hour and 60 for
 revolutions per minute and beats per minute. Every other scale unit uses 1.
 Temperature units have no factor.
 
 ## Limitations
 
 The converter covers length, mass, temperature, time, speed, volume, area,
-data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance. Decimal byte prefixes are powers of 1000, and binary
+data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux. Decimal byte prefixes are powers of 1000, and binary
 prefixes are powers of 1024. The ounce and pound are international
 avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
 and fluid ounces are US liquid measures. A calorie is the thermochemical

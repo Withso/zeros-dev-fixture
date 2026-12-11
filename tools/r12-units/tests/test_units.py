@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, and flux."""
 
 import contextlib
 import io
@@ -250,6 +250,12 @@ EXPECTED_LIST = (
     '  lm/mm2  lumen per square millimetre\n'
     '  fc      foot-candle\n'
     '  lm/in2  lumen per square inch\n'
+    '\n'
+    'flux\n'
+    '  lm      lumen\n'
+    '  klm     kilolumen\n'
+    '  mlm     millilumen\n'
+    '  mscp    mean spherical candlepower\n'
 )
 
 
@@ -341,6 +347,7 @@ class CatalogTests(unittest.TestCase):
                 "kg/m3", "g/cm3", "g/mL", "g/L", "kg/L", "t/m3", "lb/ft3", "lb/in3", "lb/gal", "oz/gal", "SG",
                 "cd/m2", "cd/cm2", "cd/mm2", "cd/ft2", "cd/in2", "lam", "mlam", "fL", "asb",
                 "lx", "klx", "mlx", "ph", "lm/mm2", "fc", "lm/in2",
+                "lm", "klm", "mlm", "mscp",
             ],
         )
         factors = {
@@ -398,7 +405,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 153)
+        self.assertEqual(len(payload), 157)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -409,8 +416,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: flux"):
-            units.list_units("flux")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: flow"):
+            units.list_units("flow")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1427,6 +1434,62 @@ class IlluminanceTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "illuminance").stdout)
 
 
+class FluxTests(unittest.TestCase):
+    def test_exact_flux_ratios(self):
+        cases = (
+            ("1", "klm", "lm", "1000"),
+            ("1", "lm", "mlm", "1000"),
+            ("1000", "mlm", "lm", "1"),
+            ("1", "cd·sr", "lm", "1"),
+            ("1", "cd sr", "lumen", "1"),
+            ("1", "candela-steradian", "lumens", "1"),
+            ("1", "mscp", "lm", "12.5663706144"),
+            ("1", "spherical candlepower", "lm", "12.5663706144"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "flux")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_lumen_in_mean_spherical_candlepower_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "lm", "mscp").value, "0.0795774715459")
+
+    def test_flux_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("lm").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("klm").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("mlm").factor, Decimal("0.001"))
+        pi = Decimal(
+            "3.14159265358979323846264338327950288419716939937510"
+            "58209749445923078164062862089986280348253421170679"
+            "821480865132823066470938446095"
+        )
+        with localcontext() as ctx:
+            ctx.prec = 160
+            self.assertEqual(units.resolve_unit("mscp").factor, Decimal(4) * pi)
+        for unit in units.list_units("flux"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("lumen"), units.resolve_unit("lm"))
+        self.assertIs(units.resolve_unit("cd-sr"), units.resolve_unit("lm"))
+        self.assertEqual(units.resolve_unit("mscp").symbol, "mscp")
+        self.assertEqual(units.resolve_unit("MSCP").symbol, "mscp")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert lm \(flux\) to lx \(illuminance\)"):
+            units.convert("1", "lm", "lx")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not flux"):
+            units.convert("1", "lm", "klm", delta=True)
+
+    def test_cli_flux(self):
+        self.assertEqual(run_cli("1", "klm", "lm").stdout, "1000\n")
+        self.assertEqual(run_cli("1", "mscp", "to", "lm").stdout, "12.5663706144\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "mscp", "lm").stdout, "12.57\n")
+        listed = run_cli("list", "flux")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("flux")))
+        self.assertEqual(listed.stdout, run_cli("--list", "flux").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1490,7 +1553,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "flux"), "unknown quantity: flux"),
+            (("--list", "flow"), "unknown quantity: flow"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1549,7 +1612,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "flux"), "unknown quantity: flux"),
+            (("list", "flow"), "unknown quantity: flow"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
