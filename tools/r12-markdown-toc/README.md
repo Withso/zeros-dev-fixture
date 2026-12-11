@@ -78,6 +78,11 @@ already match, links to other files, images, and links inside code or the
 table of contents stay as they are. Each change is printed as
 `<file>:<line>: #old -> #new`. The file is written only when a link changes.
 
+`--check-links` reports those same links and does not write. Each line goes
+to standard error, and the command exits 1 when it finds any. A directory
+adds the `.md` files in that folder, sorted by name, and does not search
+subfolders.
+
 `--contents` places one line after the opening marker and before the list.
 A blank line separates that label from the entries. The label stays inside
 the markers, so it is not listed as a heading. `--check` treats a missing
@@ -102,6 +107,7 @@ omitted. With `--links-only`, the report describes the index file.
 | `--fix` | Raise skipped headings so each one is only one level deeper than the heading before it. |
 | `--json` | Print `--lint` results as JSON on standard output. |
 | `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |
+| `--check-links` | Report those broken links and the closest heading anchor. Do not write. |
 | `--dry-run` | Print a unified diff of the update and do not write. |
 | `--stdout` | Print updated Markdown instead of editing files. |
 | `--stdin` | Read one Markdown document from standard input and write the result to standard output. |

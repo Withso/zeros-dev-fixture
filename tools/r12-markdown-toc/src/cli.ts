@@ -61,6 +61,7 @@ Options:
   --fix                  Raise skipped headings so each one is only one level deeper than the previous heading
   --dry-run              Print a unified diff and do not write files
   --fix-links            Rewrite broken same-file heading links to the closest anchor
+  --check-links          Report those broken links and do not write
   --stdout               Print updated Markdown instead of editing files
   --stdin                Read one Markdown document from standard input and write the result to standard output
   --min-level <N>        Smallest heading level to include, from 1 to 6 (default: 1)
@@ -158,13 +159,19 @@ When two anchors are equally close, the earlier heading wins. An anchor that
 already matches is left alone, as are links to other files, images, and
 links inside code or the table of contents. Each change is printed as
 "<file>:<line>: #old -> #new". The file is written only when a link changes.
+--check-links reports the same links and does not write. Each line on
+standard error is "<file>:<line>: #old -> #new". It exits 1 when it finds
+any. A directory contributes its Markdown files, sorted by name, and does
+not look in subfolders. --check-links cannot be combined with --check,
+--lint, --fix, --fix-links, --stdout, --dry-run, or --links-only.
+
 --fix-links cannot be combined with --check, --lint, --links-only,
 --stdout, --dry-run, or --insert-after.
 
 --stdin reads one Markdown document from standard input and writes the
 result to standard output. It does not take file arguments. --check prints
 "standard input: table of contents is out of date" when that document would
-change. --check --format, --lint, and --dry-run label it "stdin". --fix
+change. --check --format, --lint, --dry-run, and --check-links label it "stdin". --fix
 writes the repaired document to standard output. With --dry-run, the diff
 is labeled stdin. --stdin cannot be combined with --links-only or
 --fix-links.
@@ -240,6 +247,7 @@ Examples:
   r12-markdown-toc --fix --dry-run chapter.md
   r12-markdown-toc --fix chapter.md
   r12-markdown-toc --fix-links chapter.md
+  r12-markdown-toc --check-links chapter.md
   r12-markdown-toc --lint docs/
   r12-markdown-toc --lint --json chapter.md
   r12-markdown-toc --links-only --title Docs --output index.md docs/
@@ -265,6 +273,7 @@ export interface CliArgs {
   dryRun: boolean;
   fix: boolean;
   fixLinks: boolean;
+  checkLinks: boolean;
   stdout: boolean;
   stdin: boolean;
   linksOnly: boolean;
@@ -324,6 +333,7 @@ function baseArgs(): CliArgs {
     dryRun: false,
     fix: false,
     fixLinks: false,
+    checkLinks: false,
     stdout: false,
     stdin: false,
     linksOnly: false,
@@ -514,6 +524,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--fix-links", arg);
+    if (arg === "--check-links") {
+      args.checkLinks = true;
+      continue;
+    }
+    rejectValue("--check-links", arg);
     if (arg === "--links-only") {
       args.linksOnly = true;
       continue;
@@ -724,6 +739,27 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.fix && args.format !== undefined) {
     throw new CliError("--fix cannot be combined with --format");
+  }
+  if (args.checkLinks && args.check) {
+    throw new CliError("--check-links cannot be combined with --check");
+  }
+  if (args.checkLinks && args.lint) {
+    throw new CliError("--check-links cannot be combined with --lint");
+  }
+  if (args.checkLinks && args.fix) {
+    throw new CliError("--check-links cannot be combined with --fix");
+  }
+  if (args.checkLinks && args.fixLinks) {
+    throw new CliError("--check-links cannot be combined with --fix-links");
+  }
+  if (args.checkLinks && args.stdout) {
+    throw new CliError("--check-links cannot be combined with --stdout");
+  }
+  if (args.checkLinks && args.dryRun) {
+    throw new CliError("--check-links cannot be combined with --dry-run");
+  }
+  if (args.checkLinks && args.linksOnly) {
+    throw new CliError("--check-links cannot be combined with --links-only");
   }
   if (args.fixLinks && args.check) {
     throw new CliError("--fix-links cannot be combined with --check");
@@ -1003,6 +1039,18 @@ function fixSkippedFiles(args: CliArgs, options: TocOptions, io: CliIo): number 
   return 0;
 }
 
+function checkLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
+  let found = false;
+  for (const filePath of lintInputs(args.files)) {
+    const fixed = fixHeadingLinks(readTextFile(io, filePath), options);
+    for (const fix of fixed.fixes) {
+      found = true;
+      io.writeStderr(`${filePath}:${fix.line}: #${fix.from} -> #${fix.to}\n`);
+    }
+  }
+  return found ? 1 : 0;
+}
+
 function fixLinkFiles(args: CliArgs, options: TocOptions, io: CliIo): number {
   for (const filePath of args.files) {
     const before = readTextFile(io, filePath);
@@ -1043,6 +1091,13 @@ function readStandardInput(io: CliIo): string {
 
 function runStdin(args: CliArgs, options: TocOptions, io: CliIo): number {
   const before = readStandardInput(io);
+  if (args.checkLinks) {
+    const fixes = fixHeadingLinks(before, options).fixes;
+    for (const fix of fixes) {
+      io.writeStderr(`stdin:${fix.line}: #${fix.from} -> #${fix.to}\n`);
+    }
+    return fixes.length === 0 ? 0 : 1;
+  }
   if (args.lint) {
     const issues = lintDocuments([{ file: "stdin", markdown: before }], options);
     if (args.json) {
@@ -1134,6 +1189,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
     }
     if (args.fixLinks) {
       return fixLinkFiles(args, options, io);
+    }
+    if (args.checkLinks) {
+      return checkLinkFiles(args, options, io);
     }
     if (args.linksOnly) {
       return writeLinksIndex(args, options, io);

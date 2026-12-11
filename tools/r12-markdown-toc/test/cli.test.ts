@@ -45,6 +45,7 @@ describe("command line", () => {
         assert.match(text, /--dry-run/);
         assert.match(text, /^  --fix /m);
         assert.match(text, /--fix-links/);
+        assert.match(text, /--check-links/);
         assert.match(text, /--stdin/);
         assert.match(text, /--links-only/);
         assert.match(text, /--title <text>/);
@@ -659,6 +660,21 @@ describe("command line", () => {
       assert.equal(again.status, 0, again.stderr);
       assert.equal(again.stdout, "");
       assert.equal(readFileSync(path, "utf8"), updated);
+      writeFileSync(path, original);
+      const checked = runCli(["--check-links", path]);
+      assert.equal(checked.status, 1);
+      assert.equal(checked.stdout, "");
+      assert.equal(checked.stderr, `${path}:3: #instal -> #install\n`);
+      assert.equal(readFileSync(path, "utf8"), original);
+      const piped = runCli(["--check-links", "--stdin"], undefined, "# Install\n\nSee [docs](#instal).\n");
+      assert.equal(piped.status, 1);
+      assert.equal(piped.stdout, "");
+      assert.equal(piped.stderr, "stdin:3: #instal -> #install\n");
+      const clean = runCli(["--check-links", "--stdin"], undefined, "# Install\n\nSee [docs](#install).\n");
+      assert.equal(clean.status, 0, clean.stderr);
+      assert.equal(clean.stderr, "");
+      assert.throws(() => parseArgs(["--check-links", "--fix-links", "a.md"]), /--check-links cannot be combined with --fix-links/);
+      assert.throws(() => parseArgs(["--check-links=yes", "a.md"]), /--check-links does not take a value/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
