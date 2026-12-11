@@ -354,6 +354,48 @@ def runs_between(
     return found[:limit], truncated
 
 
+# A month holds at most 31 days plus the extra hour when clocks fall back.
+_MONTH_RUN_CAP = 32 * 24 * 60
+
+
+def runs_in_month(
+    expression: str,
+    year: int,
+    month: int,
+    tz: str | ZoneInfo = "UTC",
+) -> list[datetime]:
+    """Return every run of ``expression`` during ``year``-``month`` in ``tz``.
+
+    The window is the local month, from 00:00 on the first through 23:59 on
+    the last day, both inclusive. A daylight-saving gap is skipped. A repeated
+    hour contributes one run per real instant. An empty month returns an empty
+    list.
+    """
+    if isinstance(year, bool) or not isinstance(year, int) or not 1 <= year <= 9999:
+        raise _labeled("year must be from 1 through 9999", "year")
+    if isinstance(month, bool) or not isinstance(month, int) or not 1 <= month <= 12:
+        raise _labeled("month must be from 1 through 12", "month")
+    schedule = parse(expression)
+    zone = _load_zone(tz)
+    last_day = calendar.monthrange(year, month)[1]
+    start_at = _moment_in_zone(datetime(year, month, 1), zone)
+    end_at = _moment_in_zone(datetime(year, month, last_day, 23, 59), zone)
+    found = _collect_runs(
+        schedule,
+        zone,
+        start_at,
+        inclusive=True,
+        count=_MONTH_RUN_CAP,
+        end=end_at,
+    )
+    if len(found) >= _MONTH_RUN_CAP:
+        raise _labeled(
+            f"found at least {_MONTH_RUN_CAP} runs in {year:04d}-{month:02d} for {expression!r}",
+            "expression",
+        )
+    return found
+
+
 def previous_runs(
     expression: str,
     count: int,
@@ -767,6 +809,8 @@ def main(argv: list[str] | None = None) -> int:
         return _until_command(args[1:])
     if args and args[0] == "gaps":
         return _gaps_command(args[1:])
+    if args and args[0] == "calendar":
+        return _calendar_command(args[1:])
     if args and args[0] == "since":
         return _since_command(args[1:])
     if args and args[0] == "both":
@@ -1334,6 +1378,61 @@ def _without_command(argv: list[str]) -> int:
     return 0
 
 
+def _parse_month(value: str) -> tuple[int, int]:
+    text = value.strip()
+    year_text, separator, month_text = text.partition("-")
+    if separator != "-" or len(year_text) != 4 or len(month_text) != 2 or not year_text.isdigit() or not month_text.isdigit():
+        raise _labeled(f"invalid month: {value!r}", "month")
+    year, month = int(year_text), int(month_text)
+    if not 1 <= year <= 9999 or not 1 <= month <= 12:
+        raise _labeled(f"invalid month: {value!r}", "month")
+    return year, month
+
+
+def _calendar_command(argv: list[str]) -> int:
+    """Print every run of an expression during one calendar month."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron calendar",
+        description="Print every run of a cron expression during one month.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument("--month", required=True, help="calendar month as YYYY-MM")
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression is evaluated in (default: UTC)",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        year, month = _parse_month(args.month)
+        runs = runs_in_month(args.expression, year, month, tz=args.tz)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz, "month": args.month},
+        )
+        return 2
+    stamps = [run.isoformat(timespec="seconds") for run in runs]
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "month": f"{year:04d}-{month:02d}",
+                "runs": stamps,
+            }
+        )
+    else:
+        for stamp in stamps:
+            print(stamp)
+    return 0
+
+
 def _gaps_command(argv: list[str]) -> int:
     """Print runs and the real time from each one to the next."""
     parser = argparse.ArgumentParser(
@@ -1540,6 +1639,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
             "  r12-cron gaps @daily -n 3 --from 2026-03-07T00:00:00 --tz America/New_York --inclusive\n"
+            "  r12-cron calendar '0 9 * * 1-5' --month 2026-01 --tz UTC\n"
             "  r12-cron since @daily --from 2026-01-02T10:30:00Z\n"
             "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron without '0 9 * * 1-5' '0 9 * * MON' -n 4 --from 2026-01-01T00:00:00Z\n"

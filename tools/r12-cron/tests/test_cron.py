@@ -25,6 +25,7 @@ from r12_cron import (  # noqa: E402
     previous_runs,
     run_gaps,
     runs_between,
+    runs_in_month,
     runs_without,
     schedule_text,
     time_since,
@@ -2582,6 +2583,84 @@ class GapCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
         self.assertEqual(payload["timezone"], "UTC")
+
+
+class CalendarTests(unittest.TestCase):
+    def test_weekday_mornings_in_january(self):
+        runs = runs_in_month("0 9 * * 1-5", 2026, 1, tz="UTC")
+        days = [run.day for run in runs]
+        self.assertEqual(
+            days,
+            [1, 2, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30],
+        )
+        self.assertTrue(all(run.hour == 9 and run.minute == 0 for run in runs))
+        self.assertTrue(all(run.weekday() < 5 for run in runs))
+
+    def test_last_day_of_february_includes_the_leap_day(self):
+        plain = runs_in_month("0 0 L 2 *", 2026, 2, tz="UTC")
+        leap = runs_in_month("0 0 L 2 *", 2028, 2, tz="UTC")
+        self.assertEqual([run.date().isoformat() for run in plain], ["2026-02-28"])
+        self.assertEqual([run.date().isoformat() for run in leap], ["2028-02-29"])
+
+    def test_february_has_no_31st(self):
+        self.assertEqual(runs_in_month("0 0 31 * *", 2026, 2, tz="UTC"), [])
+
+    def test_spring_month_skips_the_missing_hour(self):
+        runs = runs_in_month("30 2 * * *", 2026, 3, tz="America/New_York")
+        stamps = [run.isoformat(timespec="seconds") for run in runs]
+        self.assertIn("2026-03-07T02:30:00-05:00", stamps)
+        self.assertNotIn("2026-03-08T02:30:00-04:00", stamps)
+        self.assertIn("2026-03-09T02:30:00-04:00", stamps)
+        self.assertEqual(len(runs), 30)
+
+    def test_fall_month_lists_both_folds_and_the_extra_hour(self):
+        half = runs_in_month("30 1 * * *", 2026, 11, tz="America/New_York")
+        stamps = [run.isoformat(timespec="seconds") for run in half]
+        self.assertEqual(
+            [stamp for stamp in stamps if stamp.startswith("2026-11-01T01:30")],
+            ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"],
+        )
+        hourly = runs_in_month("@hourly", 2026, 11, tz="America/New_York")
+        self.assertEqual(len(hourly), 30 * 24 + 1)
+
+    def test_invalid_month_and_expression(self):
+        with self.assertRaises(CronError) as bad_month:
+            runs_in_month("@daily", 2026, 13, tz="UTC")
+        self.assertEqual(bad_month.exception.field, "month")
+        with self.assertRaises(CronError):
+            runs_in_month("nope", 2026, 1, tz="UTC")
+
+
+class CalendarCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_calendar(self):
+        result = self._run("calendar", "0 0 L 2 *", "--month", "2028-02", "--tz", "UTC")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "2028-02-29T00:00:00+00:00\n")
+
+    def test_cli_calendar_json(self):
+        result = self._run("calendar", "0 0 31 * *", "--month", "2026-02", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"expression": "0 0 31 * *", "timezone": "UTC", "month": "2026-02", "runs": []},
+        )
+
+    def test_cli_calendar_bad_month(self):
+        result = self._run("calendar", "@daily", "--month", "2026-13", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["month"], "2026-13")
+        self.assertEqual(payload["error"]["field"], "month")
 
 
 def entries_line(line: int) -> str:
