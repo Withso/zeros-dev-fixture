@@ -217,6 +217,83 @@ def parse(expression: str) -> CronSchedule:
     )
 
 
+def normalize(expression: str) -> str:
+    """Return a canonical five-field form of ``expression``.
+
+    Aliases expand. Names become numbers, Sunday ``7`` becomes ``0``, and
+    ``?`` becomes ``*``. Lists are sorted and collapsed into ranges. ``*`` is
+    used only for an unrestricted field, so a restricted every-day field such
+    as ``*/1`` stays ``1-31``. Day modifiers stay in a stable order.
+    """
+    schedule = parse(expression)
+    return " ".join(
+        (
+            _format_numbers(schedule.minutes, 0, 59, star_if_full=True),
+            _format_numbers(schedule.hours, 0, 23, star_if_full=True),
+            _format_dom(schedule),
+            _format_numbers(schedule.months, 1, 12, star_if_full=True),
+            _format_dow(schedule),
+        )
+    )
+
+
+def _format_numbers(values: frozenset[int], low: int, high: int, *, star_if_full: bool) -> str:
+    ordered = sorted(values)
+    if ordered == list(range(low, high + 1)):
+        return "*" if star_if_full else f"{low}-{high}"
+    if len(ordered) == 1:
+        return str(ordered[0])
+    step = ordered[1] - ordered[0]
+    if step > 0 and ordered == list(range(ordered[0], ordered[-1] + 1, step)):
+        if ordered[0] == low and ordered[-1] == low + step * ((high - low) // step) and step > 1:
+            return f"*/{step}"
+        if step == 1:
+            return f"{ordered[0]}-{ordered[-1]}"
+        if len(ordered) == 2:
+            return f"{ordered[0]},{ordered[1]}"
+        return f"{ordered[0]}-{ordered[-1]}/{step}"
+    parts: list[str] = []
+    start = previous = ordered[0]
+    for value in ordered[1:]:
+        if value == previous + 1:
+            previous = value
+            continue
+        parts.append(str(start) if start == previous else f"{start}-{previous}")
+        start = previous = value
+    parts.append(str(start) if start == previous else f"{start}-{previous}")
+    return ",".join(parts)
+
+
+def _format_dom(schedule: CronSchedule) -> str:
+    if schedule.dom_unrestricted:
+        return "*"
+    parts: list[str] = []
+    if schedule.days_of_month:
+        parts.append(_format_numbers(schedule.days_of_month, 1, 31, star_if_full=False))
+    if schedule.dom_last:
+        parts.append("L")
+    for offset in sorted(schedule.dom_last_offsets):
+        parts.append(f"L-{offset}")
+    if schedule.dom_last_weekday:
+        parts.append("LW")
+    for day_number in sorted(schedule.dom_nearest_weekdays):
+        parts.append(f"{day_number}W")
+    return ",".join(parts)
+
+
+def _format_dow(schedule: CronSchedule) -> str:
+    if schedule.dow_unrestricted:
+        return "*"
+    parts: list[str] = []
+    if schedule.days_of_week:
+        parts.append(_format_numbers(schedule.days_of_week, 0, 6, star_if_full=False))
+    for weekday in sorted(schedule.dow_last):
+        parts.append(f"{weekday}L")
+    for weekday, index in sorted(schedule.dow_nth):
+        parts.append(f"{weekday}#{index}")
+    return ",".join(parts)
+
+
 def next_runs(
     expression: str,
     count: int,
@@ -641,6 +718,8 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
+    if args and args[0] == "normalize":
+        return _normalize_command(args[1:])
     if args and args[0] == "validate":
         return _validate_command(args[1:])
     if args and args[0] == "schedule":
@@ -660,6 +739,29 @@ def main(argv: list[str] | None = None) -> int:
     if args and args[0] == "without":
         return _without_command(args[1:])
     return _next_command(args)
+
+
+def _normalize_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="r12-cron normalize",
+        description="Print a canonical five-field form of a cron expression.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        canonical = normalize(args.expression)
+    except CronError as exc:
+        _emit_error(exc, json_output=args.json, payload={"expression": args.expression})
+        return 2
+    if args.json:
+        _print_json({"expression": args.expression, "normalized": canonical})
+    else:
+        print(canonical)
+    return 0
 
 
 def _explain_command(argv: list[str]) -> int:
@@ -1332,6 +1434,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron '*/15 9-17 * * 1-5' --count 8 --tz America/New_York\n"
             "  r12-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r12-cron explain '0 9 * * MON-FRI'\n"
+            "  r12-cron normalize '0 0 * * SUN'\n"
             "  r12-cron validate cron-list.txt\n"
             "  r12-cron schedule cron-list.txt --from 2026-01-01T00:00:00Z\n"
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"

@@ -20,6 +20,7 @@ from r12_cron import (  # noqa: E402
     format_duration,
     is_run,
     next_runs,
+    normalize,
     parse,
     previous_runs,
     runs_between,
@@ -2330,6 +2331,126 @@ class ScheduleCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["timezone"], "Mars/Olympus")
         self.assertEqual(payload["error"]["field"], "timezone")
+
+
+def _schedule_key(schedule):
+    return (
+        schedule.minutes,
+        schedule.hours,
+        schedule.days_of_month,
+        schedule.months,
+        schedule.days_of_week,
+        schedule.dom_unrestricted,
+        schedule.dow_unrestricted,
+        schedule.dom_last,
+        schedule.dom_last_offsets,
+        schedule.dom_nearest_weekdays,
+        schedule.dom_last_weekday,
+        schedule.dow_last,
+        schedule.dow_nth,
+    )
+
+
+CANONICAL = {
+    "@yearly": "0 0 1 1 *",
+    "@annually": "0 0 1 1 *",
+    "@monthly": "0 0 1 * *",
+    "@weekly": "0 0 * * 0",
+    "@daily": "0 0 * * *",
+    "@midnight": "0 0 * * *",
+    "@hourly": "0 * * * *",
+    "0 0 * * 7": "0 0 * * 0",
+    "0 0 * * SUN": "0 0 * * 0",
+    "0 0 * * MON-FRI": "0 0 * * 1-5",
+    "0 0 * * FRI-MON": "0 0 * * 0-1,5-6",
+    "0 0 1 JAN,JUL *": "0 0 1 */6 *",
+    "0 22-2 * * *": "0 0-2,22-23 * * *",
+    "*/15 * * * *": "*/15 * * * *",
+    "0 */6 * * *": "0 */6 * * *",
+    "15,45 0 * * *": "15,45 0 * * *",
+    "0-30/10 8 * * *": "0-30/10 8 * * *",
+    "0 0 */1 * MON": "0 0 1-31 * 1",
+    "0 0 15 * ?": "0 0 15 * *",
+    "0 0 * * 0-7": "0 0 * * 0-6",
+    "0 0 L * *": "0 0 L * *",
+    "0 0 L-3 * *": "0 0 L-3 * *",
+    "0 0 LW * *": "0 0 LW * *",
+    "0 0 1W,15W * *": "0 0 1W,15W * *",
+    "0 0 1,L * *": "0 0 1,L * *",
+    "0 12 * * 5#3": "0 12 * * 5#3",
+    "0 0 * * 5L": "0 0 * * 5L",
+    "0 0 * * MON#1": "0 0 * * 1#1",
+    "0 0 15W * 5L": "0 0 15W * 5L",
+    "0   0  * * sun": "0 0 * * 0",
+    "1-59/2 * * * *": "1-59/2 * * * *",
+    "0 0,12 * * *": "0 */12 * * *",
+    "0 0-23/2 * * *": "0 */2 * * *",
+    "0 12 * * 5#1,1#1": "0 12 * * 1#1,5#1",
+}
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_canonical_forms(self):
+        self.assertGreaterEqual(len(CANONICAL), 30)
+        for expression, expected in CANONICAL.items():
+            with self.subTest(expression=expression):
+                self.assertEqual(normalize(expression), expected)
+
+    def test_normalized_form_is_stable_and_equivalent(self):
+        samples = [case["expression"] for case in CASES]
+        samples.extend(CANONICAL)
+        for expression in samples:
+            with self.subTest(expression=expression):
+                canonical = normalize(expression)
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(_schedule_key(parse(expression)), _schedule_key(parse(canonical)))
+
+    def test_normalized_expression_has_the_same_runs(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for expression in ("@daily", "0 0 * * FRI-MON", "30 1 * * *", "0 0 L * *", "0 12 * * MON#1"):
+            with self.subTest(expression=expression):
+                self.assertEqual(
+                    next_runs(expression, 4, tz="UTC", start=start),
+                    next_runs(normalize(expression), 4, tz="UTC", start=start),
+                )
+
+    def test_invalid_expression(self):
+        for expression in ("", "@reboot", "not a cron"):
+            with self.subTest(expression=expression):
+                with self.assertRaises(CronError):
+                    normalize(expression)
+
+
+class NormalizeCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_normalize(self):
+        result = self._run("normalize", "0 0 * * SUN")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "0 0 * * 0\n")
+
+    def test_cli_normalize_json(self):
+        result = self._run("normalize", "@weekly", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"expression": "@weekly", "normalized": "0 0 * * 0"},
+        )
+
+    def test_cli_normalize_rejects_reboot(self):
+        result = self._run("normalize", "@reboot", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expression"], "@reboot")
+        self.assertEqual(payload["error"]["field"], "expression")
 
 
 def entries_line(line: int) -> str:
