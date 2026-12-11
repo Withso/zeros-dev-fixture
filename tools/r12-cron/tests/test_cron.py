@@ -13,7 +13,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from r12_cron import CronError, explain, next_runs, parse, previous_runs, runs_between, validate_text  # noqa: E402
+from r12_cron import (  # noqa: E402
+    CronError,
+    explain,
+    is_run,
+    next_runs,
+    parse,
+    previous_runs,
+    runs_between,
+    validate_text,
+)
 
 
 def _case(name, expression, tz, start, expected):
@@ -1581,6 +1590,128 @@ class PreviousCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
         self.assertEqual(payload["timezone"], "UTC")
+
+
+class MatchTests(unittest.TestCase):
+    def test_exact_minute_matches_and_a_later_second_does_not(self):
+        self.assertTrue(is_run("@daily", datetime(2026, 1, 2), tz="UTC"))
+        self.assertFalse(is_run("@daily", datetime(2026, 1, 2, 0, 0, 1), tz="UTC"))
+        self.assertFalse(is_run("@daily", datetime(2026, 1, 2, 0, 1), tz="UTC"))
+
+    def test_weekday_and_either_day_field(self):
+        self.assertTrue(is_run("0 9 * * 1-5", datetime(2026, 1, 1, 9), tz="UTC"))
+        self.assertFalse(is_run("0 9 * * 1-5", datetime(2026, 1, 3, 9), tz="UTC"))
+        self.assertTrue(is_run("0 0 1 * 5", datetime(2026, 1, 2), tz="UTC"))
+        self.assertTrue(is_run("0 0 L * *", datetime(2026, 2, 28), tz="UTC"))
+        self.assertFalse(is_run("0 0 L * *", datetime(2026, 2, 27), tz="UTC"))
+
+    def test_aware_instant_converts_into_the_schedule_zone(self):
+        moment = datetime.fromisoformat("2026-01-01T14:00:00+00:00")
+        self.assertTrue(is_run("0 9 * * *", moment, tz="America/New_York"))
+        self.assertFalse(is_run("0 9 * * *", moment, tz="UTC"))
+
+    def test_spring_gap_is_not_a_run(self):
+        missing = datetime.fromisoformat("2026-03-08T02:30:00")
+        self.assertFalse(is_run("30 2 * * *", missing, tz="America/New_York"))
+        self.assertFalse(is_run("* * * * *", missing, tz="America/New_York"))
+        present = datetime.fromisoformat("2026-03-08T03:30:00")
+        self.assertTrue(is_run("30 3 * * *", present, tz="America/New_York"))
+        self.assertFalse(is_run("30 2 * * *", present, tz="America/New_York"))
+
+    def test_both_fall_back_folds_match_when_named(self):
+        first = datetime.fromisoformat("2026-11-01T01:30:00-04:00")
+        second = datetime.fromisoformat("2026-11-01T01:30:00-05:00")
+        self.assertTrue(is_run("30 1 * * *", first, tz="America/New_York"))
+        self.assertTrue(is_run("30 1 * * *", second, tz="America/New_York"))
+        self.assertTrue(is_run("30 1 * * *", datetime(2026, 11, 1, 1, 30), tz="America/New_York"))
+        self.assertFalse(is_run("30 1 * * *", datetime(2026, 11, 1, 1, 31), tz="America/New_York"))
+
+    def test_agrees_with_an_inclusive_next_run(self):
+        samples = (
+            ("@daily", "UTC", "2026-01-02T00:00:00"),
+            ("@daily", "UTC", "2026-01-02T00:00:01"),
+            ("0 9 * * 1-5", "UTC", "2026-01-03T09:00:00"),
+            ("30 2 * * *", "America/New_York", "2026-03-07T02:30:00"),
+            ("30 1 * * *", "America/New_York", "2026-11-01T01:30:00-04:00"),
+            ("30 1 * * *", "America/New_York", "2026-11-01T01:30:00-05:00"),
+        )
+        for expression, tz, stamp in samples:
+            with self.subTest(expression=expression, stamp=stamp):
+                moment = datetime.fromisoformat(stamp)
+                upcoming = next_runs(expression, 1, tz=tz, start=moment, inclusive=True)
+                if moment.tzinfo is None:
+                    same = upcoming[0].replace(tzinfo=None) == moment
+                else:
+                    same = upcoming[0].astimezone(timezone.utc) == moment.astimezone(timezone.utc)
+                self.assertEqual(is_run(expression, moment, tz=tz), same)
+
+
+class MatchCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_match_and_miss(self):
+        hit = self._run("matches", "@daily", "--at", "2026-05-01T00:00:00Z")
+        self.assertEqual(hit.returncode, 0, hit.stderr)
+        self.assertEqual(hit.stdout, "yes\n")
+        miss = self._run("matches", "@daily", "--at", "2026-05-01T00:01:00Z")
+        self.assertEqual(miss.returncode, 1, miss.stderr)
+        self.assertEqual(miss.stdout, "no\n")
+        self.assertEqual(miss.stderr, "")
+
+    def test_cli_match_json(self):
+        result = self._run(
+            "matches",
+            "0 9 * * 1-5",
+            "--at",
+            "2026-01-01T09:00:00",
+            "--tz",
+            "UTC",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "0 9 * * 1-5",
+                "timezone": "UTC",
+                "at": "2026-01-01T09:00:00",
+                "matches": True,
+            },
+        )
+
+    def test_cli_gap_json(self):
+        result = self._run(
+            "matches",
+            "30 2 * * *",
+            "--at",
+            "2026-03-08T02:30:00",
+            "--tz",
+            "America/New_York",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["matches"])
+        self.assertEqual(payload["at"], "2026-03-08T02:30:00")
+
+    def test_cli_bad_expression_and_time(self):
+        bad_expr = self._run("matches", "nope", "--at", "2026-01-01T00:00:00", "--json")
+        self.assertEqual(bad_expr.returncode, 2)
+        self.assertEqual(bad_expr.stderr, "")
+        self.assertEqual(json.loads(bad_expr.stdout)["error"]["field"], "expression")
+        bad_time = self._run("matches", "@daily", "--at", "tomorrow", "--json")
+        self.assertEqual(bad_time.returncode, 2)
+        self.assertEqual(bad_time.stderr, "")
+        payload = json.loads(bad_time.stdout)
+        self.assertEqual(payload["error"]["field"], "at")
+        self.assertIn("invalid time", payload["error"]["reason"])
 
 
 if __name__ == "__main__":

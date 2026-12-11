@@ -339,6 +339,40 @@ def previous_runs(
     return found_rev
 
 
+def is_run(expression: str, moment: datetime, tz: str | ZoneInfo = "UTC") -> bool:
+    """Return whether ``moment`` is an exact run of ``expression`` in ``tz``.
+
+    A run is the instant a scheduled minute begins. A naive ``moment`` is read
+    as a civil time in ``tz`` and matches when that clock minute exists and is
+    scheduled, including both folds of a repeated hour. An aware ``moment`` is
+    converted to ``tz`` and matches only that instant. A daylight-saving gap
+    does not match, and a time with a non-zero second does not match.
+    """
+    schedule = parse(expression)
+    zone = _load_zone(tz)
+    if moment.tzinfo is None:
+        if moment.second or moment.microsecond:
+            return False
+        instants = _wall_instants(moment.year, moment.month, moment.day, moment.hour, moment.minute, zone)
+        if not instants:
+            return False
+        local = instants[0]
+    else:
+        local = moment.astimezone(zone)
+        if local.second or local.microsecond:
+            return False
+        instants = _wall_instants(local.year, local.month, local.day, local.hour, local.minute, zone)
+        target = _as_utc(local)
+        if not any(_as_utc(instant) == target for instant in instants):
+            return False
+    return (
+        local.month in schedule.months
+        and schedule.matches_day(local.date())
+        and local.hour in schedule.hours
+        and local.minute in schedule.minutes
+    )
+
+
 def _check_count(count: int, field: str = "count") -> None:
     if isinstance(count, bool) or not isinstance(count, int):
         raise _labeled(f"{field} must be an integer", field)
@@ -410,7 +444,7 @@ def _collect_runs(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the next or previous run times, explain an expression, validate a file, or list a range."""
+    """Print run times, test one instant, explain an expression, validate a file, or list a range."""
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "explain":
         return _explain_command(args[1:])
@@ -420,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
         return _between_command(args[1:])
     if args and args[0] == "previous":
         return _previous_command(args[1:])
+    if args and args[0] == "matches":
+        return _matches_command(args[1:])
     return _next_command(args)
 
 
@@ -647,6 +683,65 @@ def _previous_command(argv: list[str]) -> int:
     return 0
 
 
+def _matches_command(argv: list[str]) -> int:
+    """Print whether a timestamp is an exact run. Exit 0 for yes and 1 for no."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron matches",
+        description="Report whether a timestamp is an exact cron run.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument("--at", required=True, help="timestamp to test; naive values are read in --tz")
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and a naive timestamp use (default: UTC)",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_user_time(args.at)
+        if moment.tzinfo is not None:
+            moment = moment.astimezone(zone)
+        hit = is_run(args.expression, moment, tz=zone)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz, "at": args.at},
+        )
+        return 2
+    stamp = moment.isoformat(timespec="seconds")
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "at": stamp,
+                "matches": hit,
+            }
+        )
+    else:
+        print("yes" if hit else "no")
+    return 0 if hit else 1
+
+
+def _parse_user_time(value: str) -> datetime:
+    """Parse a timestamp, leaving it naive when the text has no offset."""
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    if " " in text and "T" not in text:
+        text = text.replace(" ", "T", 1)
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise _labeled(f"invalid time: {value!r}", "at") from exc
+
+
 def _next_command(argv: list[str]) -> int:
     """Print the next run times, one ISO-8601 timestamp per line."""
     parser = argparse.ArgumentParser(
@@ -660,6 +755,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron validate cron-list.txt\n"
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
+            "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
