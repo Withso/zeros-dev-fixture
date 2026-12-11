@@ -340,6 +340,44 @@ export function formatLintJson(issues: readonly LintReport[]): string {
   return `${JSON.stringify(issues, null, 2)}\n`;
 }
 
+export function fixSkippedHeadings(source: string, partial: Partial<TocOptions> = {}): string {
+  const options = resolveOptions(partial);
+  assertOptions(options);
+  const document = splitDocument(source);
+  const scanned = scan(document.lines, { ...options, insertAfter: undefined });
+  const changes = adjustedLevels(scanned.items);
+  if (changes.size === 0) {
+    return source;
+  }
+  const lines = document.lines.map((line, index) => {
+    const level = changes.get(index + 1);
+    return level === undefined ? line : rewriteAtxLevel(line, level);
+  });
+  return joinDocument(document, lines);
+}
+
+function adjustedLevels(headings: readonly RawHeading[]): Map<number, number> {
+  const changes = new Map<number, number>();
+  let previous = 0;
+  for (const heading of headings) {
+    let level = heading.level;
+    if (previous > 0 && level > previous + 1) {
+      level = previous + 1;
+      changes.set(heading.line, level);
+    }
+    previous = level;
+  }
+  return changes;
+}
+
+function rewriteAtxLevel(line: string, level: number): string {
+  const match = /^( {0,3})#{1,6}(?=[ \t]|$)/.exec(line);
+  if (match === null) {
+    return line;
+  }
+  return `${match[1] ?? ""}${"#".repeat(level)}${line.slice(match[0].length)}`;
+}
+
 function lintHeadings(headings: readonly RawHeading[]): LintIssue[] {
   const issues: LintIssue[] = [];
   let previousLevel: number | undefined;
