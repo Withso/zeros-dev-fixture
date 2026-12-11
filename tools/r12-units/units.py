@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, and viscosity.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, illuminance, flux, flow, viscosity, and kinematic.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -55,6 +55,7 @@ QUANTITIES = (
     "flux",
     "flow",
     "viscosity",
+    "kinematic",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -186,8 +187,9 @@ examples:
   units.py 1 mscp lm
   units.py 1 gpm L/min
   units.py 1 cP Pa·s
+  units.py 1 cSt mm2/s
   units.py list
-  units.py list viscosity
+  units.py list kinematic
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -211,6 +213,7 @@ Illuminance uses lux. A phot is 10000 lux, and one foot-candle is one lumen per 
 Flux is luminous flux in lumens. One mean spherical candlepower is 4 pi lumens.
 Flow is cubic metres per second. gpm is a US gallon per minute, and cfs is a cubic foot per second.
 Viscosity is dynamic viscosity in pascal-seconds. One centipoise is 0.001 Pa·s, and one poise is 0.1 Pa·s.
+Kinematic viscosity uses square metres per second. One stokes is 0.0001 m2/s. Stk is the stokes; st stays the stone.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -229,7 +232,7 @@ class Unit:
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
     cubic metre, candelas per square metre, lux, lumens, cubic metres per
-    second, or pascal-seconds. ``per`` is 3600 when the unit is defined
+    second, pascal-seconds, or square metres per second. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -1139,6 +1142,61 @@ _UNITS: tuple[Unit, ...] = (
         "lbf·s/ft²",
         per=_SQUARE_FOOT_M2,
     ),
+    _unit(
+        "m2/s",
+        "square metre per second",
+        "kinematic",
+        "1",
+        "m²/s",
+        "m^2/s",
+        "square meter per second",
+        "square metres per second",
+        "square meters per second",
+    ),
+    _unit(
+        "cm2/s",
+        "square centimetre per second",
+        "kinematic",
+        "0.0001",
+        "cm²/s",
+        "cm^2/s",
+        "square centimeter per second",
+        "square centimetres per second",
+        "square centimeters per second",
+    ),
+    _unit(
+        "mm2/s",
+        "square millimetre per second",
+        "kinematic",
+        "0.000001",
+        "mm²/s",
+        "mm^2/s",
+        "square millimeter per second",
+        "square millimetres per second",
+        "square millimeters per second",
+    ),
+    _unit("Stk", "stokes", "kinematic", "0.0001", "stoke"),
+    _unit("cSt", "centistokes", "kinematic", "0.000001", "centistoke"),
+    _unit(
+        "ft2/s",
+        "square foot per second",
+        "kinematic",
+        _SQUARE_FOOT_M2,
+        "ft²/s",
+        "ft^2/s",
+        "sq ft/s",
+        "square feet per second",
+    ),
+    _unit(
+        "in2/s",
+        "square inch per second",
+        "kinematic",
+        _SQUARE_INCH_M2,
+        "in²/s",
+        "in^2/s",
+        "sq in/s",
+        "square inches per second",
+    ),
 )
 
 
@@ -1524,7 +1582,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, density, luminance, illuminance, flux, flow, or viscosity"
+            "frequency, angle, torque, density, luminance, illuminance, flux, "
+            "flow, viscosity, or kinematic"
         ),
     )
     parser.add_argument(
