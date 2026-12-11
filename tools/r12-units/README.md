@@ -1,6 +1,6 @@
 # units
 
-Convert length, mass, temperature, time, and speed.
+Convert length, mass, temperature, time, speed, and volume.
 Python 3.10 or newer is required, and the tool uses only the standard library.
 
 From the repository root:
@@ -11,6 +11,7 @@ python3 tools/r12-units/units.py 1 km m
 python3 tools/r12-units/units.py 98.6 F C
 python3 tools/r12-units/units.py --delta 1 C F
 python3 tools/r12-units/units.py 60 mph km/h
+python3 tools/r12-units/units.py 1 gal L
 ```
 
 A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
@@ -75,7 +76,7 @@ units.py [options] list [QUANTITY]
 | `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
 | `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
 | `--delta` | Convert a temperature interval instead of a point on the scale. |
-| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, or `speed`. `--list` is the same command. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, or `volume`. `--list` is the same command. |
 | `--version` | Print `units.py 0.1.0`. |
 
 `--precision` and `--sig` cannot be combined. Options may come before or after
@@ -175,9 +176,38 @@ python3 tools/r12-units/units.py 60 mph km/h
 96.56064
 ```
 
+Volume is based on the cubic metre. A litre is exactly 0.001 m³, so a
+millilitre and a cubic centimetre are the same size. The gallon, quart, pint,
+cup, and fluid ounce are US liquid measures: a gallon is 231 cubic inches, and
+the smaller units divide that gallon by 4, 8, 16, and 128.
+
+| Unit | Symbol | Cubic metres |
+| --- | --- | --- |
+| cubic metre | m3 | 1 |
+| litre | L | 0.001 |
+| millilitre | mL | 0.000001 |
+| cubic centimetre | cm3 | 0.000001 |
+| cubic inch | in3 | 0.000016387064 |
+| cubic foot | ft3 | 0.028316846592 |
+| US fluid ounce | floz | gallon/128 |
+| US cup | cup | gallon/16 |
+| US pint | pt | gallon/8 |
+| US quart | qt | gallon/4 |
+| US gallon | gal | 0.003785411784 |
+
+One US gallon is 3.785411784 litres:
+
+```sh
+python3 tools/r12-units/units.py 1 gal L
+```
+
+```text
+3.785411784
+```
+
 Accepted names include the symbol, the singular and plural, and the other
 common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
-`kph`, and `knots`.
+`kph`, `knots`, `liter`, and `cc`.
 Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
 `μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
 `nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
@@ -234,12 +264,15 @@ print(units.convert("1", "mi", "km").value)  # 1.609344
 ```
 
 A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
-or metres per second. `per` is 3600 for kilometres per hour, miles per hour,
-and knots, and 1 for every other scale unit. Temperature units have no factor.
+metres per second, or cubic metres. `per` is 3600 for kilometres per hour,
+miles per hour, and knots, and 1 for every other scale unit. Temperature units
+have no factor.
 
 ## Limitations
 
-The converter covers length, mass, temperature, time, and speed. The ounce and pound
-are international avoirdupois mass units. The tonne is 1000 kg. Temperatures
-below absolute zero are converted as numbers on the scale. The default result
-stops at 12 significant digits; pass `--sig` or `--precision` for another size.
+The converter covers length, mass, temperature, time, speed, and volume. The
+ounce and pound are international avoirdupois mass units. The tonne is 1000 kg.
+Gallons, quarts, pints, cups, and fluid ounces are US liquid measures.
+Temperatures below absolute zero are converted as numbers on the scale. The
+default result stops at 12 significant digits; pass `--sig` or `--precision`
+for another size.

@@ -1,4 +1,4 @@
-"""Tests for the length, mass, temperature, time, and speed converter."""
+"""Tests for the length, mass, temperature, time, speed, and volume converter."""
 
 import contextlib
 import io
@@ -107,6 +107,19 @@ EXPECTED_LIST = (
     "  km/h  kilometre per hour\n"
     "  mph   mile per hour\n"
     "  kn    knot\n"
+    "\n"
+    "volume\n"
+    "  m3    cubic metre\n"
+    "  L     litre\n"
+    "  mL    millilitre\n"
+    "  cm3   cubic centimetre\n"
+    "  in3   cubic inch\n"
+    "  ft3   cubic foot\n"
+    "  floz  fluid ounce\n"
+    "  cup   cup\n"
+    "  pt    pint\n"
+    "  qt    quart\n"
+    "  gal   gallon\n"
 )
 
 
@@ -184,6 +197,7 @@ class CatalogTests(unittest.TestCase):
                 "C", "F", "K",
                 "ns", "us", "ms", "s", "min", "h", "d", "wk",
                 "m/s", "cm/s", "ft/s", "km/h", "mph", "kn",
+                "m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal",
             ],
         )
         factors = {
@@ -238,7 +252,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 36)
+        self.assertEqual(len(payload), 47)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -463,6 +477,69 @@ class SpeedTests(unittest.TestCase):
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout, units.render_units(units.list_units("speed")))
         self.assertEqual(listed.stdout, run_cli("--list", "speed").stdout)
+
+
+class VolumeTests(unittest.TestCase):
+    def test_exact_metric_and_us_liquid_ratios(self):
+        cases = (
+            ("1", "m3", "L", "1000"),
+            ("1", "L", "mL", "1000"),
+            ("1", "mL", "cm3", "1"),
+            ("1", "L", "cc", "1000"),
+            ("1", "gal", "L", "3.785411784"),
+            ("1", "gal", "in3", "231"),
+            ("4", "qt", "gal", "1"),
+            ("2", "pt", "qt", "1"),
+            ("2", "cup", "pt", "1"),
+            ("8", "floz", "cup", "1"),
+            ("128", "floz", "gal", "1"),
+            ("1", "ft3", "in3", "1728"),
+            ("1", "in3", "mL", "16.387064"),
+            ("1", "ft3", "L", "28.316846592"),
+            ("1", "floz", "mL", "29.5735295625"),
+            ("1", "cup", "mL", "236.5882365"),
+            ("1", "qt", "L", "0.946352946"),
+            ("1", "liter", "m³", "0.001"),
+            ("1", "us gallon", "quarts", "4"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "volume")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_cubic_foot_in_gallons_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "ft3", "gal").value, "7.48051948052")
+
+    def test_volume_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("m3").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("L").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("mL").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("cm3").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("in3").factor, Decimal("0.000016387064"))
+        self.assertEqual(units.resolve_unit("ft3").factor, Decimal("0.028316846592"))
+        self.assertEqual(units.resolve_unit("gal").factor, Decimal("0.003785411784"))
+        self.assertEqual(units.resolve_unit("qt").factor, units.resolve_unit("gal").factor / 4)
+        self.assertEqual(units.resolve_unit("pt").factor, units.resolve_unit("gal").factor / 8)
+        self.assertEqual(units.resolve_unit("cup").factor, units.resolve_unit("gal").factor / 16)
+        self.assertEqual(units.resolve_unit("floz").factor, units.resolve_unit("gal").factor / 128)
+        for symbol in ("m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert L \(volume\) to kg \(mass\)"):
+            units.convert("1", "L", "kg")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not volume"):
+            units.convert("1", "L", "mL", delta=True)
+
+    def test_cli_volume(self):
+        self.assertEqual(run_cli("1", "gal", "L").stdout, "3.785411784\n")
+        self.assertEqual(run_cli("2", "cup", "to", "floz").stdout, "16\n")
+        self.assertEqual(run_cli("1", "m³", "L").stdout, "1000\n")
+        listed = run_cli("list", "volume")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("volume")))
+        self.assertEqual(listed.stdout, run_cli("--list", "volume").stdout)
 
 
 class CliTests(unittest.TestCase):

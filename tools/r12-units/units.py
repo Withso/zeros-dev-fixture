@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, and speed.
+"""Convert length, mass, temperature, time, speed, and volume.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -33,7 +33,7 @@ __all__ = [
     "resolve_unit",
 ]
 
-QUANTITIES = ("length", "mass", "temperature", "time", "speed")
+QUANTITIES = ("length", "mass", "temperature", "time", "speed", "volume")
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
 # The nautical mile is the international nautical mile, 1852 m.
@@ -42,6 +42,14 @@ _FOOT_M = Decimal(12) * _INCH_M
 _YARD_M = Decimal(3) * _FOOT_M
 _MILE_M = Decimal(1760) * _YARD_M
 _NAUTICAL_MILE_M = Decimal(1852)
+# US liquid gallon is exactly 231 cubic inches.
+_CUBIC_INCH_M3 = _INCH_M ** 3
+_CUBIC_FOOT_M3 = _FOOT_M ** 3
+_GALLON_M3 = Decimal(231) * _CUBIC_INCH_M3
+_QUART_M3 = _GALLON_M3 / Decimal(4)
+_PINT_M3 = _GALLON_M3 / Decimal(8)
+_CUP_M3 = _GALLON_M3 / Decimal(16)
+_FLUID_OUNCE_M3 = _GALLON_M3 / Decimal(128)
 
 _POUND_KG = Decimal("0.45359237")
 _OUNCE_KG = _POUND_KG / Decimal(16)
@@ -71,8 +79,9 @@ examples:
   units.py --precision 2 100 F C
   units.py --json 1 lb kg
   units.py 1 m/s km/h
+  units.py 1 gal L
   units.py list
-  units.py list speed
+  units.py list volume
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -80,6 +89,7 @@ Text output is a plain decimal rounded half up. The default keeps 12
 significant digits and drops trailing zeros. --precision N keeps exactly N
 digits after the decimal. list prints the catalog, or one quantity.
 Speed uses metres per second, including mph, km/h, and knots.
+Volume uses cubic metres. Litres are metric, and gallons are US liquid gallons.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -95,7 +105,7 @@ class Unit:
     """One named unit.
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
-    seconds, or metres per second. ``per`` is 1 except when a speed is defined
+    seconds, metres per second, or cubic metres. ``per`` is 1 except when a speed is defined
     per hour. Temperature units have no factor because the scales use offsets.
     """
 
@@ -229,6 +239,55 @@ _UNITS: tuple[Unit, ...] = (
     ),
     _unit("mph", "mile per hour", "speed", _MILE_M, "miles per hour", per=_HOUR_S),
     _unit("kn", "knot", "speed", _NAUTICAL_MILE_M, "knots", "kt", per=_HOUR_S),
+    _unit(
+        "m3",
+        "cubic metre",
+        "volume",
+        "1",
+        "cubic meter",
+        "cubic metres",
+        "cubic meters",
+        "m^3",
+        "m³",
+    ),
+    _unit("L", "litre", "volume", "0.001", "liter", "litres", "liters"),
+    _unit(
+        "mL",
+        "millilitre",
+        "volume",
+        "0.000001",
+        "milliliter",
+        "millilitres",
+        "milliliters",
+    ),
+    _unit(
+        "cm3",
+        "cubic centimetre",
+        "volume",
+        "0.000001",
+        "cubic centimeter",
+        "cubic centimetres",
+        "cubic centimeters",
+        "cc",
+        "cm^3",
+        "cm³",
+    ),
+    _unit("in3", "cubic inch", "volume", _CUBIC_INCH_M3, "cubic inches", "cu in", "in^3"),
+    _unit("ft3", "cubic foot", "volume", _CUBIC_FOOT_M3, "cubic feet", "cu ft", "ft^3"),
+    _unit(
+        "floz",
+        "fluid ounce",
+        "volume",
+        _FLUID_OUNCE_M3,
+        "fluid ounces",
+        "fl oz",
+        "us fluid ounce",
+        "us fluid ounces",
+    ),
+    _unit("cup", "cup", "volume", _CUP_M3, "cups", "us cup", "us cups"),
+    _unit("pt", "pint", "volume", _PINT_M3, "pints", "us pint", "us pints"),
+    _unit("qt", "quart", "volume", _QUART_M3, "quarts", "us quart", "us quarts"),
+    _unit("gal", "gallon", "volume", _GALLON_M3, "gallons", "us gallon", "us gallons"),
 )
 
 
@@ -602,7 +661,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="QUANTITY",
         dest="list_units",
-        help="same as the list command; QUANTITY is length, mass, temperature, time, or speed",
+        help="same as the list command; QUANTITY is length, mass, temperature, time, speed, or volume",
     )
     parser.add_argument(
         "terms",
