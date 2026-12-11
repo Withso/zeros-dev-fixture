@@ -57,7 +57,9 @@ index file. `--check` exits 1 when that file is missing or different.
 `<file>:<line>: <message>`, and the command exits 1 when it finds any. An
 empty heading has no visible text. A heading skips a level when it is more
 than one level deeper than the heading before it. The first heading does
-not skip. A duplicate title is the same level-1 heading text in more than
+not skip. A duplicate heading is the same visible text more than once in
+one file. Matching is case-sensitive, and an empty heading is reported
+only as empty. A duplicate title is the same level-1 heading text in more than
 one file. `--json` prints those results as JSON on standard output. A
 directory adds the `.md` files in that folder, sorted by name, and does not
 search subfolders.
@@ -96,7 +98,7 @@ omitted. With `--links-only`, the report describes the index file.
 | --- | --- |
 | `--check` | Exit 1 when a table of contents is missing or stale. Do not write. |
 | `--format <name>` | With `--check`, report stale files as `json` or `markdown`, including why each one is out of date. |
-| `--lint` | Report skipped heading levels, empty headings, and duplicate titles across files. Do not write. |
+| `--lint` | Report skipped heading levels, empty headings, repeated headings in a file, and duplicate titles across files. Do not write. |
 | `--fix` | Raise skipped headings so each one is only one level deeper than the heading before it. |
 | `--json` | Print `--lint` results as JSON on standard output. |
 | `--fix-links` | Rewrite broken same-file heading links to the closest heading anchor and report each change. |

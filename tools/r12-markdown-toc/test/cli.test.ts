@@ -514,6 +514,19 @@ describe("command line", () => {
           message: `duplicate title: Shared (also ${alpha}:1)`,
         },
       ]);
+      const repeated = join(directory, "repeat.md");
+      writeFileSync(repeated, "# Notes\n\n## Notes\n\n## Other\n");
+      const duplicates = runCli(["--lint", repeated]);
+      assert.equal(duplicates.status, 1);
+      assert.equal(
+        duplicates.stderr,
+        [
+          `${repeated}:1: duplicate heading: Notes (also 3)`,
+          `${repeated}:3: duplicate heading: Notes (also 1)`,
+          "",
+        ].join("\n"),
+      );
+      assert.equal(readFileSync(repeated, "utf8"), "# Notes\n\n## Notes\n\n## Other\n");
       const clean = runCli(["--lint", "--json", beta]);
       assert.equal(clean.status, 0, clean.stderr);
       assert.equal(clean.stdout, "[]\n");

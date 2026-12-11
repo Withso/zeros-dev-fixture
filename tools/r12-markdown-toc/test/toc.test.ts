@@ -560,6 +560,34 @@ describe("lint", () => {
       ]),
       [],
     );
+    assert.deepEqual(
+      lintDocuments([
+        {
+          file: "notes.md",
+          markdown: doc(["# Notes", "", "### **Notes**", "", "```", "## Notes", "```", "", "## Other", "", "## notes", "", "# API"]),
+        },
+      ]),
+      [
+        {
+          file: "notes.md",
+          line: 1,
+          rule: "duplicate-heading",
+          message: "duplicate heading: Notes (also 3)",
+        },
+        {
+          file: "notes.md",
+          line: 3,
+          rule: "skipped-heading-level",
+          message: "skipped heading level: h1 to h3 skips h2",
+        },
+        {
+          file: "notes.md",
+          line: 3,
+          rule: "duplicate-heading",
+          message: "duplicate heading: Notes (also 1)",
+        },
+      ],
+    );
     const emptyTitles = lintDocuments([
       { file: "left.md", markdown: doc(["#"]) },
       { file: "right.md", markdown: doc(["#"]) },

@@ -56,7 +56,7 @@ Insert or update a table of contents in Markdown files.
 Options:
   --check                Do not write. Exit 1 if a table of contents would change
   --format <name>        With --check, report stale files as json or markdown
-  --lint                 Report skipped levels, empty headings, and duplicate titles. Do not write
+  --lint                 Report skipped levels, empty headings, repeated headings, and duplicate titles. Do not write
   --json                 Print --lint results as JSON on standard output
   --fix                  Raise skipped headings so each one is only one level deeper than the previous heading
   --dry-run              Print a unified diff and do not write files
@@ -133,7 +133,9 @@ with --insert-after.
 error is "<file>:<line>: <message>". It exits 1 when it finds any. An empty
 heading has no visible text. A heading skips a level when it is more than
 one level deeper than the heading before it. The first heading does not
-skip. A duplicate title is the same level-1 text in more than one file.
+skip. A duplicate heading is the same visible text more than once in one
+file. Matching is case-sensitive, and an empty heading is not repeated
+under that rule. A duplicate title is the same level-1 text in more than one file.
 --json prints those results as JSON instead. A directory contributes its
 Markdown files, sorted by name, and does not look in subfolders. --lint
 cannot be combined with --check, --stdout, --dry-run, --links-only, or

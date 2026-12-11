@@ -341,7 +341,7 @@ function entryDiff(actual: readonly string[], expected: readonly string[], noun:
 export interface LintIssue {
   /** 1-based line of the heading that failed. */
   line: number;
-  rule: "empty-heading" | "skipped-heading-level" | "duplicate-title";
+  rule: "empty-heading" | "skipped-heading-level" | "duplicate-heading" | "duplicate-title";
   message: string;
 }
 
@@ -357,7 +357,8 @@ export interface LintSource {
 const LINT_RULE_ORDER: Record<LintIssue["rule"], number> = {
   "empty-heading": 0,
   "skipped-heading-level": 1,
-  "duplicate-title": 2,
+  "duplicate-heading": 2,
+  "duplicate-title": 3,
 };
 
 export function lintDocuments(sources: readonly LintSource[], partial: Partial<TocOptions> = {}): LintReport[] {
@@ -371,7 +372,10 @@ export function lintDocuments(sources: readonly LintSource[], partial: Partial<T
   const duplicates = duplicateTitles(parsed);
   const reports: LintReport[] = [];
   parsed.forEach((file, index) => {
-    const local = lintHeadings(file.headings).map((issue) => ({ file: file.file, ...issue }));
+    const local = [...lintHeadings(file.headings), ...duplicateHeadings(file.headings)].map((issue) => ({
+      file: file.file,
+      ...issue,
+    }));
     local.push(...(duplicates.get(index) ?? []));
     local.sort((left, right) => left.line - right.line || LINT_RULE_ORDER[left.rule] - LINT_RULE_ORDER[right.rule]);
     reports.push(...local);
@@ -440,6 +444,35 @@ function lintHeadings(headings: readonly RawHeading[]): LintIssue[] {
       });
     }
     previousLevel = heading.level;
+  }
+  return issues;
+}
+
+function duplicateHeadings(headings: readonly RawHeading[]): LintIssue[] {
+  const groups = new Map<string, RawHeading[]>();
+  for (const heading of headings) {
+    if (heading.text.length === 0) {
+      continue;
+    }
+    const group = groups.get(heading.text);
+    if (group === undefined) {
+      groups.set(heading.text, [heading]);
+    } else {
+      group.push(heading);
+    }
+  }
+  const issues: LintIssue[] = [];
+  for (const heading of headings) {
+    const group = groups.get(heading.text);
+    if (group === undefined || group.length < 2) {
+      continue;
+    }
+    const also = group.filter((other) => other !== heading).map((other) => String(other.line));
+    issues.push({
+      line: heading.line,
+      rule: "duplicate-heading",
+      message: `duplicate heading: ${heading.text} (also ${also.join(", ")})`,
+    });
   }
   return issues;
 }
