@@ -24,6 +24,14 @@ export function entryTotal(postings: Posting[]): number {
   return postings.reduce((sum, posting) => addCents(sum, posting.debit), 0);
 }
 
+export function reversedPostings(postings: Posting[]): Posting[] {
+  return postings.map((posting) => ({
+    account: posting.account,
+    debit: posting.credit,
+    credit: posting.debit,
+  }));
+}
+
 export function trialBalance(entries: Entry[], asOf?: string): TrialBalance {
   const nets = new Map<string, number>();
   let considered = 0;

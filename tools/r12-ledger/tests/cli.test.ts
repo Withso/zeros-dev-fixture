@@ -324,6 +324,7 @@ test("help, unknown commands, and file selection", () => {
     "report <YYYY-MM>",
     "export [--month <YYYY-MM>]",
     "import <file.csv>",
+    "reverse <id> [--date <YYYY-MM-DD>] [--desc <text>]",
     "R12_LEDGER_FILE",
     "~/.r12-ledger.json",
     "two decimal places",

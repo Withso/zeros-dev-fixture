@@ -173,6 +173,17 @@ Error: january.csv: line 3: Debits (10.00) must equal credits (9.00).
 
 Rows in one entry must share the date and description. One side of each posting is `0.00` and the other is a positive amount with at most two decimal places. The entry needs 2 to 20 postings, and its debits must equal its credits. A quoted comma or quote is read the same way `export` writes it. LF and CRLF line endings are both accepted. A header-only file imports nothing and does not create a missing ledger. A missing CSV file or a directory path fails without changing the ledger. Invalid arguments, such as a missing path, exit 2. A row that fails validation exits 1.
 
+## Reverse an entry
+
+`reverse <id>` posts a new entry that swaps every debit and credit of that id. The original entry stays in the file. The new description is `Reverse #<id>: <original>`, and the new date is the original date. `--date` and `--desc` (alias `--description`) choose a different date or description.
+
+```sh
+node src/cli.ts --file ./book.json reverse 1 --date 2026-01-16 --desc "Void January rent"
+# Reversed #1 as #2: Void January rent (2026-01-16, 1200.00)
+```
+
+Postings stay in their original order, with the sides exchanged. Reversing the only open activity leaves `No open balances.` A missing id leaves the file unchanged and does not create a missing ledger. When the default description would be longer than 200 characters, pass `--desc`.
+
 ## Storage
 
 Resolution order:
@@ -181,7 +192,7 @@ Resolution order:
 2. `$R12_LEDGER_FILE`
 3. `~/.r12-ledger.json`
 
-`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger.
+`balance`, `report`, `export`, and `help` do not create a missing file. `add` creates parent directories and replaces the file by writing a temporary file beside it, then renaming that file into place. `import` uses that same write when it appends at least one entry. A header-only CSV does not create a missing ledger. `reverse` uses that same write for the new entry.
 
 Amounts in the JSON file are integer cents, so `0.10 + 0.20` stays `0.30`. One of `debit` or `credit` is `0`, and the other is a positive integer. The first command in this document, rent of 1200.00, is stored as:
 
