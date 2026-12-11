@@ -12,10 +12,10 @@ const cli = join(import.meta.dirname, "../src/cli.ts");
 const exec = promisify(execFile);
 
 const PEOPLE_TABLE = [
-  "column  count  sum   mean  median              stdev  min  max  distinct",
-  "name        4    -      -       -                  -    -    -         4",
-  "age         4  147  36.75      36  5.356071321407137   30   45         3",
-  "city        4    -      -       -                  -    -    -         3",
+  "column  count  sum   mean  median              stdev  min  max  distinct    mode  freq",
+  "name        4    -      -       -                  -    -    -         4     Ada     1",
+  "age         4  147  36.75      36  5.356071321407137   30   45         3      36     2",
+  "city        4    -      -       -                  -    -    -         3  London     2",
 ].join("\n");
 
 const samples = [
@@ -80,7 +80,11 @@ test("reads every sample fixture", async () => {
   for (const name of samples) {
     const { status, out, err } = await runCli([join(fixtureDir, name)]);
     assert.equal(status, 0, `${name}\n${err.join("\n")}`);
-    assert.match(out[0] ?? "", /^column\s+count\s+sum\s+mean\s+median\s+stdev\s+min\s+max\s+distinct$/, name);
+    assert.match(
+      out[0] ?? "",
+      /^column\s+count\s+sum\s+mean\s+median\s+stdev\s+min\s+max\s+distinct\s+mode\s+freq$/,
+      name,
+    );
     assert.ok(out.length >= 2, name);
   }
 });
@@ -147,6 +151,8 @@ test("explains usage and rejects unknown arguments", async () => {
     assert.match(out[0] ?? "", /min/);
     assert.match(out[0] ?? "", /max/);
     assert.match(out[0] ?? "", /distinct/);
+    assert.match(out[0] ?? "", /mode/);
+    assert.match(out[0] ?? "", /freq/);
     assert.match(out[0] ?? "", /--json/);
     assert.match(out[0] ?? "", /--columns/);
     assert.match(out[0] ?? "", /--group-by/);
@@ -205,7 +211,7 @@ test("prints JSON for a fixture", async () => {
   assert.equal(result.status, 0);
   assert.deepEqual(result.err, []);
   assert.deepEqual(JSON.parse(result.out.join("\n")), [
-    textColumn("name", 4, 4),
+    textColumn("name", 4, 4, "Ada", 1),
     {
       column: "age",
       count: 4,
@@ -216,8 +222,10 @@ test("prints JSON for a fixture", async () => {
       min: 30,
       max: 45,
       distinct: 3,
+      mode: "36",
+      freq: 2,
     },
-    textColumn("city", 4, 3),
+    textColumn("city", 4, 3, "London", 2),
   ]);
 
   const multiline = await runCli(["--json", join(fixtureDir, "multiline-header.csv")]);
@@ -229,7 +237,9 @@ test("prints JSON for a fixture", async () => {
     assert.equal(status, 0, `${name}\n${err.join("\n")}`);
     const parsed = JSON.parse(out.join("\n")) as Array<{ column: string; median: number | null; distinct: number }>;
     assert.ok(
-      parsed.every((column) => "sum" in column && "mean" in column && "stdev" in column && "distinct" in column),
+      parsed.every(
+        (column) => "sum" in column && "stdev" in column && "mode" in column && "freq" in column && "distinct" in column,
+      ),
       name,
     );
   }
@@ -528,7 +538,7 @@ test("runs as a script over a fixture and over stdin", async () => {
   assert.equal(failed, true);
 });
 
-function textColumn(column: string, count: number, distinct: number) {
+function textColumn(column: string, count: number, distinct: number, mode: string, freq: number) {
   return {
     column,
     count,
@@ -539,6 +549,8 @@ function textColumn(column: string, count: number, distinct: number) {
     min: null,
     max: null,
     distinct,
+    mode,
+    freq,
   };
 }
 

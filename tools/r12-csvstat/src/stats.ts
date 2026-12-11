@@ -10,6 +10,8 @@ export interface ColumnStats {
   min: number | null;
   max: number | null;
   distinct: number;
+  mode: string | null;
+  freq: number | null;
 }
 
 export interface GroupStats {
@@ -94,12 +96,22 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
   let count = 0;
   const distinct = new Set<string>();
   const numbers: number[] = [];
+  const frequencies = new Map<string, number>();
+  let mode: string | null = null;
+  let freq = 0;
 
   for (const value of values) {
     const trimmed = value.trim();
     if (trimmed === "") continue;
     count += 1;
     distinct.add(value);
+    const seen = (frequencies.get(value) ?? 0) + 1;
+    frequencies.set(value, seen);
+    // A tie keeps the text that appeared first.
+    if (mode === null || seen > freq) {
+      mode = value;
+      freq = seen;
+    }
     if (!DECIMAL.test(trimmed)) continue;
     const numeric = Number(trimmed);
     if (!Number.isFinite(numeric)) continue;
@@ -116,6 +128,8 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     min: extreme(numbers, "min"),
     max: extreme(numbers, "max"),
     distinct: distinct.size,
+    mode,
+    freq: mode === null ? null : freq,
   };
 }
 
