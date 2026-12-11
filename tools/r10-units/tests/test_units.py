@@ -1,0 +1,1054 @@
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power."""
+
+import contextlib
+import io
+import json
+import re
+import subprocess
+import sys
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+
+TOOL = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOL))
+
+import units
+
+
+# 15 length, 10 mass, 8 temperature, and 7 time conversions.
+CONVERSIONS = (
+    ("1", "km", "m", "1000"),
+    ("1", "m", "cm", "100"),
+    ("1", "m", "mm", "1000"),
+    ("1", "cm", "mm", "10"),
+    ("1", "in", "cm", "2.54"),
+    ("12", "in", "ft", "1"),
+    ("3", "ft", "yd", "1"),
+    ("1", "ft", "m", "0.3048"),
+    ("1", "yd", "m", "0.9144"),
+    ("1", "mi", "m", "1609.344"),
+    ("1", "mi", "km", "1.609344"),
+    ("1", "nmi", "m", "1852"),
+    ("1", "m", "nm", "1000000000"),
+    ("1", "m", "um", "1000000"),
+    ("1", "km", "cm", "100000"),
+    ("1", "kg", "g", "1000"),
+    ("1", "g", "mg", "1000"),
+    ("1", "kg", "mg", "1000000"),
+    ("1", "t", "kg", "1000"),
+    ("1", "lb", "kg", "0.45359237"),
+    ("16", "oz", "lb", "1"),
+    ("1", "oz", "g", "28.349523125"),
+    ("1", "st", "lb", "14"),
+    ("1", "st", "kg", "6.35029318"),
+    ("1", "g", "ug", "1000000"),
+    ("0", "C", "F", "32"),
+    ("100", "C", "F", "212"),
+    ("32", "F", "C", "0"),
+    ("212", "F", "C", "100"),
+    ("0", "C", "K", "273.15"),
+    ("0", "K", "C", "-273.15"),
+    ("32", "F", "K", "273.15"),
+    ("-40", "C", "F", "-40"),
+    ("1", "min", "s", "60"),
+    ("1", "h", "min", "60"),
+    ("1", "h", "s", "3600"),
+    ("1", "d", "h", "24"),
+    ("1", "wk", "d", "7"),
+    ("1", "s", "ms", "1000"),
+    ("1", "ms", "us", "1000"),
+)
+
+EXPECTED_LIST = (
+    "length\n"
+    "  nm    nanometre\n"
+    "  um    micrometre\n"
+    "  mm    millimetre\n"
+    "  cm    centimetre\n"
+    "  m     metre\n"
+    "  km    kilometre\n"
+    "  in    inch\n"
+    "  ft    foot\n"
+    "  yd    yard\n"
+    "  mi    mile\n"
+    "  nmi   nautical mile\n"
+    "\n"
+    "mass\n"
+    "  ug    microgram\n"
+    "  mg    milligram\n"
+    "  g     gram\n"
+    "  kg    kilogram\n"
+    "  t     tonne\n"
+    "  oz    ounce\n"
+    "  lb    pound\n"
+    "  st    stone\n"
+    "\n"
+    "temperature\n"
+    "  C     celsius\n"
+    "  F     fahrenheit\n"
+    "  K     kelvin\n"
+    "\n"
+    "time\n"
+    "  ns    nanosecond\n"
+    "  us    microsecond\n"
+    "  ms    millisecond\n"
+    "  s     second\n"
+    "  min   minute\n"
+    "  h     hour\n"
+    "  d     day\n"
+    "  wk    week\n"
+    "\n"
+    "speed\n"
+    "  m/s   metre per second\n"
+    "  cm/s  centimetre per second\n"
+    "  ft/s  foot per second\n"
+    "  km/h  kilometre per hour\n"
+    "  mph   mile per hour\n"
+    "  kn    knot\n"
+    "\n"
+    "volume\n"
+    "  m3    cubic metre\n"
+    "  L     litre\n"
+    "  mL    millilitre\n"
+    "  cm3   cubic centimetre\n"
+    "  in3   cubic inch\n"
+    "  ft3   cubic foot\n"
+    "  floz  fluid ounce\n"
+    "  cup   cup\n"
+    "  pt    pint\n"
+    "  qt    quart\n"
+    "  gal   gallon\n"
+    "\n"
+    "area\n"
+    "  mm2   square millimetre\n"
+    "  cm2   square centimetre\n"
+    "  m2    square metre\n"
+    "  ha    hectare\n"
+    "  km2   square kilometre\n"
+    "  in2   square inch\n"
+    "  ft2   square foot\n"
+    "  yd2   square yard\n"
+    "  ac    acre\n"
+    "  mi2   square mile\n"
+    "\n"
+    "data\n"
+    "  bit   bit\n"
+    "  byte  byte\n"
+    "  kbit  kilobit\n"
+    "  Mbit  megabit\n"
+    "  Gbit  gigabit\n"
+    "  kB    kilobyte\n"
+    "  MB    megabyte\n"
+    "  GB    gigabyte\n"
+    "  TB    terabyte\n"
+    "  KiB   kibibyte\n"
+    "  MiB   mebibyte\n"
+    "  GiB   gibibyte\n"
+    "  TiB   tebibyte\n"
+    "\n"
+    "energy\n"
+    "  J     joule\n"
+    "  kJ    kilojoule\n"
+    "  MJ    megajoule\n"
+    "  cal   calorie\n"
+    "  kcal  kilocalorie\n"
+    "  Wh    watt hour\n"
+    "  kWh   kilowatt hour\n"
+    "  BTU   british thermal unit\n"
+    "\n"
+    "pressure\n"
+    "  Pa    pascal\n"
+    "  hPa   hectopascal\n"
+    "  kPa   kilopascal\n"
+    "  MPa   megapascal\n"
+    "  bar   bar\n"
+    "  mbar  millibar\n"
+    "  atm   atmosphere\n"
+    "  torr  torr\n"
+    "  inHg  inch of mercury\n"
+    "  psi   pound-force per square inch\n"
+    "\n"
+    "power\n"
+    "  W     watt\n"
+    "  kW    kilowatt\n"
+    "  MW    megawatt\n"
+    "  hp    horsepower\n"
+    "  PS    metric horsepower\n"
+    "  BTUh  BTU per hour\n"
+)
+
+
+def run_cli(*args):
+    return subprocess.run(
+        [sys.executable, str(TOOL / "units.py"), *map(str, args)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=30,
+    )
+
+
+class ConversionTests(unittest.TestCase):
+    def test_table_lists_40_conversions(self):
+        self.assertEqual(len(CONVERSIONS), 40)
+        triples = [(value, src, dst) for value, src, dst, _ in CONVERSIONS]
+        self.assertEqual(len(triples), len(set(triples)))
+        counts = {}
+        for _, src, dst, _ in CONVERSIONS:
+            source = units.resolve_unit(src)
+            target = units.resolve_unit(dst)
+            self.assertEqual(source.quantity, target.quantity)
+            counts[source.quantity] = counts.get(source.quantity, 0) + 1
+        self.assertEqual(
+            counts,
+            {"length": 15, "mass": 10, "temperature": 8, "time": 7},
+        )
+
+    def test_each_conversion_has_its_own_test(self):
+        names = [
+            name
+            for name in dir(self)
+            if re.fullmatch(r"test_\d{2}_(?:length|mass|temperature|time)_.+_to_.+", name)
+        ]
+        self.assertEqual(len(names), 40)
+
+
+def _conversion_test(value, src, dst, expected):
+    def test(self):
+        result = units.convert(value, src, dst)
+        source = units.resolve_unit(src)
+        target = units.resolve_unit(dst)
+        self.assertEqual(result.quantity, source.quantity)
+        self.assertEqual(result.from_unit, source.symbol)
+        self.assertEqual(result.to_unit, target.symbol)
+        self.assertEqual(result.input, value)
+        self.assertEqual(result.value, expected)
+        self.assertEqual(result.amount, Decimal(expected))
+        self.assertFalse(result.delta)
+        back = units.convert(result.value, dst, src)
+        self.assertEqual(back.value, value)
+        self.assertEqual(back.amount, Decimal(value))
+
+    test.__doc__ = f"{value} {src} = {expected} {dst}"
+    return test
+
+
+for _index, (_value, _src, _dst, _expected) in enumerate(CONVERSIONS, start=1):
+    _quantity = units.resolve_unit(_src).quantity
+    _name = f"test_{_index:02d}_{_quantity}_{_src}_to_{_dst}"
+    setattr(ConversionTests, _name, _conversion_test(_value, _src, _dst, _expected))
+
+
+class CatalogTests(unittest.TestCase):
+    maxDiff = None
+
+    def test_symbols_and_base_factors(self):
+        self.assertEqual(
+            [unit.symbol for unit in units.list_units()],
+            [
+                "nm", "um", "mm", "cm", "m", "km", "in", "ft", "yd", "mi", "nmi",
+                "ug", "mg", "g", "kg", "t", "oz", "lb", "st",
+                "C", "F", "K",
+                "ns", "us", "ms", "s", "min", "h", "d", "wk",
+                "m/s", "cm/s", "ft/s", "km/h", "mph", "kn",
+                "m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal",
+                "mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2",
+                "bit", "byte", "kbit", "Mbit", "Gbit", "kB", "MB", "GB", "TB",
+                "KiB", "MiB", "GiB", "TiB",
+                "J", "kJ", "MJ", "cal", "kcal", "Wh", "kWh", "BTU",
+                "Pa", "hPa", "kPa", "MPa", "bar", "mbar", "atm", "torr", "inHg", "psi",
+                "W", "kW", "MW", "hp", "PS", "BTUh",
+            ],
+        )
+        factors = {
+            "nm": "1e-9",
+            "um": "1e-6",
+            "mm": "0.001",
+            "cm": "0.01",
+            "m": "1",
+            "km": "1000",
+            "in": "0.0254",
+            "ft": "0.3048",
+            "yd": "0.9144",
+            "mi": "1609.344",
+            "nmi": "1852",
+            "ug": "1e-9",
+            "mg": "0.000001",
+            "g": "0.001",
+            "kg": "1",
+            "t": "1000",
+            "oz": "0.028349523125",
+            "lb": "0.45359237",
+            "st": "6.35029318",
+            "ns": "1e-9",
+            "us": "0.000001",
+            "ms": "0.001",
+            "s": "1",
+            "min": "60",
+            "h": "3600",
+            "d": "86400",
+            "wk": "604800",
+        }
+        for symbol, factor in factors.items():
+            unit = units.resolve_unit(symbol)
+            self.assertEqual(unit.factor, Decimal(factor))
+            self.assertEqual(unit.per, Decimal(1))
+        for symbol in ("C", "F", "K"):
+            self.assertIsNone(units.resolve_unit(symbol).factor)
+
+    def test_every_registered_name_resolves(self):
+        for unit in units.list_units():
+            for name in (unit.symbol, unit.name, *unit.aliases):
+                with self.subTest(name=name):
+                    self.assertIs(units.resolve_unit(name), unit)
+                    self.assertIs(units.resolve_unit(name.upper()), unit)
+                    self.assertIs(units.resolve_unit(f"  {name}  "), unit)
+
+    def test_text_and_json_catalogs(self):
+        self.assertEqual(units.render_units(units.list_units()), EXPECTED_LIST)
+        self.assertEqual(
+            units.render_units(units.list_units("temperature")),
+            "temperature\n  C  celsius\n  F  fahrenheit\n  K  kelvin\n",
+        )
+        self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
+        payload = json.loads(units.render_units_json(units.list_units()))
+        self.assertEqual(len(payload), 94)
+        self.assertEqual(
+            payload[0],
+            {"name": "nanometre", "quantity": "length", "symbol": "nm"},
+        )
+        self.assertEqual(
+            [item["symbol"] for item in payload if item["quantity"] == "temperature"],
+            ["C", "F", "K"],
+        )
+
+    def test_unknown_quantity(self):
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: angle"):
+            units.list_units("angle")
+
+
+class BehaviorTests(unittest.TestCase):
+    def test_aliases_spelling_and_micro_signs(self):
+        cases = (
+            ("1", "kilometer", "metres", "1000"),
+            ("1", "feet", "inches", "12"),
+            ("1", "pounds", "ounces", "16"),
+            ("1", "metric ton", "kg", "1000"),
+            ("0", "degrees celsius", "kelvin", "273.15"),
+            ("0", "℃", "℉", "32"),
+            ("1", "μm", "micrometres", "1"),
+            ("1", "µs", "nanoseconds", "1000"),
+            ("1", "mcg", "ug", "1"),
+            ("1", "KM", "M", "1000"),
+            ("0", "c", "f", "32"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+
+    def test_canonical_input_and_scientific_notation(self):
+        result = units.convert("01", "km", "m")
+        self.assertEqual((result.input, result.value), ("1", "1000"))
+        result = units.convert("1.2300", "m", "cm")
+        self.assertEqual((result.input, result.value), ("1.23", "123"))
+        result = units.convert("1e3", "m", "km")
+        self.assertEqual((result.input, result.value), ("1000", "1"))
+        result = units.convert("+5", "km", "m")
+        self.assertEqual((result.input, result.value), ("5", "5000"))
+        result = units.convert("-.5", "km", "m")
+        self.assertEqual(result.value, "-500")
+        self.assertEqual(units.convert(1, "km", "m").value, "1000")
+        self.assertEqual(units.convert(Decimal("2.54"), "cm", "in").value, "1")
+
+    def test_rounding(self):
+        self.assertEqual(units.convert("100", "F", "C").value, "37.7777777778")
+        self.assertEqual(units.convert("100", "F", "C", precision=2).value, "37.78")
+        self.assertEqual(units.convert("98.6", "F", "C", precision=2).value, "37.00")
+        self.assertEqual(units.convert("1", "km", "m", precision=2).value, "1000.00")
+        self.assertEqual(units.convert("-100", "F", "C").value, "-73.3333333333")
+        self.assertEqual(units.convert("1", "F", "C", delta=True).value, "0.555555555556")
+        self.assertEqual(units.convert("100", "F", "C", sig=4).value, "37.78")
+        long = units.convert("1.234567890123456789", "m", "m")
+        self.assertEqual(long.input, "1.234567890123456789")
+        self.assertEqual(long.value, "1.23456789012")
+        self.assertEqual(units.format_number(Decimal("1.005"), precision=2), "1.01")
+        self.assertEqual(units.format_number(Decimal("-2.5"), precision=0), "-3")
+        self.assertEqual(units.format_number(Decimal("-40.25"), precision=1), "-40.3")
+        self.assertEqual(units.format_number(Decimal("-0.04"), precision=0), "0")
+        self.assertEqual(units.format_number(Decimal("0"), precision=2), "0.00")
+        kept = units.convert("1.20", "km", "m", precision=2)
+        self.assertEqual(kept.input, "1.2")
+        self.assertEqual(kept.value, "1200.00")
+
+    def test_temperature_points_and_intervals(self):
+        self.assertEqual(units.convert("98.6", "F", "C").value, "37")
+        self.assertEqual(units.convert("-100", "C", "F").value, "-148")
+        self.assertEqual(units.convert("1", "K", "C").value, "-272.15")
+        self.assertEqual(units.convert("0", "C", "F", delta=True).value, "0")
+        self.assertEqual(units.convert("1", "C", "F", delta=True).value, "1.8")
+        self.assertEqual(units.convert("1", "C", "K", delta=True).value, "1")
+        self.assertEqual(units.convert("9", "F", "C", delta=True).value, "5")
+        self.assertEqual(units.convert("1.8", "F", "C", delta=True).value, "1")
+        for symbol in ("C", "F", "K"):
+            point = units.convert("5", symbol, symbol)
+            interval = units.convert("5", symbol, symbol, delta=True)
+            self.assertEqual(point.value, "5")
+            self.assertEqual(interval.value, "5")
+            self.assertTrue(interval.delta)
+            self.assertFalse(point.delta)
+
+    def test_identity_and_derived_chains(self):
+        for unit in units.list_units():
+            sample = "0" if unit.quantity == "temperature" else "1"
+            result = units.convert(sample, unit.symbol, unit.name)
+            self.assertEqual(result.value, sample)
+        self.assertEqual(units.convert("1", "mi", "in").value, "63360")
+        self.assertEqual(units.convert("1", "st", "oz").value, "224")
+        self.assertEqual(units.convert("1", "d", "s").value, "86400")
+        self.assertEqual(units.convert("1", "wk", "s").value, "604800")
+        self.assertEqual(units.convert("1", "wk", "h").value, "168")
+
+    def test_rejected_values(self):
+        with self.assertRaisesRegex(units.UnitError, "cannot convert m \\(length\\) to kg \\(mass\\)"):
+            units.convert("1", "meters", "kilograms")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not length"):
+            units.convert("1", "m", "ft", delta=True)
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: metr \(did you mean m\?\)"):
+            units.resolve_unit("metr")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: poud \(did you mean lb\?\)"):
+            units.resolve_unit("poud")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: kilomter \(did you mean km\?\)"):
+            units.resolve_unit("kilomter")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: farenheit \(did you mean F\?\)"):
+            units.resolve_unit("farenheit")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: celcius \(did you mean C\?\)"):
+            units.resolve_unit("celcius")
+        with self.assertRaisesRegex(units.UnitError, r"\Aunknown unit: xyzzy\Z"):
+            units.resolve_unit("xyzzy")
+        with self.assertRaisesRegex(units.UnitError, "unit name is empty"):
+            units.resolve_unit("  ")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: abc"):
+            units.convert("abc", "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: 1,000"):
+            units.convert("1,000", "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "invalid number: True"):
+            units.convert(True, "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "use decimal text"):
+            units.convert(1.5, "m", "cm")
+        with self.assertRaisesRegex(units.UnitError, "number is out of range"):
+            units.convert("1e1000", "m", "km")
+        with self.assertRaisesRegex(units.UnitError, "number is out of range"):
+            units.convert("1e-1000", "m", "km")
+        with self.assertRaisesRegex(units.UnitError, "use either precision or sig"):
+            units.convert("1", "m", "cm", precision=2, sig=4)
+        with self.assertRaisesRegex(units.UnitError, "precision must be a non-negative integer"):
+            units.convert("1", "m", "cm", precision=-1)
+        with self.assertRaisesRegex(units.UnitError, "sig must be a positive integer"):
+            units.convert("1", "m", "cm", sig=0)
+        with self.assertRaisesRegex(units.UnitError, "precision must be at most 100"):
+            units.convert("1", "m", "cm", precision=101)
+        with self.assertRaisesRegex(units.UnitError, "sig must be at most 40"):
+            units.convert("1", "m", "cm", sig=41)
+
+    def test_json_object(self):
+        text = units.render_json(units.convert("1", "lb", "kg"))
+        self.assertEqual(
+            json.loads(text),
+            {
+                "delta": False,
+                "from": "lb",
+                "input": "1",
+                "quantity": "mass",
+                "to": "kg",
+                "value": "0.45359237",
+            },
+        )
+        self.assertTrue(text.endswith("\n"))
+        interval = json.loads(units.render_json(units.convert("1", "C", "F", delta=True)))
+        self.assertEqual(interval["delta"], True)
+        self.assertEqual(interval["value"], "1.8")
+
+
+class SpeedTests(unittest.TestCase):
+    def test_exact_ratios(self):
+        cases = (
+            ("1", "m/s", "km/h", "3.6"),
+            ("1", "km/h", "m/s", "0.277777777778"),
+            ("1", "mph", "km/h", "1.609344"),
+            ("1", "mph", "m/s", "0.44704"),
+            ("1", "kn", "km/h", "1.852"),
+            ("1", "ft/s", "m/s", "0.3048"),
+            ("1", "m/s", "cm/s", "100"),
+            ("60", "mph", "km/h", "96.56064"),
+            ("1", "ft/s", "mph", "0.681818181818"),
+            ("1", "knots", "km/h", "1.852"),
+            ("1", "kph", "miles per hour", "0.621371192237"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "speed")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+
+    def test_rounded_displays_and_round_trips(self):
+        rounded = (
+            ("1", "m/s", "ft/s", "3.28083989501"),
+            ("1", "m/s", "mph", "2.23693629205"),
+            ("1", "kn", "m/s", "0.514444444444"),
+            ("1", "mph", "kn", "0.868976241901"),
+        )
+        for value, src, dst, expected in rounded:
+            with self.subTest(src=src, dst=dst):
+                self.assertEqual(units.convert(value, src, dst).value, expected)
+        for value, src, dst, expected in (
+            ("1", "m/s", "km/h", "3.6"),
+            ("3.6", "km/h", "m/s", "1"),
+            ("0.44704", "m/s", "mph", "1"),
+            ("1.852", "km/h", "kn", "1"),
+            ("96.56064", "km/h", "mph", "60"),
+        ):
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_speed_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("km/h").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("km/h").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("mph").factor, Decimal("1609.344"))
+        self.assertEqual(units.resolve_unit("mph").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("kn").factor, Decimal(1852))
+        self.assertEqual(units.resolve_unit("kn").per, Decimal(3600))
+        self.assertEqual(units.resolve_unit("m/s").per, Decimal(1))
+        self.assertEqual(units.resolve_unit("cm/s").factor, Decimal("0.01"))
+        self.assertEqual(units.resolve_unit("ft/s").factor, Decimal("0.3048"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert m/s \(speed\) to m \(length\)"):
+            units.convert("1", "m/s", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not speed"):
+            units.convert("1", "mph", "km/h", delta=True)
+
+    def test_cli_speed(self):
+        self.assertEqual(run_cli("1", "m/s", "km/h").stdout, "3.6\n")
+        self.assertEqual(run_cli("60", "mph", "to", "km/h").stdout, "96.56064\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "m/s", "ft/s").stdout, "3.28\n")
+        listed = run_cli("list", "speed")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("speed")))
+        self.assertEqual(listed.stdout, run_cli("--list", "speed").stdout)
+
+
+class VolumeTests(unittest.TestCase):
+    def test_exact_metric_and_us_liquid_ratios(self):
+        cases = (
+            ("1", "m3", "L", "1000"),
+            ("1", "L", "mL", "1000"),
+            ("1", "mL", "cm3", "1"),
+            ("1", "L", "cc", "1000"),
+            ("1", "gal", "L", "3.785411784"),
+            ("1", "gal", "in3", "231"),
+            ("4", "qt", "gal", "1"),
+            ("2", "pt", "qt", "1"),
+            ("2", "cup", "pt", "1"),
+            ("8", "floz", "cup", "1"),
+            ("128", "floz", "gal", "1"),
+            ("1", "ft3", "in3", "1728"),
+            ("1", "in3", "mL", "16.387064"),
+            ("1", "ft3", "L", "28.316846592"),
+            ("1", "floz", "mL", "29.5735295625"),
+            ("1", "cup", "mL", "236.5882365"),
+            ("1", "qt", "L", "0.946352946"),
+            ("1", "liter", "m³", "0.001"),
+            ("1", "us gallon", "quarts", "4"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "volume")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_cubic_foot_in_gallons_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "ft3", "gal").value, "7.48051948052")
+
+    def test_volume_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("m3").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("L").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("mL").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("cm3").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("in3").factor, Decimal("0.000016387064"))
+        self.assertEqual(units.resolve_unit("ft3").factor, Decimal("0.028316846592"))
+        self.assertEqual(units.resolve_unit("gal").factor, Decimal("0.003785411784"))
+        self.assertEqual(units.resolve_unit("qt").factor, units.resolve_unit("gal").factor / 4)
+        self.assertEqual(units.resolve_unit("pt").factor, units.resolve_unit("gal").factor / 8)
+        self.assertEqual(units.resolve_unit("cup").factor, units.resolve_unit("gal").factor / 16)
+        self.assertEqual(units.resolve_unit("floz").factor, units.resolve_unit("gal").factor / 128)
+        for symbol in ("m3", "L", "mL", "cm3", "in3", "ft3", "floz", "cup", "pt", "qt", "gal"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert L \(volume\) to kg \(mass\)"):
+            units.convert("1", "L", "kg")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not volume"):
+            units.convert("1", "L", "mL", delta=True)
+
+    def test_cli_volume(self):
+        self.assertEqual(run_cli("1", "gal", "L").stdout, "3.785411784\n")
+        self.assertEqual(run_cli("2", "cup", "to", "floz").stdout, "16\n")
+        self.assertEqual(run_cli("1", "m³", "L").stdout, "1000\n")
+        listed = run_cli("list", "volume")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("volume")))
+        self.assertEqual(listed.stdout, run_cli("--list", "volume").stdout)
+
+
+class AreaTests(unittest.TestCase):
+    def test_exact_area_ratios(self):
+        cases = (
+            ("1", "m2", "cm2", "10000"),
+            ("1", "m2", "mm2", "1000000"),
+            ("1", "km2", "m2", "1000000"),
+            ("1", "km2", "ha", "100"),
+            ("1", "ha", "m2", "10000"),
+            ("1", "ft2", "in2", "144"),
+            ("1", "yd2", "ft2", "9"),
+            ("1", "ac", "ft2", "43560"),
+            ("1", "mi2", "ac", "640"),
+            ("1", "in2", "cm2", "6.4516"),
+            ("1", "ft2", "m2", "0.09290304"),
+            ("1", "yd2", "m2", "0.83612736"),
+            ("1", "ac", "m2", "4046.8564224"),
+            ("1", "ac", "ha", "0.40468564224"),
+            ("1", "mi2", "km2", "2.58998811034"),
+            ("1", "m²", "ha", "0.0001"),
+            ("1", "sq ft", "sq in", "144"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "area")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_hectare_in_square_feet_and_exact_square_mile(self):
+        self.assertEqual(units.convert("1", "ha", "ft2").value, "107639.104167")
+        self.assertEqual(units.convert("1", "mi2", "m2", precision=6).value, "2589988.110336")
+
+    def test_area_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("m2").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("cm2").factor, Decimal("0.0001"))
+        self.assertEqual(units.resolve_unit("mm2").factor, Decimal("0.000001"))
+        self.assertEqual(units.resolve_unit("ha").factor, Decimal(10000))
+        self.assertEqual(units.resolve_unit("km2").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("in2").factor, Decimal("0.00064516"))
+        self.assertEqual(units.resolve_unit("ft2").factor, Decimal("0.09290304"))
+        self.assertEqual(units.resolve_unit("yd2").factor, Decimal("0.83612736"))
+        self.assertEqual(units.resolve_unit("ac").factor, Decimal("4046.8564224"))
+        self.assertEqual(units.resolve_unit("mi2").factor, Decimal("2589988.110336"))
+        for symbol in ("mm2", "cm2", "m2", "ha", "km2", "in2", "ft2", "yd2", "ac", "mi2"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert m2 \(area\) to m \(length\)"):
+            units.convert("1", "m2", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not area"):
+            units.convert("1", "ha", "m2", delta=True)
+
+    def test_cli_area(self):
+        self.assertEqual(run_cli("1", "ac", "m2").stdout, "4046.8564224\n")
+        self.assertEqual(run_cli("1", "ha", "to", "m2").stdout, "10000\n")
+        self.assertEqual(run_cli("1", "mi2", "ac").stdout, "640\n")
+        listed = run_cli("list", "area")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("area")))
+        self.assertEqual(listed.stdout, run_cli("--list", "area").stdout)
+
+
+class DataTests(unittest.TestCase):
+    def test_decimal_and_binary_byte_ratios(self):
+        cases = (
+            ("1", "byte", "bit", "8"),
+            ("8", "bit", "byte", "1"),
+            ("1", "kB", "byte", "1000"),
+            ("1", "KiB", "byte", "1024"),
+            ("1", "MB", "kB", "1000"),
+            ("1", "MiB", "KiB", "1024"),
+            ("1", "MiB", "MB", "1.048576"),
+            ("1", "GB", "MB", "1000"),
+            ("1", "GiB", "MiB", "1024"),
+            ("1", "GiB", "MB", "1073.741824"),
+            ("1", "TB", "GB", "1000"),
+            ("1", "TiB", "GiB", "1024"),
+            ("1", "Mbit", "byte", "125000"),
+            ("1", "MB", "Mbit", "8"),
+            ("1", "kbit", "byte", "125"),
+            ("1", "KiB", "bit", "8192"),
+            ("1", "GB", "Gbit", "8"),
+            ("1", "KB", "byte", "1000"),
+            ("1", "megabit", "kilobyte", "125"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "data")
+                self.assertEqual(result.from_unit, units.resolve_unit(src).symbol)
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_case_folds_bytes_and_keeps_megabits_distinct(self):
+        self.assertIs(units.resolve_unit("mb"), units.resolve_unit("MB"))
+        self.assertIs(units.resolve_unit("kb"), units.resolve_unit("kB"))
+        self.assertEqual(units.resolve_unit("Mbit").symbol, "Mbit")
+        self.assertEqual(units.convert("1", "mb", "kB").value, "1000")
+        self.assertEqual(units.convert("1", "mbit", "byte").value, "125000")
+        with self.assertRaisesRegex(units.UnitError, r"unknown unit: B\Z"):
+            units.resolve_unit("B")
+
+    def test_data_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("bit").factor, Decimal("0.125"))
+        self.assertEqual(units.resolve_unit("byte").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kB").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MB").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("GB").factor, Decimal(1000000000))
+        self.assertEqual(units.resolve_unit("TB").factor, Decimal(1000000000000))
+        self.assertEqual(units.resolve_unit("KiB").factor, Decimal(1024))
+        self.assertEqual(units.resolve_unit("MiB").factor, Decimal(1048576))
+        self.assertEqual(units.resolve_unit("GiB").factor, Decimal(1073741824))
+        self.assertEqual(units.resolve_unit("TiB").factor, Decimal(1099511627776))
+        self.assertEqual(units.resolve_unit("kbit").factor, Decimal(125))
+        self.assertEqual(units.resolve_unit("Mbit").factor, Decimal(125000))
+        self.assertEqual(units.resolve_unit("Gbit").factor, Decimal(125000000))
+        for unit in units.list_units("data"):
+            self.assertEqual(unit.per, Decimal(1))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert byte \(data\) to m \(length\)"):
+            units.convert("1", "byte", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not data"):
+            units.convert("1", "KiB", "MB", delta=True)
+
+    def test_cli_data(self):
+        self.assertEqual(run_cli("1", "MiB", "KiB").stdout, "1024\n")
+        self.assertEqual(run_cli("1", "MiB", "MB").stdout, "1.048576\n")
+        self.assertEqual(run_cli("1", "MB", "to", "Mbit").stdout, "8\n")
+        listed = run_cli("list", "data")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("data")))
+        self.assertEqual(listed.stdout, run_cli("--list", "data").stdout)
+
+
+class EnergyTests(unittest.TestCase):
+    def test_exact_energy_ratios(self):
+        cases = (
+            ("1", "kJ", "J", "1000"),
+            ("1", "MJ", "kJ", "1000"),
+            ("1", "cal", "J", "4.184"),
+            ("1", "kcal", "cal", "1000"),
+            ("1", "kcal", "J", "4184"),
+            ("1", "kcal", "kJ", "4.184"),
+            ("1", "Wh", "J", "3600"),
+            ("1", "kWh", "Wh", "1000"),
+            ("1", "kWh", "J", "3600000"),
+            ("1", "kWh", "MJ", "3.6"),
+            ("1", "BTU", "J", "1055.05585262"),
+            ("1", "kWh", "kcal", "860.420650096"),
+            ("1", "BTU", "kcal", "0.252164400722"),
+            ("1", "watt-hour", "kJ", "3.6"),
+            ("1", "kilowatt hour", "MJ", "3.6"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "energy")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_calorie_in_watt_hours_is_rounded(self):
+        self.assertEqual(units.convert("1", "cal", "Wh").value, "0.00116222222222")
+
+    def test_energy_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("J").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kJ").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MJ").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("cal").factor, Decimal("4.184"))
+        self.assertEqual(units.resolve_unit("kcal").factor, Decimal(4184))
+        self.assertEqual(units.resolve_unit("Wh").factor, Decimal(3600))
+        self.assertEqual(units.resolve_unit("kWh").factor, Decimal(3600000))
+        self.assertEqual(units.resolve_unit("BTU").factor, Decimal("1055.05585262"))
+        for unit in units.list_units("energy"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("btu"), units.resolve_unit("BTU"))
+        self.assertIs(units.resolve_unit("Calorie"), units.resolve_unit("cal"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert J \(energy\) to s \(time\)"):
+            units.convert("1", "J", "s")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not energy"):
+            units.convert("1", "kWh", "J", delta=True)
+
+    def test_cli_energy(self):
+        self.assertEqual(run_cli("1", "kWh", "MJ").stdout, "3.6\n")
+        self.assertEqual(run_cli("1", "kcal", "to", "J").stdout, "4184\n")
+        self.assertEqual(run_cli("1", "BTU", "J").stdout, "1055.05585262\n")
+        listed = run_cli("list", "energy")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("energy")))
+        self.assertEqual(listed.stdout, run_cli("--list", "energy").stdout)
+
+
+class PressureTests(unittest.TestCase):
+    def test_exact_pressure_ratios(self):
+        cases = (
+            ("1", "bar", "kPa", "100"),
+            ("1", "bar", "mbar", "1000"),
+            ("1", "bar", "Pa", "100000"),
+            ("1", "mbar", "hPa", "1"),
+            ("1", "kPa", "hPa", "10"),
+            ("1", "MPa", "bar", "10"),
+            ("1", "MPa", "kPa", "1000"),
+            ("1", "atm", "Pa", "101325"),
+            ("1", "atm", "bar", "1.01325"),
+            ("1", "atm", "hPa", "1013.25"),
+            ("1", "atm", "torr", "760"),
+            ("1", "inHg", "torr", "25.4"),
+            ("1", "mmHg", "torr", "1"),
+            ("1", "psi", "Pa", "6894.75729317"),
+            ("1", "psi", "kPa", "6.89475729317"),
+            ("1", "torr", "Pa", "133.322368421"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "pressure")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_atmosphere_in_psi_is_rounded(self):
+        self.assertEqual(units.convert("1", "atm", "psi").value, "14.6959487755")
+
+    def test_pressure_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("Pa").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("bar").factor, Decimal(100000))
+        self.assertEqual(units.resolve_unit("atm").factor, Decimal(101325))
+        self.assertEqual(units.resolve_unit("torr").factor, Decimal(101325))
+        self.assertEqual(units.resolve_unit("torr").per, Decimal(760))
+        self.assertEqual(units.resolve_unit("inHg").per, Decimal(760))
+        self.assertEqual(units.resolve_unit("psi").factor, Decimal("4.4482216152605"))
+        self.assertEqual(units.resolve_unit("psi").per, Decimal("0.00064516"))
+        self.assertIs(units.resolve_unit("mpa"), units.resolve_unit("MPa"))
+        self.assertIs(units.resolve_unit("mmHg"), units.resolve_unit("torr"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert Pa \(pressure\) to m \(length\)"):
+            units.convert("1", "Pa", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not pressure"):
+            units.convert("1", "bar", "Pa", delta=True)
+
+    def test_cli_pressure(self):
+        self.assertEqual(run_cli("1", "atm", "bar").stdout, "1.01325\n")
+        self.assertEqual(run_cli("1", "bar", "to", "kPa").stdout, "100\n")
+        self.assertEqual(run_cli("1", "atm", "torr").stdout, "760\n")
+        listed = run_cli("list", "pressure")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("pressure")))
+        self.assertEqual(listed.stdout, run_cli("--list", "pressure").stdout)
+
+
+class PowerTests(unittest.TestCase):
+    def test_exact_power_ratios(self):
+        cases = (
+            ("1", "kW", "W", "1000"),
+            ("1", "MW", "kW", "1000"),
+            ("1", "MW", "W", "1000000"),
+            ("1", "PS", "W", "735.49875"),
+            ("1", "PS", "kW", "0.73549875"),
+            ("1", "cv", "W", "735.49875"),
+            ("1", "hp", "W", "745.699871582"),
+            ("1", "hp", "kW", "0.745699871582"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "power")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_rounded_horsepower_and_btu_per_hour(self):
+        self.assertEqual(units.convert("1", "hp", "PS").value, "1.01386966542")
+        self.assertEqual(units.convert("1", "BTU/h", "W").value, "0.293071070172")
+
+    def test_power_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("W").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("kW").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("MW").factor, Decimal(1000000))
+        self.assertEqual(units.resolve_unit("hp").factor, Decimal("745.69987158227022"))
+        self.assertEqual(units.resolve_unit("PS").factor, Decimal("735.49875"))
+        self.assertEqual(units.resolve_unit("BTUh").factor, Decimal("1055.05585262"))
+        self.assertEqual(units.resolve_unit("BTUh").per, Decimal(3600))
+        self.assertIs(units.resolve_unit("mw"), units.resolve_unit("MW"))
+        self.assertIs(units.resolve_unit("BTU/h"), units.resolve_unit("BTUh"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert W \(power\) to J \(energy\)"):
+            units.convert("1", "W", "J")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not power"):
+            units.convert("1", "kW", "W", delta=True)
+
+    def test_cli_power(self):
+        self.assertEqual(run_cli("1", "hp", "W").stdout, "745.699871582\n")
+        self.assertEqual(run_cli("1", "PS", "to", "kW").stdout, "0.73549875\n")
+        self.assertEqual(run_cli("1", "MW", "kW").stdout, "1000\n")
+        listed = run_cli("list", "power")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("power")))
+        self.assertEqual(listed.stdout, run_cli("--list", "power").stdout)
+
+
+class CliTests(unittest.TestCase):
+    def test_cli_runs_all_40_conversions(self):
+        self.assertEqual(len(CONVERSIONS), 40)
+        for value, src, dst, expected in CONVERSIONS:
+            with self.subTest(value=value, src=src, dst=dst):
+                completed = run_cli(value, src, dst)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, expected + "\n")
+                self.assertEqual(completed.stderr, "")
+
+    def test_cli_options_json_and_negative_values(self):
+        self.assertEqual(run_cli("3", "ft", "to", "yd").stdout, "1\n")
+        self.assertEqual(run_cli("1", "kilometer", "TO", "m").stdout, "1000\n")
+        self.assertEqual(run_cli("--", "-40", "C", "F").stdout, "-40\n")
+        self.assertEqual(run_cli("-40", "C", "F").stdout, "-40\n")
+        self.assertEqual(run_cli("-.5", "km", "m").stdout, "-500\n")
+        self.assertEqual(run_cli("--precision", "2", "100", "F", "C").stdout, "37.78\n")
+        self.assertEqual(run_cli("--precision=2", "98.6", "F", "C").stdout, "37.00\n")
+        self.assertEqual(run_cli("--sig", "4", "100", "F", "C").stdout, "37.78\n")
+        self.assertEqual(run_cli("--delta", "1", "C", "F").stdout, "1.8\n")
+        self.assertEqual(run_cli("--delta", "0", "C", "F").stdout, "0\n")
+        flagged = run_cli("-40", "C", "F", "--json")
+        self.assertEqual(flagged.returncode, 0, flagged.stderr)
+        self.assertEqual(json.loads(flagged.stdout)["value"], "-40")
+        formatted = run_cli("--format", "json", "1", "lb", "kg")
+        self.assertEqual(
+            json.loads(formatted.stdout),
+            json.loads(units.render_json(units.convert("1", "lb", "kg"))),
+        )
+        both = run_cli("--json", "--format", "json", "1", "km", "m")
+        self.assertEqual(json.loads(both.stdout)["value"], "1000")
+
+    def test_cli_list_version_and_help(self):
+        listed = run_cli("--list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, EXPECTED_LIST)
+        temperature = run_cli("--list", "temperature")
+        self.assertEqual(
+            temperature.stdout,
+            "temperature\n  C  celsius\n  F  fahrenheit\n  K  kelvin\n",
+        )
+        as_json = run_cli("--json", "--list", "time")
+        symbols = [item["symbol"] for item in json.loads(as_json.stdout)]
+        self.assertEqual(symbols, ["ns", "us", "ms", "s", "min", "h", "d", "wk"])
+        version = run_cli("--version")
+        self.assertEqual(version.returncode, 0)
+        self.assertEqual(version.stdout, "units.py 0.1.0\n")
+        help_text = run_cli("--help")
+        self.assertEqual(help_text.returncode, 0)
+        self.assertIn("--delta", help_text.stdout)
+        self.assertIn("--precision", help_text.stdout)
+        self.assertIn("list [QUANTITY]", help_text.stdout)
+        self.assertIn("VALUE FROM TO", help_text.stdout)
+
+    def test_cli_errors_go_to_stderr(self):
+        cases = (
+            ((), "expected VALUE FROM TO"),
+            (("1", "km"), "expected VALUE FROM TO"),
+            (("1", "km", "m", "extra"), "expected VALUE FROM TO"),
+            (("1", "m", "kg"), "cannot convert m (length) to kg (mass)"),
+            (("abc", "m", "cm"), "invalid number: abc"),
+            (("1", "furlong", "m"), "unknown unit: furlong"),
+            (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
+            (("--list", "angle"), "unknown quantity: angle"),
+            (("--list", "length", "1"), "--list does not take a conversion"),
+            (("--delta", "--list"), "--delta does not apply to --list"),
+            (("--precision", "2", "--list"), "--list does not take rounding options"),
+            (("--json", "--format", "text", "1", "km", "m"), "--json conflicts with --format text"),
+            (("--precision", "-1", "1", "m", "cm"), "precision must be a non-negative integer"),
+            (("--sig", "0", "1", "m", "cm"), "sig must be a positive integer"),
+        )
+        for args, message in cases:
+            with self.subTest(args=args):
+                completed = run_cli(*args)
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertEqual(completed.stdout, "")
+                self.assertIn(message, completed.stderr)
+                self.assertIn("units.py: error:", completed.stderr)
+
+    def test_precision_flag(self):
+        self.assertEqual(run_cli("100", "F", "C", "--precision", "2").stdout, "37.78\n")
+        self.assertEqual(run_cli("--precision", "0", "100", "F", "C").stdout, "38\n")
+        self.assertEqual(run_cli("--precision", "3", "1", "km", "m").stdout, "1000.000\n")
+        self.assertEqual(run_cli("--precision", "4", "--delta", "1", "F", "C").stdout, "0.5556\n")
+        rounded = run_cli("--json", "--precision", "2", "98.6", "F", "C")
+        self.assertEqual(rounded.returncode, 0, rounded.stderr)
+        self.assertEqual(json.loads(rounded.stdout)["value"], "37.00")
+        self.assertEqual(json.loads(rounded.stdout)["input"], "98.6")
+        missing = run_cli("--precision")
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(missing.stdout, "")
+        self.assertIn("--precision", missing.stderr)
+
+    def test_list_command(self):
+        listed = run_cli("list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, EXPECTED_LIST)
+        self.assertEqual(listed.stdout, run_cli("--list").stdout)
+        self.assertEqual(run_cli("LIST").stdout, EXPECTED_LIST)
+        for quantity in units.QUANTITIES:
+            with self.subTest(quantity=quantity):
+                completed = run_cli("list", quantity)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stdout, units.render_units(units.list_units(quantity)))
+                self.assertEqual(completed.stdout, run_cli("--list", quantity).stdout)
+        self.assertEqual(
+            run_cli("list", "TIME").stdout,
+            units.render_units(units.list_units("time")),
+        )
+        as_json = run_cli("list", "mass", "--json")
+        self.assertEqual(as_json.returncode, 0, as_json.stderr)
+        self.assertEqual(
+            [item["symbol"] for item in json.loads(as_json.stdout)],
+            ["ug", "mg", "g", "kg", "t", "oz", "lb", "st"],
+        )
+        self.assertEqual(
+            run_cli("--format", "json", "list", "temperature").stdout,
+            units.render_units_json(units.list_units("temperature")),
+        )
+
+    def test_list_command_errors(self):
+        cases = (
+            (("list", "angle"), "unknown quantity: angle"),
+            (("list", "length", "mass"), "list takes at most one quantity"),
+            (("list", "--precision", "2"), "list does not take rounding options"),
+            (("--precision", "2", "list"), "list does not take rounding options"),
+            (("--sig", "4", "list", "time"), "list does not take rounding options"),
+            (("--delta", "list"), "--delta does not apply to list"),
+            (("list", "--list"), "list was given twice"),
+        )
+        for args, message in cases:
+            with self.subTest(args=args):
+                completed = run_cli(*args)
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertEqual(completed.stdout, "")
+                self.assertIn(message, completed.stderr)
+                self.assertIn("units.py: error:", completed.stderr)
+
+    def test_main_matches_the_script(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = units.main(["-40", "C", "F"])
+        self.assertEqual(status, 0)
+        self.assertEqual(stdout.getvalue(), "-40\n")
+        self.assertEqual(stderr.getvalue(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,425 @@
+# units
+
+Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power.
+Python 3.10 or newer is required, and the tool uses only the standard library.
+
+From the repository root:
+
+```sh
+python3 -m unittest discover -s tools/r10-units/tests -v
+python3 tools/r10-units/units.py 1 km m
+python3 tools/r10-units/units.py 98.6 F C
+python3 tools/r10-units/units.py --delta 1 C F
+python3 tools/r10-units/units.py 60 mph km/h
+python3 tools/r10-units/units.py 1 gal L
+python3 tools/r10-units/units.py 1 ha m2
+python3 tools/r10-units/units.py 1 MiB MB
+python3 tools/r10-units/units.py 1 kWh MJ
+python3 tools/r10-units/units.py 1 atm bar
+python3 tools/r10-units/units.py 1 hp W
+```
+
+A value and two unit names are enough. `to` is optional, so `3 ft to yd` and
+`3 ft yd` are the same conversion. Names are case-insensitive. `--version`
+prints `units.py` and the version.
+
+## Examples
+
+One kilometre in metres:
+
+```text
+1000
+```
+
+Body temperature, 98.6 F, in celsius:
+
+```text
+37
+```
+
+One hundred fahrenheit, rounded to two decimal places:
+
+```sh
+python3 tools/r10-units/units.py --precision 2 100 F C
+```
+
+```text
+37.78
+```
+
+One pound in kilograms:
+
+```sh
+python3 tools/r10-units/units.py --json 1 lb kg
+```
+
+```json
+{
+  "delta": false,
+  "from": "lb",
+  "input": "1",
+  "quantity": "mass",
+  "to": "kg",
+  "value": "0.45359237"
+}
+```
+
+`input` and `value` are decimal strings, so trailing zeros from `--precision`
+stay exact. JSON booleans record whether the conversion was a temperature interval.
+
+## Options
+
+```text
+units.py [options] VALUE FROM TO
+units.py [options] VALUE FROM to TO
+units.py [options] list [QUANTITY]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--precision N` | Exactly N digits after the decimal point, N from 0 to 100. |
+| `--sig N` | N significant digits, N from 1 to 40. The default is 12. |
+| `--format text` or `--format json` | Text is the default. `--json` is `--format json`. |
+| `--delta` | Convert a temperature interval instead of a point on the scale. |
+| `list [QUANTITY]` | List units and exit. The quantity is `length`, `mass`, `temperature`, `time`, `speed`, `volume`, `area`, `data`, `energy`, `pressure`, or `power`. `--list` is the same command. |
+| `--version` | Print `units.py 0.1.0`. |
+
+`--precision` and `--sig` cannot be combined. Options may come before or after
+the value. A leading minus belongs to the number: `-40 C F` is minus forty
+celsius in fahrenheit.
+
+## Rounding
+
+Arithmetic uses decimal numbers. Ties round away from zero.
+
+With no rounding flag, the result keeps 12 significant digits and drops
+trailing zeros after the decimal point: `1 mi km` prints `1.609344`, and
+`100 F C` prints `37.7777777778`. `--precision 2` prints `37.78` for that
+same conversion and `37.00` for `98.6 F C`. `--precision 0` prints an integer.
+
+## Units
+
+Length is based on the metre. The inch is exactly 0.0254 m, and the foot, yard,
+and mile are 12 inches, 3 feet, and 1760 yards. The nautical mile is the
+international nautical mile, 1852 m.
+
+| Unit | Symbol | Metres |
+| --- | --- | --- |
+| nanometre | nm | 0.000000001 |
+| micrometre | um | 0.000001 |
+| millimetre | mm | 0.001 |
+| centimetre | cm | 0.01 |
+| metre | m | 1 |
+| kilometre | km | 1000 |
+| inch | in | 0.0254 |
+| foot | ft | 0.3048 |
+| yard | yd | 0.9144 |
+| mile | mi | 1609.344 |
+| nautical mile | nmi | 1852 |
+
+Mass is based on the kilogram. The pound is the international avoirdupois pound,
+exactly 0.45359237 kg. The ounce is 1/16 pound and the stone is 14 pounds.
+The tonne is the metric tonne, 1000 kg.
+
+| Unit | Symbol | Kilograms |
+| --- | --- | --- |
+| microgram | ug | 0.000000001 |
+| milligram | mg | 0.000001 |
+| gram | g | 0.001 |
+| kilogram | kg | 1 |
+| tonne | t | 1000 |
+| ounce | oz | 0.028349523125 |
+| pound | lb | 0.45359237 |
+| stone | st | 6.35029318 |
+
+Temperature points use the usual offsets. Kelvin is the absolute scale.
+
+| From | To |
+| --- | --- |
+| C | F = C * 9/5 + 32, K = C + 273.15 |
+| F | C = (F - 32) * 5/9, K = C + 273.15 |
+| K | C = K - 273.15, F = C * 9/5 + 32 |
+
+`--delta` converts an interval. A change of 1 C is a change of 1 K and a change
+of 1.8 F. Zero celsius is 32 fahrenheit as a point, and a change of 0 C is a
+change of 0 F.
+
+Time is based on the second. A minute is 60 seconds, an hour is 60 minutes, a
+day is 24 hours, and a week is 7 days. Leap seconds are not a separate unit.
+
+| Unit | Symbol | Seconds |
+| --- | --- | --- |
+| nanosecond | ns | 0.000000001 |
+| microsecond | us | 0.000001 |
+| millisecond | ms | 0.001 |
+| second | s | 1 |
+| minute | min | 60 |
+| hour | h | 3600 |
+| day | d | 86400 |
+| week | wk | 604800 |
+
+Speed is based on metres per second. A kilometre per hour is 1000 m / 3600 s,
+a mile per hour uses the mile defined above, and a knot is one nautical mile
+per hour.
+
+| Unit | Symbol | Metres per second |
+| --- | --- | --- |
+| metre per second | m/s | 1 |
+| centimetre per second | cm/s | 0.01 |
+| foot per second | ft/s | 0.3048 |
+| kilometre per hour | km/h | 1000/3600 |
+| mile per hour | mph | 0.44704 |
+| knot | kn | 1852/3600 |
+
+Sixty miles per hour is 96.56064 kilometres per hour:
+
+```sh
+python3 tools/r10-units/units.py 60 mph km/h
+```
+
+```text
+96.56064
+```
+
+Volume is based on the cubic metre. A litre is exactly 0.001 m³, so a
+millilitre and a cubic centimetre are the same size. The gallon, quart, pint,
+cup, and fluid ounce are US liquid measures: a gallon is 231 cubic inches, and
+the smaller units divide that gallon by 4, 8, 16, and 128.
+
+| Unit | Symbol | Cubic metres |
+| --- | --- | --- |
+| cubic metre | m3 | 1 |
+| litre | L | 0.001 |
+| millilitre | mL | 0.000001 |
+| cubic centimetre | cm3 | 0.000001 |
+| cubic inch | in3 | 0.000016387064 |
+| cubic foot | ft3 | 0.028316846592 |
+| US fluid ounce | floz | gallon/128 |
+| US cup | cup | gallon/16 |
+| US pint | pt | gallon/8 |
+| US quart | qt | gallon/4 |
+| US gallon | gal | 0.003785411784 |
+
+One US gallon is 3.785411784 litres:
+
+```sh
+python3 tools/r10-units/units.py 1 gal L
+```
+
+```text
+3.785411784
+```
+
+Area is based on the square metre. A hectare is 10,000 m². Square inches,
+feet, yards, and miles use the lengths above. An acre is the international
+acre, 43,560 square feet, which is 640 to the square mile.
+
+| Unit | Symbol | Square metres |
+| --- | --- | --- |
+| square millimetre | mm2 | 0.000001 |
+| square centimetre | cm2 | 0.0001 |
+| square metre | m2 | 1 |
+| hectare | ha | 10000 |
+| square kilometre | km2 | 1000000 |
+| square inch | in2 | 0.00064516 |
+| square foot | ft2 | 0.09290304 |
+| square yard | yd2 | 0.83612736 |
+| acre | ac | 4046.8564224 |
+| square mile | mi2 | 2589988.110336 |
+
+One hectare is 10,000 square metres:
+
+```sh
+python3 tools/r10-units/units.py 1 ha m2
+```
+
+```text
+10000
+```
+
+Data is based on the byte. Decimal prefixes are powers of 1000, and binary
+prefixes are powers of 1024. A megabyte is 1,000,000 bytes. A mebibyte is
+1,048,576 bytes. Bits are spelled `bit`, `kbit`, `Mbit`, and `Gbit`. Names
+ignore case, so `MB` and `mb` are both the megabyte, and a bare `B` is not a
+unit.
+
+| Unit | Symbol | Bytes |
+| --- | --- | --- |
+| bit | bit | 0.125 |
+| byte | byte | 1 |
+| kilobit | kbit | 125 |
+| megabit | Mbit | 125000 |
+| gigabit | Gbit | 125000000 |
+| kilobyte | kB | 1000 |
+| megabyte | MB | 1000000 |
+| gigabyte | GB | 1000000000 |
+| terabyte | TB | 1000000000000 |
+| kibibyte | KiB | 1024 |
+| mebibyte | MiB | 1048576 |
+| gibibyte | GiB | 1073741824 |
+| tebibyte | TiB | 1099511627776 |
+
+One mebibyte is 1.048576 megabytes:
+
+```sh
+python3 tools/r10-units/units.py 1 MiB MB
+```
+
+```text
+1.048576
+```
+
+Energy is based on the joule. A thermochemical calorie is exactly 4.184 J, so
+a kilocalorie is 4184 J. A watt hour is 3600 J, and a kilowatt hour is 3.6 MJ.
+The BTU is the International Table BTU, exactly 1055.05585262 J. Names ignore
+case, so `calorie` and `Calorie` are both the 4.184 J calorie. Food calories
+are `kcal`.
+
+| Unit | Symbol | Joules |
+| --- | --- | --- |
+| joule | J | 1 |
+| kilojoule | kJ | 1000 |
+| megajoule | MJ | 1000000 |
+| calorie | cal | 4.184 |
+| kilocalorie | kcal | 4184 |
+| watt hour | Wh | 3600 |
+| kilowatt hour | kWh | 3600000 |
+| British thermal unit | BTU | 1055.05585262 |
+
+One kilowatt hour is 3.6 megajoules:
+
+```sh
+python3 tools/r10-units/units.py 1 kWh MJ
+```
+
+```text
+3.6
+```
+
+Pressure is based on the pascal. A bar is 100,000 Pa. One standard atmosphere
+is exactly 101,325 Pa, which is 760 torr. A torr and a millimetre of mercury
+are the same size. An inch of mercury is 25.4 torr. Pounds per square inch
+use the pound-force from standard gravity, 9.80665 m/s², divided by one
+square inch. Names ignore case, so `MPa` is the megapascal.
+
+| Unit | Symbol | Pascals |
+| --- | --- | --- |
+| pascal | Pa | 1 |
+| hectopascal | hPa | 100 |
+| kilopascal | kPa | 1000 |
+| megapascal | MPa | 1000000 |
+| bar | bar | 100000 |
+| millibar | mbar | 100 |
+| atmosphere | atm | 101325 |
+| torr | torr | 101325/760 |
+| inch of mercury | inHg | 25.4 torr |
+| pound-force per square inch | psi | 6894.75729317 |
+
+One atmosphere is 1.01325 bar:
+
+```sh
+python3 tools/r10-units/units.py 1 atm bar
+```
+
+```text
+1.01325
+```
+
+Power is based on the watt. A kilowatt is 1000 W and a megawatt is 1000 kW.
+Mechanical horsepower is 550 ft·lbf/s. Metric horsepower, also written `PS`
+or `cv`, is 75 kgf·m/s, which is 735.49875 W. `BTUh` is one International
+Table BTU per hour. Names ignore case, so `MW` is the megawatt.
+
+| Unit | Symbol | Watts |
+| --- | --- | --- |
+| watt | W | 1 |
+| kilowatt | kW | 1000 |
+| megawatt | MW | 1000000 |
+| horsepower | hp | 745.69987158227022 |
+| metric horsepower | PS | 735.49875 |
+| BTU per hour | BTUh | 1055.05585262/3600 |
+
+One mechanical horsepower is 745.699871582 W when shown to 12 significant digits:
+
+```sh
+python3 tools/r10-units/units.py 1 hp W
+```
+
+```text
+745.699871582
+```
+
+Accepted names include the symbol, the singular and plural, and the other
+common spelling: `meter` or `metre`, `feet`, `lbs`, `celsius`, `centigrade`,
+`kph`, `knots`, `liter`, `cc`, `hectare`, `acre`, `megabyte`, `joule`,
+`pascal`, and `watt`.
+Degree marks and micro signs are accepted, including `°C`, `℃`, `°F`, `℉`,
+`μm`, `µm`, `μs`, and `µs`. Spaces and hyphens are ignored, so `metric ton`,
+`nautical mile`, and `degrees celsius` work. `mcg` is a microgram. `msec`,
+`usec`, and `nsec` are the milli-, micro-, and nanosecond.
+
+`units.py list` prints the catalog. `units.py list temperature` prints:
+
+```text
+temperature
+  C  celsius
+  F  fahrenheit
+  K  kelvin
+```
+
+## Numbers
+
+A number is an optional sign, digits, an optional fraction, and an optional
+exponent: `12`, `-40`, `-.5`, `+5`, `1.609344`, `1e3`. `1,000` is not a number.
+The exponent must be from -999 through 999, and 0 is allowed.
+Pass a decimal string or an integer to the library. Binary floats are rejected
+so a value such as one tenth is not changed by binary rounding.
+
+## Output
+
+Text output is the converted number and a newline. JSON is an object with
+`quantity`, `from`, `to`, `input`, `value`, and `delta`, indented and followed
+by a newline. `--format text` with `--json` is an error. The same unit on both
+sides returns the parsed number after the usual rounding.
+
+## Exit status
+
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The conversion or listing ran. |
+| `2` | Invalid arguments, number, unit, or quantity. The message is on stderr and stdout is empty. |
+
+Errors are prefixed with `units.py: error:`.
+
+## Library
+
+`units.convert(value, from_unit, to_unit, precision=None, sig=None, delta=False)`
+returns a `Conversion`. `value` is the rounded decimal text and `amount` is that
+same number as a `Decimal`. `list_units(quantity=None)` returns the catalog.
+`resolve_unit(name)` returns one `Unit`. `render_json`, `render_units`, and
+`render_units_json` format those results. `UnitError` is the expected failure.
+`main(argv)` returns the exit status.
+
+```python
+import sys
+sys.path.insert(0, "tools/r10-units")
+import units
+
+print(units.convert("1", "mi", "km").value)  # 1.609344
+```
+
+A scale unit's `factor / per` is the exact size in metres, kilograms, seconds,
+metres per second, cubic metres, square metres, bytes, joules, pascals, or watts. `per` is
+3600 for kilometres per hour, miles per hour, and knots, and 1 for every other
+scale unit. Temperature units have no factor.
+
+## Limitations
+
+The converter covers length, mass, temperature, time, speed, volume, area,
+data, energy, pressure, and power. Decimal byte prefixes are powers of 1000, and binary
+prefixes are powers of 1024. The ounce and pound are international
+avoirdupois mass units. The tonne is 1000 kg. Gallons, quarts, pints, cups,
+and fluid ounces are US liquid measures. A calorie is the thermochemical
+calorie, and food calories are kilocalories. Temperatures below absolute zero
+are converted as numbers on the scale. The default result stops at 12
+significant digits; pass `--sig` or `--precision` for another size.
