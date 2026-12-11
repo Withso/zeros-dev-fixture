@@ -6,6 +6,7 @@ import { closePeriodCommand } from "./close-period.ts";
 import { exportCommand } from "./export.ts";
 import { findCommand } from "./find.ts";
 import { importCommand } from "./import.ts";
+import { reconcileCommand } from "./reconcile.ts";
 import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
@@ -22,6 +23,7 @@ export const ledgerCommands = {
   find: findCommand,
   import: importCommand,
   reverse: reverseCommand,
+  reconcile: reconcileCommand,
   recurring: recurringCommand,
   "trial-balance": trialBalanceCommand,
 } as const;

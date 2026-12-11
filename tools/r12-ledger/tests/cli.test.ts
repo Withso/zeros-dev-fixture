@@ -323,6 +323,7 @@ test("help, unknown commands, and file selection", () => {
     "balance [--as-of <YYYY-MM-DD>]",
     "trial-balance <YYYY-MM-DD>",
     "account <name> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]",
+    "reconcile <account> <statement.csv> [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>]",
     "find <text> [--account <name>] [--month <YYYY-MM>]",
     "report <YYYY-MM>",
     "close-period <YYYY-MM> [--equity <account>]",
