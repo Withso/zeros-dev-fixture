@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -9,8 +10,10 @@ import {
   TocError,
   compileExclude,
   isTocStyle,
+  renderFolderIndex,
   unifiedDiff,
   updateMarkdown,
+  type IndexSource,
   type TocOptions,
   type TocStyle,
 } from "./toc.ts";
@@ -49,6 +52,9 @@ Options:
   --start <text>         Opening marker line (default: ${DEFAULT_START})
   --end <text>           Closing marker line (default: ${DEFAULT_END})
   --insert-after <text>  Insert a new table of contents after this exact line
+  --links-only           Write one index of links for a folder or file list
+  --title <text>         Heading for the --links-only index (default: Index)
+  --output <file>        Index file written by --links-only
   --version              Print the version and exit
   -h, --help             Show this help
 
@@ -70,6 +76,16 @@ equals <text>. Lines inside fenced code or an HTML comment are not
 markers. When the file already has a table-of-contents region, that region
 is updated where it stands. --dry-run cannot be combined with --check or
 --stdout.
+
+--links-only writes a standalone index instead of editing the Markdown
+files. Pass a directory, a list of files, or both. A directory contributes
+its Markdown files, sorted by name, and does not look in subfolders. Each
+file is a link. Its other headings are nested under that link. --title sets
+the index heading. The default title is Index. --output writes the index.
+--stdout prints it instead. --check compares --output and exits 1 when the
+index is missing or different. --dry-run prints a diff against --output.
+--title and --output require --links-only. --links-only cannot be combined
+with --insert-after.
 
 Without --stdout or --check, a file is written only when its contents would
 change. Each written path is reported as "updated <file>". The original
@@ -115,6 +131,7 @@ Examples:
   r12-markdown-toc --toc-style numbers --exclude '^Draft' chapter.md
   r12-markdown-toc --insert-after '<!-- toc -->' chapter.md
   r12-markdown-toc --dry-run chapter.md
+  r12-markdown-toc --links-only --title Docs --output index.md docs/
   r12-markdown-toc --stdout chapter.md
 `;
 
@@ -131,6 +148,9 @@ export interface CliArgs {
   check: boolean;
   dryRun: boolean;
   stdout: boolean;
+  linksOnly: boolean;
+  title: string;
+  outputPath?: string;
   insertAfter?: string;
   skipTitle: boolean;
   minLevel: number;
@@ -172,6 +192,8 @@ function baseArgs(): CliArgs {
     check: false,
     dryRun: false,
     stdout: false,
+    linksOnly: false,
+    title: "Index",
     skipTitle: false,
     minLevel: 1,
     maxLevel: 6,
@@ -302,6 +324,11 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       continue;
     }
     rejectValue("--dry-run", arg);
+    if (arg === "--links-only") {
+      args.linksOnly = true;
+      continue;
+    }
+    rejectValue("--links-only", arg);
     if (arg === "--skip-title") {
       args.skipTitle = true;
       continue;
@@ -371,6 +398,28 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       args.insertAfter = parseMarker("--insert-after", value);
       continue;
     }
+    if (arg === "--title" || arg.startsWith("--title=")) {
+      const value = readOptionValue("--title", arg, argv, index);
+      if (arg === "--title") {
+        index += 1;
+      }
+      if (value.trim().length === 0 || value.includes("\n") || value.includes("\r")) {
+        throw new CliError("--title expects a non-empty single-line heading");
+      }
+      args.title = value.trim();
+      continue;
+    }
+    if (arg === "--output" || arg.startsWith("--output=")) {
+      const value = readOptionValue("--output", arg, argv, index);
+      if (arg === "--output") {
+        index += 1;
+      }
+      if (value.trim().length === 0) {
+        throw new CliError("--output expects a file path");
+      }
+      args.outputPath = value;
+      continue;
+    }
     if (arg.startsWith("-") && arg !== "-") {
       throw new CliError(`unknown option: ${arg}`);
     }
@@ -390,6 +439,24 @@ export function parseArgs(argv: readonly string[]): CliArgs {
   }
   if (args.dryRun && args.stdout) {
     throw new CliError("--dry-run cannot be combined with --stdout");
+  }
+  if (args.linksOnly && args.insertAfter !== undefined) {
+    throw new CliError("--insert-after cannot be combined with --links-only");
+  }
+  if (!args.linksOnly && args.outputPath !== undefined) {
+    throw new CliError("--output requires --links-only");
+  }
+  if (!args.linksOnly && args.title !== "Index") {
+    throw new CliError("--title requires --links-only");
+  }
+  if (args.linksOnly && args.outputPath !== undefined && args.stdout) {
+    throw new CliError("--output cannot be combined with --stdout");
+  }
+  if (args.linksOnly && args.outputPath === undefined && !args.stdout && !args.dryRun) {
+    throw new CliError("--links-only requires --output or --stdout");
+  }
+  if (args.linksOnly && (args.check || args.dryRun) && args.outputPath === undefined) {
+    throw new CliError("--links-only with --check or --dry-run requires --output");
   }
   return args;
 }
@@ -414,6 +481,127 @@ function errorCode(error: unknown): string | undefined {
   }
   const { code } = error;
   return typeof code === "string" ? code : undefined;
+}
+
+function listMarkdown(directory: string): string[] {
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT") {
+      throw new CliError(`input file not found: ${directory}`);
+    }
+    if (code === "ENOTDIR") {
+      throw new CliError(`input file is not a directory: ${directory}`);
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      throw new CliError(`unreadable input file: ${directory} (permission denied)`);
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliError(`cannot read input file ${directory}: ${detail}`);
+  }
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
+    .map((entry) => join(directory, entry.name))
+    .sort((left, right) => left.localeCompare(right));
+}
+
+function isDirectory(filePath: string): boolean {
+  try {
+    return statSync(filePath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function expandInputs(paths: readonly string[], outputPath: string | undefined): string[] {
+  const files: string[] = [];
+  for (const filePath of paths) {
+    if (isDirectory(filePath)) {
+      files.push(...listMarkdown(filePath));
+    } else {
+      files.push(filePath);
+    }
+  }
+  if (outputPath === undefined) {
+    return files;
+  }
+  return files.filter((filePath) => relative(filePath, outputPath) !== "");
+}
+
+function indexHref(outputPath: string | undefined, filePath: string): string {
+  const href = outputPath === undefined ? filePath : relative(dirname(outputPath), filePath);
+  const normalized = (href.length === 0 ? basename(filePath) : href).split("\\").join("/");
+  return normalized.replaceAll(" ", "%20");
+}
+
+function buildIndex(args: CliArgs, options: TocOptions, io: CliIo): string {
+  const files = expandInputs(args.files, args.outputPath);
+  const sources: IndexSource[] = files.map((filePath) => ({
+    href: indexHref(args.outputPath, filePath),
+    fallbackLabel: basename(filePath).replace(/\.md$/i, ""),
+    markdown: readTextFile(io, filePath),
+  }));
+  return renderFolderIndex(sources, args.title, options);
+}
+
+function readOutput(io: CliIo, filePath: string): string | undefined {
+  try {
+    return io.readFile(filePath);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function writeLinksIndex(args: CliArgs, options: TocOptions, io: CliIo): number {
+  const index = buildIndex(args, options, io);
+  if (args.stdout) {
+    io.writeStdout(index);
+    return 0;
+  }
+  const outputPath = args.outputPath;
+  if (outputPath === undefined) {
+    throw new CliError("--links-only requires --output or --stdout");
+  }
+  const current = readOutput(io, outputPath);
+  if (args.check) {
+    if (current !== index) {
+      io.writeStderr(`${outputPath}: index is out of date\n`);
+      return 1;
+    }
+    return 0;
+  }
+  if (args.dryRun) {
+    io.writeStdout(unifiedDiff(outputPath, current ?? "", index));
+    return 0;
+  }
+  if (current !== index) {
+    try {
+      io.writeFile(outputPath, index);
+    } catch (error) {
+      if (error instanceof CliError || error instanceof TocError) {
+        throw error;
+      }
+      const code = errorCode(error);
+      if (code === "ENOENT") {
+        throw new CliError(`cannot create output file: ${outputPath}`);
+      }
+      if (code === "EISDIR") {
+        throw new CliError(`output file is a directory: ${outputPath}`);
+      }
+      if (code === "EACCES" || code === "EPERM") {
+        throw new CliError(`permission denied writing output file: ${outputPath}`);
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new CliError(`cannot write output file ${outputPath}: ${detail}`);
+    }
+    io.writeStdout(`updated ${outputPath}\n`);
+  }
+  return 0;
 }
 
 function readTextFile(io: CliIo, filePath: string): string {
@@ -459,6 +647,9 @@ export function main(argv: readonly string[], io: CliIo = defaultIo): number {
       return 1;
     }
     const options = optionsFromArgs(args);
+    if (args.linksOnly) {
+      return writeLinksIndex(args, options, io);
+    }
     if (args.dryRun) {
       let output = "";
       for (const filePath of args.files) {
