@@ -28,6 +28,7 @@ from r12_cron import (  # noqa: E402
     runs_between,
     runs_in_month,
     runs_without,
+    same_schedule,
     schedule_text,
     time_since,
     time_until,
@@ -2802,6 +2803,77 @@ class CountCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["error"]["field"], "expression")
         self.assertEqual(payload["timezone"], "UTC")
+
+
+class SameTests(unittest.TestCase):
+    def test_aliases_names_and_sunday_spellings_match(self):
+        pairs = (
+            ("@daily", "0 0 * * *"),
+            ("@midnight", "@daily"),
+            ("@hourly", "0 * * * *"),
+            ("@weekly", "0 0 * * 0"),
+            ("@yearly", "@annually"),
+            ("0 0 * * 7", "0 0 * * SUN"),
+            ("0 0 * * FRI-MON", "0 0 * * 0-1,5-6"),
+            ("0 0 15 * ?", "0 0 15 * *"),
+            ("0   0  * * sun", "0 0 * * 0"),
+            ("0 0 1 JAN,JUL *", "0 0 1 */6 *"),
+            ("0 0 L * *", "0 0 l * *"),
+            ("0 12 * * MON#1", "0 12 * * 1#1"),
+        )
+        for left, right in pairs:
+            with self.subTest(left=left, right=right):
+                self.assertTrue(same_schedule(left, right))
+                self.assertEqual(normalize(left), normalize(right))
+
+    def test_restricted_every_day_is_not_star_when_the_weekday_is_set(self):
+        self.assertFalse(same_schedule("0 0 */1 * MON", "0 0 * * MON"))
+        self.assertFalse(same_schedule("0 0 * * *", "0 0 * * 1"))
+        self.assertFalse(same_schedule("0 0 L * *", "0 0 31 * *"))
+        self.assertNotEqual(normalize("0 0 */1 * MON"), normalize("0 0 * * MON"))
+
+    def test_same_result_matches_normalized_equality(self):
+        samples = ("@daily", "0 22-2 * * FRI-MON", "0 0 15W * 5L", "30 4 1,15 * 5", "* * * * *")
+        for left in samples:
+            for right in samples:
+                with self.subTest(left=left, right=right):
+                    self.assertEqual(same_schedule(left, right), normalize(left) == normalize(right))
+
+
+class SameCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_same_and_different(self):
+        same = self._run("same", "@daily", "0 0 * * *")
+        self.assertEqual(same.returncode, 0, same.stderr)
+        self.assertEqual(same.stdout, "yes\n")
+        different = self._run("same", "@daily", "@hourly")
+        self.assertEqual(different.returncode, 1, different.stderr)
+        self.assertEqual(different.stdout, "no\n")
+        self.assertEqual(different.stderr, "")
+
+    def test_cli_same_json(self):
+        result = self._run("same", "0 0 * * 7", "0 0 * * SUN", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"expressions": ["0 0 * * 7", "0 0 * * SUN"], "same": True},
+        )
+
+    def test_cli_same_bad_expression(self):
+        result = self._run("same", "@daily", "nope", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["expressions"], ["@daily", "nope"])
+        self.assertEqual(payload["error"]["field"], "expression")
 
 
 def entries_line(line: int) -> str:

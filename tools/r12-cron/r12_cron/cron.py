@@ -237,6 +237,16 @@ def normalize(expression: str) -> str:
     )
 
 
+def same_schedule(left: str, right: str) -> bool:
+    """Return whether ``left`` and ``right`` fire at the same instants.
+
+    Aliases, names, Sunday ``7`` and ``0``, and ``?`` and ``*`` compare equal.
+    A restricted every-day field such as ``*/1`` is not the same as ``*`` when
+    the other day field is also restricted, because cron then ORs the two fields.
+    """
+    return _same_schedule(parse(left), parse(right))
+
+
 def _format_numbers(values: frozenset[int], low: int, high: int, *, star_if_full: bool) -> str:
     ordered = sorted(values)
     if ordered == list(range(low, high + 1)):
@@ -835,6 +845,8 @@ def main(argv: list[str] | None = None) -> int:
         return _explain_command(args[1:])
     if args and args[0] == "normalize":
         return _normalize_command(args[1:])
+    if args and args[0] == "same":
+        return _same_command(args[1:])
     if args and args[0] == "validate":
         return _validate_command(args[1:])
     if args and args[0] == "schedule":
@@ -860,6 +872,32 @@ def main(argv: list[str] | None = None) -> int:
     if args and args[0] == "without":
         return _without_command(args[1:])
     return _next_command(args)
+
+
+def _same_command(argv: list[str]) -> int:
+    """Print whether two expressions fire at the same instants. Exit 0 or 1."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron same",
+        description="Report whether two cron expressions have the same schedule.",
+    )
+    parser.add_argument("left", help="first 5-field cron expression or @alias")
+    parser.add_argument("right", help="second 5-field cron expression or @alias")
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        same = same_schedule(args.left, args.right)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expressions": [args.left, args.right]},
+        )
+        return 2
+    if args.json:
+        _print_json({"expressions": [args.left, args.right], "same": same})
+    else:
+        print("yes" if same else "no")
+    return 0 if same else 1
 
 
 def _normalize_command(argv: list[str]) -> int:
@@ -1725,6 +1763,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron @daily --from 2026-01-01T00:00:00Z\n"
             "  r12-cron explain '0 9 * * MON-FRI'\n"
             "  r12-cron normalize '0 0 * * SUN'\n"
+            "  r12-cron same @daily '0 0 * * *'\n"
             "  r12-cron validate cron-list.txt\n"
             "  r12-cron schedule cron-list.txt --from 2026-01-01T00:00:00Z\n"
             "  r12-cron between '30 2 * * *' --from 2026-03-07T00:00:00 --to 2026-03-10T00:00:00 --tz America/New_York\n"
