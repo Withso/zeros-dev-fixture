@@ -4,12 +4,14 @@ import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "./stats.t
 
 const USAGE = `Usage: r12-csvstat [--json] [--columns <name,...>] [--group-by <column>] [-d <delim>] <file>
 
-Print count, nulls, sum, mean, q1, median, q3, stdev, min, max, distinct, mode, and freq for each column of a CSV file.
+Print count, nulls, sum, mean, q1, median, q3, stdev, min, max, distinct, len, mode, and freq for each column of a CSV file.
 The first row is the header. Pass - to read standard input.
 
 count is the number of nonempty cells. nulls is the number of empty or
 whitespace-only cells. distinct is how many different nonempty cell texts
-appear; surrounding whitespace stays part of the text. Empty and whitespace-only
+appear; surrounding whitespace stays part of the text. len is the longest of
+those texts, in characters, and is "-" when the column has no nonempty cells.
+Empty and whitespace-only
 cells are ignored by every other statistic. sum, mean, q1, median, q3, stdev, min, and max cover
 finite numbers (signs, decimals, and scientific notation) and print "-" when the
 column has none. Median is the middle value, or the average of the two middle

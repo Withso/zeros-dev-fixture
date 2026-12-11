@@ -13,6 +13,7 @@ export interface ColumnStats {
   min: number | null;
   max: number | null;
   distinct: number;
+  len: number | null;
   mode: string | null;
   freq: number | null;
 }
@@ -102,12 +103,14 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
   const frequencies = new Map<string, number>();
   let mode: string | null = null;
   let freq = 0;
+  let len = 0;
 
   for (const value of values) {
     const trimmed = value.trim();
     if (trimmed === "") continue;
     count += 1;
     distinct.add(value);
+    if (value.length > len) len = value.length;
     const seen = (frequencies.get(value) ?? 0) + 1;
     frequencies.set(value, seen);
     // A tie keeps the text that appeared first.
@@ -135,6 +138,7 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
     min: extreme(numbers, "min"),
     max: extreme(numbers, "max"),
     distinct: distinct.size,
+    len: count === 0 ? null : len,
     mode,
     freq: mode === null ? null : freq,
   };
