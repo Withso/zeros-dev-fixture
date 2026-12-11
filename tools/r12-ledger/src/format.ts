@@ -1,4 +1,4 @@
-import { accountActivity, entriesInMonth, type StatementLine, type TrialBalance } from "./ledger.ts";
+import { accountActivity, entriesInMonth, type DetailedTrial, type StatementLine, type TrialBalance } from "./ledger.ts";
 import { addCents, formatAmount } from "./money.ts";
 import type { Entry } from "./types.ts";
 
@@ -91,6 +91,22 @@ function formatSide(balance: number): string {
   if (balance > 0) return `${formatAmount(balance)} DR`;
   if (balance < 0) return `${formatAmount(-balance)} CR`;
   return formatAmount(0);
+}
+
+export function formatDetailedTrial(trial: DetailedTrial, emptyMessage: string): string {
+  if (trial.considered === 0) return emptyMessage;
+  const body = trial.rows.map((row) => [
+    row.account,
+    formatAmount(row.debit),
+    formatAmount(row.credit),
+    formatSide(row.balance),
+  ]);
+  return renderTable(
+    ["Account", "Debits", "Credits", "Balance"],
+    body,
+    ["left", "right", "right", "right"],
+    ["Total", formatAmount(trial.totalDebit), formatAmount(trial.totalCredit), formatAmount(0)],
+  );
 }
 
 export function formatAccountStatement(account: string, lines: StatementLine[]): string {

@@ -9,6 +9,7 @@ import { importCommand } from "./import.ts";
 import { recurringCommand } from "./recurring.ts";
 import { reportCommand } from "./report.ts";
 import { reverseCommand } from "./reverse.ts";
+import { trialBalanceCommand } from "./trial-balance.ts";
 
 export const ledgerCommands = {
   account: accountCommand,
@@ -22,6 +23,7 @@ export const ledgerCommands = {
   import: importCommand,
   reverse: reverseCommand,
   recurring: recurringCommand,
+  "trial-balance": trialBalanceCommand,
 } as const;
 
 export type LedgerCommandName = keyof typeof ledgerCommands;
