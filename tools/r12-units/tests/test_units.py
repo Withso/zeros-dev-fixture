@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, and frequency."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, and angle."""
 
 import contextlib
 import io
@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import unittest
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 
 
@@ -198,6 +198,14 @@ EXPECTED_LIST = (
     "  rps   revolution per second\n"
     "  rpm   revolution per minute\n"
     "  bpm   beat per minute\n"
+    "\n"
+    "angle\n"
+    "  rad   radian\n"
+    "  deg   degree\n"
+    "  amin  arcminute\n"
+    "  asec  arcsecond\n"
+    "  gon   gradian\n"
+    "  turn  turn\n"
 )
 
 
@@ -284,6 +292,7 @@ class CatalogTests(unittest.TestCase):
                 "W", "kW", "MW", "hp", "PS", "BTUh",
                 "N", "kN", "MN", "dyn", "kgf", "tf", "lbf", "ozf", "kip",
                 "Hz", "kHz", "MHz", "GHz", "THz", "rps", "rpm", "bpm",
+                "rad", "deg", "amin", "asec", "gon", "turn",
             ],
         )
         factors = {
@@ -340,7 +349,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 111)
+        self.assertEqual(len(payload), 117)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -351,8 +360,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: angle"):
-            units.list_units("angle")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: torque"):
+            units.list_units("torque")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1036,6 +1045,68 @@ class FrequencyTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "frequency").stdout)
 
 
+class AngleTests(unittest.TestCase):
+    def test_exact_angle_ratios(self):
+        cases = (
+            ("360", "deg", "turn", "1"),
+            ("1", "turn", "deg", "360"),
+            ("90", "deg", "gon", "100"),
+            ("1", "gon", "deg", "0.9"),
+            ("1", "deg", "amin", "60"),
+            ("1", "amin", "asec", "60"),
+            ("1", "deg", "asec", "3600"),
+            ("1", "turn", "gon", "400"),
+            ("200", "gon", "turn", "0.5"),
+            ("180", "deg", "rad", "3.14159265359"),
+            ("1", "rad", "deg", "57.2957795131"),
+            ("1", "turn", "rad", "6.28318530718"),
+            ("1", "rad", "turn", "0.159154943092"),
+            ("1", "asec", "rad", "0.0000048481368111"),
+            ("1", "amin", "deg", "0.0166666666667"),
+            ("45", "degrees", "radians", "0.785398163397"),
+            ("1", "′", "asec", "60"),
+            ("1", "rev", "degrees", "360"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "angle")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_right_angle_in_radians_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("90", "deg", "rad").value, "1.57079632679")
+
+    def test_angle_definitions_and_rejections(self):
+        degree = units.resolve_unit("deg")
+        self.assertEqual(units.resolve_unit("rad").factor, Decimal(1))
+        with localcontext() as ctx:
+            ctx.prec = 160
+            self.assertEqual(units.resolve_unit("amin").factor * 60, degree.factor)
+            self.assertEqual(units.resolve_unit("asec").factor * 60, units.resolve_unit("amin").factor)
+            self.assertEqual(units.resolve_unit("gon").factor, degree.factor * Decimal("0.9"))
+            self.assertEqual(units.resolve_unit("turn").factor, degree.factor * 360)
+        for symbol in ("rad", "deg", "amin", "asec", "gon", "turn"):
+            self.assertEqual(units.resolve_unit(symbol).per, Decimal(1))
+        self.assertIs(units.resolve_unit("grad"), units.resolve_unit("gon"))
+        self.assertIs(units.resolve_unit("arcmin"), units.resolve_unit("amin"))
+        self.assertIs(units.resolve_unit("″"), units.resolve_unit("asec"))
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert rad \(angle\) to m \(length\)"):
+            units.convert("1", "rad", "m")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not angle"):
+            units.convert("1", "deg", "rad", delta=True)
+
+    def test_cli_angle(self):
+        self.assertEqual(run_cli("180", "deg", "rad").stdout, "3.14159265359\n")
+        self.assertEqual(run_cli("360", "deg", "to", "turn").stdout, "1\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "rad", "deg").stdout, "57.30\n")
+        listed = run_cli("list", "angle")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("angle")))
+        self.assertEqual(listed.stdout, run_cli("--list", "angle").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1099,7 +1170,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "angle"), "unknown quantity: angle"),
+            (("--list", "torque"), "unknown quantity: torque"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1158,7 +1229,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "angle"), "unknown quantity: angle"),
+            (("list", "torque"), "unknown quantity: torque"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),

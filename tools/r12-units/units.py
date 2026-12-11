@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, and frequency.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, and angle.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -47,6 +47,7 @@ QUANTITIES = (
     "power",
     "force",
     "frequency",
+    "angle",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -101,6 +102,21 @@ _HOUR_S = _MINUTE_S * 60
 _DAY_S = _HOUR_S * 24
 _WEEK_S = _DAY_S * 7
 
+# 130 decimal places. Degrees and the smaller sexagesimal units are fractions of
+# this circle, so 360 degrees is one turn without a second rounding of pi.
+_PI = Decimal(
+    "3.14159265358979323846264338327950288419716939937510"
+    "58209749445923078164062862089986280348253421170679"
+    "821480865132823066470938446095"
+)
+with localcontext() as _ctx:
+    _ctx.prec = 160
+    _DEGREE_RAD = _PI / Decimal(180)
+    _ARCMINUTE_RAD = _DEGREE_RAD / Decimal(60)
+    _ARCSECOND_RAD = _ARCMINUTE_RAD / Decimal(60)
+    _GRADIAN_RAD = _DEGREE_RAD * Decimal("0.9")
+    _TURN_RAD = _DEGREE_RAD * Decimal(360)
+
 _KELVIN_OFFSET = Decimal("273.15")
 _DEFAULT_SIG = 12
 _MAX_SIG = 40
@@ -128,8 +144,9 @@ examples:
   units.py 1 hp W
   units.py 1 kgf N
   units.py 60 rpm Hz
+  units.py 180 deg rad
   units.py list
-  units.py list frequency
+  units.py list angle
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -145,6 +162,7 @@ Pressure uses pascals. One atmosphere is 101325 Pa, and one torr is 1/760 of tha
 Power uses watts. One metric horsepower is 735.49875 W.
 Force uses newtons. kN is a kilonewton; kn is a knot.
 Frequency uses hertz. One revolution per minute is 1/60 Hz.
+Angle uses radians. 180 degrees is pi radians, and 360 degrees is one turn.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -161,7 +179,7 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, watts, newtons, or hertz. ``per`` is 3600 when the unit is defined
+    pascals, watts, newtons, hertz, or radians. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -523,6 +541,33 @@ _UNITS: tuple[Unit, ...] = (
         "beats per minute",
         per=_MINUTE_S,
     ),
+    _unit("rad", "radian", "angle", "1", "radians"),
+    _unit("deg", "degree", "angle", _DEGREE_RAD, "degrees"),
+    _unit(
+        "amin",
+        "arcminute",
+        "angle",
+        _ARCMINUTE_RAD,
+        "arcminutes",
+        "arcmin",
+        "minute of arc",
+        "minutes of arc",
+        "moa",
+        "′",
+    ),
+    _unit(
+        "asec",
+        "arcsecond",
+        "angle",
+        _ARCSECOND_RAD,
+        "arcseconds",
+        "arcsec",
+        "second of arc",
+        "seconds of arc",
+        "″",
+    ),
+    _unit("gon", "gradian", "angle", _GRADIAN_RAD, "gradians", "grad", "grads"),
+    _unit("turn", "turn", "angle", _TURN_RAD, "turns", "revolution", "revolutions", "rev", "circle", "circles"),
 )
 
 
@@ -904,7 +949,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_units",
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
-            "time, speed, volume, area, data, energy, pressure, power, force, or frequency"
+            "time, speed, volume, area, data, energy, pressure, power, force, frequency, or angle"
         ),
     )
     parser.add_argument(
