@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from r12_cron import (  # noqa: E402
     CronError,
     common_runs,
+    count_runs,
     explain,
     format_duration,
     is_run,
@@ -2661,6 +2662,146 @@ class CalendarCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["month"], "2026-13")
         self.assertEqual(payload["error"]["field"], "month")
+
+
+class CountTests(unittest.TestCase):
+    def test_counts_the_same_runs_a_month_lists(self):
+        runs = runs_in_month("0 9 * * 1-5", 2026, 1, tz="UTC")
+        total = count_runs(
+            "0 9 * * 1-5",
+            datetime(2026, 1, 1),
+            datetime(2026, 1, 31, 23, 59),
+            tz="UTC",
+        )
+        self.assertEqual(total, len(runs))
+        self.assertEqual(total, 22)
+
+    def test_includes_both_endpoints(self):
+        total = count_runs(
+            "@hourly",
+            datetime(2026, 1, 1, 1, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, 3, tzinfo=timezone.utc),
+            tz="UTC",
+        )
+        self.assertEqual(total, 3)
+
+    def test_empty_window_and_missing_day(self):
+        self.assertEqual(
+            count_runs(
+                "@daily",
+                datetime(2026, 1, 1, 1, tzinfo=timezone.utc),
+                datetime(2026, 1, 1, 2, tzinfo=timezone.utc),
+                tz="UTC",
+            ),
+            0,
+        )
+        self.assertEqual(
+            count_runs(
+                "0 0 31 * *",
+                datetime(2026, 2, 1),
+                datetime(2026, 2, 28, 23, 59),
+                tz="UTC",
+            ),
+            0,
+        )
+
+    def test_repeated_hour_counts_both_copies(self):
+        total = count_runs(
+            "* * * * *",
+            datetime.fromisoformat("2026-11-01T01:00:00-04:00"),
+            datetime.fromisoformat("2026-11-01T01:59:00-05:00"),
+            tz="America/New_York",
+        )
+        self.assertEqual(total, 120)
+
+    def test_spring_gap_is_not_counted(self):
+        total = count_runs(
+            "* * * * *",
+            datetime.fromisoformat("2026-03-08T01:00:00-05:00"),
+            datetime.fromisoformat("2026-03-08T03:00:00-04:00"),
+            tz="America/New_York",
+        )
+        self.assertEqual(total, 61)
+        skipped = count_runs(
+            "30 2 * * *",
+            datetime(2026, 3, 8),
+            datetime(2026, 3, 8, 23, 59),
+            tz="America/New_York",
+        )
+        self.assertEqual(skipped, 0)
+
+    def test_end_before_start_is_rejected(self):
+        with self.assertRaises(CronError) as caught:
+            count_runs(
+                "@daily",
+                datetime(2026, 1, 2, tzinfo=timezone.utc),
+                datetime(2026, 1, 1, tzinfo=timezone.utc),
+                tz="UTC",
+            )
+        self.assertEqual(caught.exception.field, "end")
+
+
+class CountCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_count(self):
+        result = self._run(
+            "count",
+            "0 9 * * 1-5",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--to",
+            "2026-01-31T23:59:00",
+            "--tz",
+            "UTC",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "22\n")
+
+    def test_cli_count_json(self):
+        result = self._run(
+            "count",
+            "@hourly",
+            "--from",
+            "2026-01-01T01:00:00Z",
+            "--to",
+            "2026-01-01T03:00:00Z",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "@hourly",
+                "timezone": "UTC",
+                "start": "2026-01-01T01:00:00+00:00",
+                "end": "2026-01-01T03:00:00+00:00",
+                "count": 3,
+            },
+        )
+
+    def test_cli_count_bad_expression(self):
+        result = self._run(
+            "count",
+            "nope",
+            "--from",
+            "2026-01-01T00:00:00",
+            "--to",
+            "2026-01-02T00:00:00",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["timezone"], "UTC")
 
 
 def entries_line(line: int) -> str:

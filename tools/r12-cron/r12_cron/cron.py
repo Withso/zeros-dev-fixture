@@ -396,6 +396,46 @@ def runs_in_month(
     return found
 
 
+_COUNT_BATCH = 10_000
+
+
+def count_runs(
+    expression: str,
+    start: datetime,
+    end: datetime,
+    tz: str | ZoneInfo = "UTC",
+) -> int:
+    """Return how many times ``expression`` runs from ``start`` through ``end``.
+
+    Both endpoints are inclusive. A naive timestamp is read in ``tz``. A
+    daylight-saving gap is skipped, and a repeated hour contributes one run
+    per real instant.
+    """
+    schedule = parse(expression)
+    zone = _load_zone(tz)
+    start_at = _moment_in_zone(start, zone)
+    end_at = _moment_in_zone(end, zone)
+    if _as_utc(end_at) < _as_utc(start_at):
+        raise _labeled("end is before start", "end")
+    total = 0
+    cursor = start_at
+    inclusive = True
+    while True:
+        batch = _collect_runs(
+            schedule,
+            zone,
+            cursor,
+            inclusive=inclusive,
+            count=_COUNT_BATCH,
+            end=end_at,
+        )
+        total += len(batch)
+        if len(batch) < _COUNT_BATCH:
+            return total
+        cursor = batch[-1]
+        inclusive = False
+
+
 def previous_runs(
     expression: str,
     count: int,
@@ -811,6 +851,8 @@ def main(argv: list[str] | None = None) -> int:
         return _gaps_command(args[1:])
     if args and args[0] == "calendar":
         return _calendar_command(args[1:])
+    if args and args[0] == "count":
+        return _count_command(args[1:])
     if args and args[0] == "since":
         return _since_command(args[1:])
     if args and args[0] == "both":
@@ -1389,6 +1431,57 @@ def _parse_month(value: str) -> tuple[int, int]:
     return year, month
 
 
+def _count_command(argv: list[str]) -> int:
+    """Print how many times an expression runs between two timestamps."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron count",
+        description="Count the runs of a cron expression between two timestamps.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument("--from", dest="start", required=True, help="first timestamp, inclusive")
+    parser.add_argument("--to", dest="end", required=True, help="last timestamp, inclusive")
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and naive timestamps use (default: UTC)",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        start = _parse_start(args.start, zone)
+        end = _parse_start(args.end, zone)
+        total = count_runs(args.expression, start, end, tz=zone)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={
+                "expression": args.expression,
+                "timezone": args.tz,
+                "start": args.start,
+                "end": args.end,
+            },
+        )
+        return 2
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "start": start.isoformat(timespec="seconds"),
+                "end": end.isoformat(timespec="seconds"),
+                "count": total,
+            }
+        )
+    else:
+        print(total)
+    return 0
+
+
 def _calendar_command(argv: list[str]) -> int:
     """Print every run of an expression during one calendar month."""
     parser = argparse.ArgumentParser(
@@ -1640,6 +1733,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
             "  r12-cron gaps @daily -n 3 --from 2026-03-07T00:00:00 --tz America/New_York --inclusive\n"
             "  r12-cron calendar '0 9 * * 1-5' --month 2026-01 --tz UTC\n"
+            "  r12-cron count '0 9 * * 1-5' --from 2026-01-01T00:00:00 --to 2026-01-31T23:59:00 --tz UTC\n"
             "  r12-cron since @daily --from 2026-01-02T10:30:00Z\n"
             "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron without '0 9 * * 1-5' '0 9 * * MON' -n 4 --from 2026-01-01T00:00:00Z\n"
