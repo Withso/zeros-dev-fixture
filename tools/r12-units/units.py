@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, and luminance.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -51,6 +51,7 @@ QUANTITIES = (
     "torque",
     "density",
     "luminance",
+    "illuminance",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -176,8 +177,9 @@ examples:
   units.py 1 lbf·ft N·m
   units.py 1 g/cm3 kg/m3
   units.py 1 sb cd/m2
+  units.py 1 fc lx
   units.py list
-  units.py list luminance
+  units.py list illuminance
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -197,6 +199,7 @@ Angle uses radians. 180 degrees is pi radians, and 360 degrees is one turn.
 Torque uses newton-metres. Nm is a newton-metre; nm is still a nanometre.
 Density uses kilograms per cubic metre. One gram per cubic centimetre is 1000.
 Luminance uses candelas per square metre. A stilb is 10000, and a lambert is 10000/pi.
+Illuminance uses lux. A phot is 10000 lux, and one foot-candle is one lumen per square foot.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -214,7 +217,7 @@ class Unit:
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
     pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
-    cubic metre, or candelas per square metre. ``per`` is 3600 when the unit is defined
+    cubic metre, candelas per square metre, or lux. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -867,6 +870,70 @@ _UNITS: tuple[Unit, ...] = (
         "foot lamberts",
     ),
     _unit("asb", "apostilb", "luminance", _APOSTILB, "apostilbs", "blondel", "blondels"),
+    _unit(
+        "lx",
+        "lux",
+        "illuminance",
+        "1",
+        "lm/m2",
+        "lm/m²",
+        "lm/m^2",
+        "lumen per square metre",
+        "lumen per square meter",
+        "lumens per square metre",
+        "lumens per square meter",
+    ),
+    _unit("klx", "kilolux", "illuminance", "1000", "kiloluxes"),
+    _unit("mlx", "millilux", "illuminance", "0.001", "milliluxes"),
+    _unit(
+        "ph",
+        "phot",
+        "illuminance",
+        "10000",
+        "phots",
+        "lm/cm2",
+        "lm/cm²",
+        "lm/cm^2",
+        "lumen per square centimetre",
+        "lumen per square centimeter",
+        "lumens per square centimetre",
+        "lumens per square centimeter",
+    ),
+    _unit(
+        "lm/mm2",
+        "lumen per square millimetre",
+        "illuminance",
+        "1000000",
+        "lm/mm²",
+        "lm/mm^2",
+        "lumen per square millimeter",
+        "lumens per square millimetre",
+        "lumens per square millimeter",
+    ),
+    _unit(
+        "fc",
+        "foot-candle",
+        "illuminance",
+        _CANDELA_PER_SQ_FOOT,
+        "foot candle",
+        "foot-candles",
+        "foot candles",
+        "lm/ft2",
+        "lm/ft²",
+        "lm/ft^2",
+        "lumen per square foot",
+        "lumens per square foot",
+        "lumen per square feet",
+    ),
+    _unit(
+        "lm/in2",
+        "lumen per square inch",
+        "illuminance",
+        _CANDELA_PER_SQ_INCH,
+        "lm/in²",
+        "lm/in^2",
+        "lumens per square inch",
+    ),
 )
 
 
@@ -1252,7 +1319,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, density, or luminance"
+            "frequency, angle, torque, density, luminance, or illuminance"
         ),
     )
     parser.add_argument(

@@ -1,4 +1,4 @@
-"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, and luminance."""
+"""Tests for length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, luminance, and illuminance."""
 
 import contextlib
 import io
@@ -241,6 +241,15 @@ EXPECTED_LIST = (
     '  mlam    millilambert\n'
     '  fL      foot-lambert\n'
     '  asb     apostilb\n'
+    '\n'
+    'illuminance\n'
+    '  lx      lux\n'
+    '  klx     kilolux\n'
+    '  mlx     millilux\n'
+    '  ph      phot\n'
+    '  lm/mm2  lumen per square millimetre\n'
+    '  fc      foot-candle\n'
+    '  lm/in2  lumen per square inch\n'
 )
 
 
@@ -331,6 +340,7 @@ class CatalogTests(unittest.TestCase):
                 "N·m", "kN·m", "N·cm", "kgf·m", "kgf·cm", "lbf·ft", "lbf·in", "ozf·in", "dyn·cm",
                 "kg/m3", "g/cm3", "g/mL", "g/L", "kg/L", "t/m3", "lb/ft3", "lb/in3", "lb/gal", "oz/gal", "SG",
                 "cd/m2", "cd/cm2", "cd/mm2", "cd/ft2", "cd/in2", "lam", "mlam", "fL", "asb",
+                "lx", "klx", "mlx", "ph", "lm/mm2", "fc", "lm/in2",
             ],
         )
         factors = {
@@ -388,7 +398,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(units.list_units(" TIME "), units.list_units("time"))
         payload = json.loads(units.render_units_json(units.list_units()))
-        self.assertEqual(len(payload), 146)
+        self.assertEqual(len(payload), 153)
         self.assertEqual(
             payload[0],
             {"name": "nanometre", "quantity": "length", "symbol": "nm"},
@@ -399,8 +409,8 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_unknown_quantity(self):
-        with self.assertRaisesRegex(units.UnitError, "unknown quantity: illuminance"):
-            units.list_units("illuminance")
+        with self.assertRaisesRegex(units.UnitError, "unknown quantity: flux"):
+            units.list_units("flux")
 
 
 class BehaviorTests(unittest.TestCase):
@@ -1354,6 +1364,69 @@ class LuminanceTests(unittest.TestCase):
         self.assertEqual(listed.stdout, run_cli("--list", "luminance").stdout)
 
 
+class IlluminanceTests(unittest.TestCase):
+    def test_exact_illuminance_ratios(self):
+        cases = (
+            ("1", "klx", "lx", "1000"),
+            ("1", "lx", "mlx", "1000"),
+            ("1000", "mlx", "lx", "1"),
+            ("1", "ph", "lx", "10000"),
+            ("1", "lm/cm2", "ph", "1"),
+            ("1", "lm/mm2", "lx", "1000000"),
+            ("1", "lm/m2", "lx", "1"),
+            ("1", "lux", "lm/m²", "1"),
+            ("1", "fc", "lm/ft2", "1"),
+            ("1", "lx", "fc", "0.09290304"),
+            ("1", "lm/in2", "fc", "144"),
+            ("144", "fc", "lm/in2", "1"),
+            ("1", "lm/in2", "lx", "1550.00310001"),
+            ("1", "phot", "lm/cm²", "1"),
+        )
+        for value, src, dst, expected in cases:
+            with self.subTest(value=value, src=src, dst=dst):
+                result = units.convert(value, src, dst)
+                self.assertEqual(result.quantity, "illuminance")
+                self.assertEqual(result.value, expected)
+                self.assertEqual(result.amount, Decimal(expected))
+                self.assertEqual(units.convert(result.value, dst, src).value, value)
+
+    def test_foot_candle_in_lux_rounds_to_twelve_digits(self):
+        self.assertEqual(units.convert("1", "fc", "lx").value, "10.7639104167")
+
+    def test_illuminance_definitions_and_rejections(self):
+        self.assertEqual(units.resolve_unit("lx").factor, Decimal(1))
+        self.assertEqual(units.resolve_unit("klx").factor, Decimal(1000))
+        self.assertEqual(units.resolve_unit("mlx").factor, Decimal("0.001"))
+        self.assertEqual(units.resolve_unit("ph").factor, Decimal(10000))
+        self.assertEqual(units.resolve_unit("lm/mm2").factor, Decimal(1000000))
+        with localcontext() as ctx:
+            ctx.prec = 160
+            foot2 = (Decimal("0.0254") * 12) ** 2
+            inch2 = Decimal("0.0254") ** 2
+            self.assertEqual(units.resolve_unit("fc").factor, Decimal(1) / foot2)
+            self.assertEqual(units.resolve_unit("lm/in2").factor, Decimal(1) / inch2)
+        for unit in units.list_units("illuminance"):
+            self.assertEqual(unit.per, Decimal(1))
+        self.assertIs(units.resolve_unit("lux"), units.resolve_unit("lx"))
+        self.assertIs(units.resolve_unit("lm/m2"), units.resolve_unit("lx"))
+        self.assertIs(units.resolve_unit("phot"), units.resolve_unit("ph"))
+        self.assertEqual(units.resolve_unit("fc").symbol, "fc")
+        self.assertEqual(units.resolve_unit("FC").symbol, "fc")
+        with self.assertRaisesRegex(units.UnitError, r"cannot convert lx \(illuminance\) to cd/m2 \(luminance\)"):
+            units.convert("1", "lx", "cd/m2")
+        with self.assertRaisesRegex(units.UnitError, "delta applies to temperature only, not illuminance"):
+            units.convert("1", "lx", "fc", delta=True)
+
+    def test_cli_illuminance(self):
+        self.assertEqual(run_cli("1", "ph", "lx").stdout, "10000\n")
+        self.assertEqual(run_cli("1", "fc", "to", "lx").stdout, "10.7639104167\n")
+        self.assertEqual(run_cli("--precision", "2", "1", "fc", "lx").stdout, "10.76\n")
+        listed = run_cli("list", "illuminance")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout, units.render_units(units.list_units("illuminance")))
+        self.assertEqual(listed.stdout, run_cli("--list", "illuminance").stdout)
+
+
 class CliTests(unittest.TestCase):
     def test_cli_runs_all_40_conversions(self):
         self.assertEqual(len(CONVERSIONS), 40)
@@ -1417,7 +1490,7 @@ class CliTests(unittest.TestCase):
             (("abc", "m", "cm"), "invalid number: abc"),
             (("1", "furlong", "m"), "unknown unit: furlong"),
             (("--delta", "1", "m", "ft"), "delta applies to temperature only, not length"),
-            (("--list", "illuminance"), "unknown quantity: illuminance"),
+            (("--list", "flux"), "unknown quantity: flux"),
             (("--list", "length", "1"), "--list does not take a conversion"),
             (("--delta", "--list"), "--delta does not apply to --list"),
             (("--precision", "2", "--list"), "--list does not take rounding options"),
@@ -1476,7 +1549,7 @@ class CliTests(unittest.TestCase):
 
     def test_list_command_errors(self):
         cases = (
-            (("list", "illuminance"), "unknown quantity: illuminance"),
+            (("list", "flux"), "unknown quantity: flux"),
             (("list", "length", "mass"), "list takes at most one quantity"),
             (("list", "--precision", "2"), "list does not take rounding options"),
             (("--precision", "2", "list"), "list does not take rounding options"),
