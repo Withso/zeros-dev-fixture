@@ -12,6 +12,7 @@ from .cron import (
     previous_runs,
     runs_between,
     runs_without,
+    time_since,
     time_until,
     validate_text,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "previous_runs",
     "runs_between",
     "runs_without",
+    "time_since",
     "time_until",
     "validate_text",
 ]

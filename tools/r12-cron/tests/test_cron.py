@@ -24,6 +24,7 @@ from r12_cron import (  # noqa: E402
     previous_runs,
     runs_between,
     runs_without,
+    time_since,
     time_until,
     validate_text,
 )
@@ -2098,6 +2099,102 @@ class WithoutCliTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["expressions"], ["nope", "@daily"])
         self.assertEqual(payload["error"]["field"], "expression")
+
+
+class SinceTests(unittest.TestCase):
+    def test_daily_age_is_the_real_gap(self):
+        start = datetime.fromisoformat("2026-01-02T10:30:00+00:00")
+        run, delta = time_since("@daily", tz="UTC", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-01-02T00:00:00+00:00")
+        self.assertEqual(delta, start - run)
+        self.assertEqual(format_duration(delta), "10h30m")
+
+    def test_inclusive_exact_start_is_zero(self):
+        start = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        run, delta = time_since("@daily", tz="UTC", start=start, inclusive=True)
+        self.assertEqual(run, start)
+        self.assertEqual(delta, timedelta(0))
+        self.assertEqual(format_duration(delta), "0s")
+
+    def test_seconds_past_a_minute_still_count_that_minute(self):
+        start = datetime(2026, 1, 1, 0, 0, 30, tzinfo=timezone.utc)
+        run, delta = time_since("* * * * *", tz="UTC", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-01-01T00:00:00+00:00")
+        self.assertEqual(format_duration(delta), "30s")
+
+    def test_spring_forward_age_is_shorter_than_the_clock(self):
+        start = datetime.fromisoformat("2026-03-08T03:00:00-04:00")
+        run, delta = time_since("* * * * *", tz="America/New_York", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-03-08T01:59:00-05:00")
+        self.assertEqual(delta, timedelta(minutes=1))
+        self.assertEqual(format_duration(delta), "1m")
+
+    def test_first_fold_is_an_hour_before_the_second(self):
+        start = datetime.fromisoformat("2026-11-01T01:30:00-05:00")
+        run, delta = time_since("30 1 * * *", tz="America/New_York", start=start)
+        self.assertEqual(run.isoformat(timespec="seconds"), "2026-11-01T01:30:00-04:00")
+        self.assertEqual(delta, timedelta(hours=1))
+        self.assertEqual(format_duration(delta), "1h")
+
+    def test_age_matches_the_previous_run(self):
+        start = datetime(2026, 6, 15, 12, 7, tzinfo=timezone.utc)
+        run, delta = time_since("0 */6 * * *", tz="UTC", start=start)
+        previous = previous_runs("0 */6 * * *", 1, tz="UTC", start=start)
+        self.assertEqual(run, previous[0])
+        self.assertEqual(delta, start - previous[0])
+
+    def test_unknown_timezone_and_impossible_day(self):
+        with self.assertRaises(CronError) as unknown:
+            time_since("@daily", tz="Not/AZone", start=datetime(2026, 1, 1))
+        self.assertEqual(unknown.exception.field, "timezone")
+        with self.assertRaises(CronError):
+            time_since("0 0 31 2 *", tz="UTC", start=datetime(2026, 6, 1, tzinfo=timezone.utc))
+
+
+class SinceCliTests(unittest.TestCase):
+    def _run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "r12_cron", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_cli_since(self):
+        result = self._run("since", "@daily", "--from", "2026-01-02T10:30:00Z")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["2026-01-02T00:00:00+00:00", "10h30m"])
+
+    def test_cli_since_json_and_spring_gap(self):
+        result = self._run(
+            "since",
+            "* * * * *",
+            "--from",
+            "2026-03-08T03:00:00",
+            "--tz",
+            "America/New_York",
+            "--json",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "expression": "* * * * *",
+                "timezone": "America/New_York",
+                "from": "2026-03-08T03:00:00-04:00",
+                "run": "2026-03-08T01:59:00-05:00",
+                "duration": "1m",
+            },
+        )
+
+    def test_cli_since_bad_expression(self):
+        result = self._run("since", "nope", "--from", "2026-01-02T00:00:00", "--json")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, "")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["error"]["field"], "expression")
+        self.assertEqual(payload["timezone"], "UTC")
 
 
 if __name__ == "__main__":

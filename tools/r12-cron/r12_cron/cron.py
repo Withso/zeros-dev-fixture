@@ -395,6 +395,27 @@ def time_until(
     return run, _as_utc(run) - _as_utc(moment)
 
 
+def time_since(
+    expression: str,
+    tz: str | ZoneInfo = "UTC",
+    start: datetime | None = None,
+    inclusive: bool = False,
+) -> tuple[datetime, timedelta]:
+    """Return the previous run and the real time from that run until ``start``.
+
+    ``start`` defaults to the current time. A naive ``start`` is read in
+    ``tz``; an aware ``start`` is converted to ``tz``. The duration is absolute
+    time, so a daylight-saving spring-forward is shorter than the civil clock
+    and the later copy of a repeated hour is a full hour after the earlier one.
+    The run at exactly ``start`` is used only when ``inclusive`` is true, and
+    then the duration is zero.
+    """
+    zone = _load_zone(tz)
+    moment = _moment_in_zone(start, zone)
+    run = previous_runs(expression, 1, tz=zone, start=moment, inclusive=inclusive)[0]
+    return run, _as_utc(moment) - _as_utc(run)
+
+
 def common_runs(
     left: str,
     right: str,
@@ -630,6 +651,8 @@ def main(argv: list[str] | None = None) -> int:
         return _matches_command(args[1:])
     if args and args[0] == "until":
         return _until_command(args[1:])
+    if args and args[0] == "since":
+        return _since_command(args[1:])
     if args and args[0] == "both":
         return _both_command(args[1:])
     if args and args[0] == "without":
@@ -1037,6 +1060,62 @@ def _without_command(argv: list[str]) -> int:
     return 0
 
 
+def _since_command(argv: list[str]) -> int:
+    """Print the previous run and the real time since it."""
+    parser = argparse.ArgumentParser(
+        prog="r12-cron since",
+        description="Print the previous run of a cron expression and how long ago it was.",
+    )
+    parser.add_argument(
+        "expression",
+        help="5-field cron expression (minute hour dom month dow) or @alias",
+    )
+    parser.add_argument(
+        "--tz",
+        default="UTC",
+        help="IANA timezone the expression and a naive --from use (default: UTC)",
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        help="start instant; naive values are read in --tz (default: now)",
+    )
+    parser.add_argument(
+        "--inclusive",
+        action="store_true",
+        help="a start instant that is itself a run has an age of 0s",
+    )
+    _add_json_option(parser)
+    args = parser.parse_args(argv)
+    try:
+        zone = _load_zone(args.tz)
+        moment = _parse_start(args.start, zone) if args.start is not None else datetime.now(zone)
+        run, delta = time_since(args.expression, tz=zone, start=moment, inclusive=args.inclusive)
+    except CronError as exc:
+        _emit_error(
+            exc,
+            json_output=args.json,
+            payload={"expression": args.expression, "timezone": args.tz},
+        )
+        return 2
+    stamp = run.isoformat(timespec="seconds")
+    age = format_duration(delta)
+    if args.json:
+        _print_json(
+            {
+                "expression": args.expression,
+                "timezone": args.tz,
+                "from": moment.isoformat(timespec="seconds"),
+                "run": stamp,
+                "duration": age,
+            }
+        )
+    else:
+        print(stamp)
+        print(age)
+    return 0
+
+
 def _until_command(argv: list[str]) -> int:
     """Print the next run and the real time remaining until it."""
     parser = argparse.ArgumentParser(
@@ -1121,6 +1200,7 @@ def _next_command(argv: list[str]) -> int:
             "  r12-cron previous @daily --count 3 --from 2026-01-05T00:00:00Z\n"
             "  r12-cron matches '0 9 * * 1-5' --at 2026-01-01T09:00:00 --tz UTC\n"
             "  r12-cron until @daily --from 2026-01-01T10:30:00Z\n"
+            "  r12-cron since @daily --from 2026-01-02T10:30:00Z\n"
             "  r12-cron both '0 * * * *' '*/30 * * * *' -n 3 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron without '0 9 * * 1-5' '0 9 * * MON' -n 4 --from 2026-01-01T00:00:00Z\n"
             "  r12-cron @daily -n 2 --from 2026-01-01T00:00:00Z --json\n"
