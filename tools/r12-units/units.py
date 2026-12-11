@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, and power.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, and force.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -45,6 +45,7 @@ QUANTITIES = (
     "energy",
     "pressure",
     "power",
+    "force",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -86,6 +87,10 @@ _STONE_KG = _POUND_KG * Decimal(14)
 # Standard gravity makes one pound-force 0.45359237 kg * 9.80665 m/s^2.
 _STANDARD_GRAVITY = Decimal("9.80665")
 _POUND_FORCE_N = _POUND_KG * _STANDARD_GRAVITY
+_OUNCE_FORCE_N = _POUND_FORCE_N / Decimal(16)
+_KILOPOUND_FORCE_N = _POUND_FORCE_N * Decimal(1000)
+_KILOGRAM_FORCE_N = _STANDARD_GRAVITY
+_TONNE_FORCE_N = _STANDARD_GRAVITY * Decimal(1000)
 # Mechanical horsepower is 550 ft·lbf/s. Metric horsepower is 75 kgf·m/s.
 _MECHANICAL_HP_W = Decimal(550) * _FOOT_M * _POUND_FORCE_N
 _METRIC_HP_W = Decimal(75) * _STANDARD_GRAVITY
@@ -120,8 +125,9 @@ examples:
   units.py 1 kWh MJ
   units.py 1 atm bar
   units.py 1 hp W
+  units.py 1 kgf N
   units.py list
-  units.py list power
+  units.py list force
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -135,6 +141,7 @@ Data uses bytes. kB is 1000 bytes and KiB is 1024. Megabits are written Mbit.
 Energy uses joules. A calorie is 4.184 J, and a kilowatt hour is 3.6 MJ.
 Pressure uses pascals. One atmosphere is 101325 Pa, and one torr is 1/760 of that.
 Power uses watts. One metric horsepower is 735.49875 W.
+Force uses newtons. kN is a kilonewton; kn is a knot.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -151,7 +158,7 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, or watts.
+    pascals, watts, or newtons.
     ``per`` is 1 except when a speed is defined per hour. Temperature units
     have no factor because the scales use offsets.
     """
@@ -472,18 +479,33 @@ _UNITS: tuple[Unit, ...] = (
         "btu per hour",
         per=_HOUR_S,
     ),
+    _unit("N", "newton", "force", "1", "newtons"),
+    _unit("kN", "kilonewton", "force", "1000", "kilonewtons"),
+    _unit("MN", "meganewton", "force", "1000000", "meganewtons"),
+    _unit("dyn", "dyne", "force", "1e-5", "dynes"),
+    _unit("kgf", "kilogram-force", "force", _KILOGRAM_FORCE_N, "kilogram force", "kilopond", "kp"),
+    _unit("tf", "tonne-force", "force", _TONNE_FORCE_N, "tonne force", "metric ton force"),
+    _unit("lbf", "pound-force", "force", _POUND_FORCE_N, "pound force", "pounds-force", "pounds force"),
+    _unit("ozf", "ounce-force", "force", _OUNCE_FORCE_N, "ounce force", "ounces-force", "ounces force"),
+    _unit("kip", "kip", "force", _KILOPOUND_FORCE_N, "kips", "kilopound"),
 )
 
 
 def _normalize_key(text: str) -> str:
-    """Fold case, micro signs, degree marks, spaces, hyphens, and underscores."""
+    """Fold case, micro signs, degree marks, spaces, hyphens, and underscores.
+
+    The spelling ``kN`` is a kilonewton. ``kn`` and ``KN`` stay the nautical
+    knot, which already used that spelling.
+    """
     if not isinstance(text, str):
         raise UnitError("unit name must be text")
     cleaned = unicodedata.normalize("NFKC", text).strip()
     if not cleaned:
         raise UnitError("unit name is empty")
-    cleaned = cleaned.lower().replace("μ", "u").replace("°", "")
-    cleaned = "".join(char for char in cleaned if not char.isspace() and char not in "_-")
+    compact = "".join(char for char in cleaned if not char.isspace() and char not in "_-")
+    if compact == "kN":
+        return "kilonewton"
+    cleaned = compact.lower().replace("μ", "u").replace("°", "")
     if not cleaned:
         raise UnitError("unit name is empty")
     return cleaned
@@ -847,7 +869,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_units",
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
-            "time, speed, volume, area, data, energy, pressure, or power"
+            "time, speed, volume, area, data, energy, pressure, power, or force"
         ),
     )
     parser.add_argument(
