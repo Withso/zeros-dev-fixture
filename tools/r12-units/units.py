@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, and density.
+"""Convert length, mass, temperature, time, speed, volume, area, data, energy, pressure, power, force, frequency, angle, torque, density, and luminance.
 
 Temperatures are points on a scale. Use --delta for a temperature interval.
 Results are plain decimals, rounded half up. See tools/r12-units/README.md.
@@ -50,6 +50,7 @@ QUANTITIES = (
     "angle",
     "torque",
     "density",
+    "luminance",
 )
 
 # International yard and pound (1959): 1 in = 0.0254 m, 1 lb = 0.45359237 kg.
@@ -133,6 +134,16 @@ with localcontext() as _ctx:
     _ARCSECOND_RAD = _ARCMINUTE_RAD / Decimal(60)
     _GRADIAN_RAD = _DEGREE_RAD * Decimal("0.9")
     _TURN_RAD = _DEGREE_RAD * Decimal(360)
+# Luminance is candelas per square metre. Lambert, millilambert, foot-lambert,
+# and apostilb include 1/pi, at enough precision for --precision 100.
+with localcontext() as _ctx:
+    _ctx.prec = 160
+    _CANDELA_PER_SQ_FOOT = Decimal(1) / _SQUARE_FOOT_M2
+    _CANDELA_PER_SQ_INCH = Decimal(1) / _SQUARE_INCH_M2
+    _APOSTILB = Decimal(1) / _PI
+    _LAMBERT = Decimal(10000) / _PI
+    _MILLILAMBERT = Decimal(10) / _PI
+    _FOOT_LAMBERT = Decimal(1) / (_PI * _SQUARE_FOOT_M2)
 
 _KELVIN_OFFSET = Decimal("273.15")
 _DEFAULT_SIG = 12
@@ -164,8 +175,9 @@ examples:
   units.py 180 deg rad
   units.py 1 lbf·ft N·m
   units.py 1 g/cm3 kg/m3
+  units.py 1 sb cd/m2
   units.py list
-  units.py list density
+  units.py list luminance
 
 Temperatures are points on a scale: 0 C is 32 F. --delta converts an interval,
 where a change of 1 C is a change of 1 K and a change of 1.8 F.
@@ -184,6 +196,7 @@ Frequency uses hertz. One revolution per minute is 1/60 Hz.
 Angle uses radians. 180 degrees is pi radians, and 360 degrees is one turn.
 Torque uses newton-metres. Nm is a newton-metre; nm is still a nanometre.
 Density uses kilograms per cubic metre. One gram per cubic centimetre is 1000.
+Luminance uses candelas per square metre. A stilb is 10000, and a lambert is 10000/pi.
 A leading minus is part of the number (-40 C F).
 Exit status is 0 on success and 2 when the value or arguments are invalid.
 See tools/r12-units/README.md.
@@ -200,8 +213,8 @@ class Unit:
 
     ``factor / per`` is the size in the quantity's base unit: metres, kilograms,
     seconds, metres per second, cubic metres, square metres, bytes, joules,
-    pascals, watts, newtons, hertz, radians, newton-metres, or kilograms per
-    cubic metre. ``per`` is 3600 when the unit is defined
+    pascals, watts, newtons, hertz, radians, newton-metres, kilograms per
+    cubic metre, or candelas per square metre. ``per`` is 3600 when the unit is defined
     per hour and 60 when it is defined per minute. Temperature units have no
     factor because the scales use offsets.
     """
@@ -785,6 +798,75 @@ _UNITS: tuple[Unit, ...] = (
         "1000",
         "specific gravities",
     ),
+    _unit(
+        "cd/m2",
+        "candela per square metre",
+        "luminance",
+        "1",
+        "cd/m²",
+        "cd/m^2",
+        "nit",
+        "nits",
+        "candela per square meter",
+        "candelas per square metre",
+        "candelas per square meter",
+    ),
+    _unit(
+        "cd/cm2",
+        "candela per square centimetre",
+        "luminance",
+        "10000",
+        "cd/cm²",
+        "cd/cm^2",
+        "stilb",
+        "stilbs",
+        "sb",
+        "candela per square centimeter",
+        "candelas per square centimetre",
+        "candelas per square centimeter",
+    ),
+    _unit(
+        "cd/mm2",
+        "candela per square millimetre",
+        "luminance",
+        "1000000",
+        "cd/mm²",
+        "cd/mm^2",
+        "candela per square millimeter",
+        "candelas per square millimetre",
+        "candelas per square millimeter",
+    ),
+    _unit(
+        "cd/ft2",
+        "candela per square foot",
+        "luminance",
+        _CANDELA_PER_SQ_FOOT,
+        "cd/ft²",
+        "cd/ft^2",
+        "candelas per square foot",
+        "candela per square feet",
+    ),
+    _unit(
+        "cd/in2",
+        "candela per square inch",
+        "luminance",
+        _CANDELA_PER_SQ_INCH,
+        "cd/in²",
+        "cd/in^2",
+        "candelas per square inch",
+    ),
+    _unit("lam", "lambert", "luminance", _LAMBERT, "lamberts"),
+    _unit("mlam", "millilambert", "luminance", _MILLILAMBERT, "millilamberts"),
+    _unit(
+        "fL",
+        "foot-lambert",
+        "luminance",
+        _FOOT_LAMBERT,
+        "foot lambert",
+        "foot-lamberts",
+        "foot lamberts",
+    ),
+    _unit("asb", "apostilb", "luminance", _APOSTILB, "apostilbs", "blondel", "blondels"),
 )
 
 
@@ -1170,7 +1252,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "same as the list command; QUANTITY is length, mass, temperature, "
             "time, speed, volume, area, data, energy, pressure, power, force, "
-            "frequency, angle, torque, or density"
+            "frequency, angle, torque, density, or luminance"
         ),
     )
     parser.add_argument(
