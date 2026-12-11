@@ -7,9 +7,10 @@ import { analyzeCsv, groupCsv, selectColumns, type ColumnStats } from "../src/st
 const fixtureDir = join(import.meta.dirname, "fixtures");
 const readFixture = (name: string) => readFile(join(fixtureDir, name), "utf8");
 
-const empty = (column: string): ColumnStats => ({
+const empty = (column: string, nulls: number): ColumnStats => ({
   column,
   count: 0,
+  nulls,
   sum: null,
   mean: null,
   median: null,
@@ -23,9 +24,10 @@ const empty = (column: string): ColumnStats => ({
   q3: null,
 });
 
-const text = (column: string, count: number, distinct: number, mode: string, freq: number): ColumnStats => ({
+const text = (column: string, count: number, distinct: number, mode: string, freq: number, nulls: number): ColumnStats => ({
   column,
   count,
+  nulls,
   sum: null,
   mean: null,
   median: null,
@@ -53,80 +55,81 @@ const numeric = (
   freq: number,
   q1: number,
   q3: number,
-): ColumnStats => ({ column, count, sum, mean, q1, median, q3, stdev, min, max, distinct, mode, freq });
+  nulls: number,
+): ColumnStats => ({ column, count, nulls, sum, mean, q1, median, q3, stdev, min, max, distinct, mode, freq });
 
 test("people fixture counts text and averages ages", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("people.csv")), [
-    text("name", 4, 4, "Ada", 1),
-    numeric("age", 4, 36.75, 36, 30, 45, 3, 147, 5.356071321407137, "36", 2, 33, 40.5),
-    text("city", 4, 3, "London", 2),
+    text("name", 4, 4, "Ada", 1, 0),
+    numeric("age", 4, 36.75, 36, 30, 45, 3, 147, 5.356071321407137, "36", 2, 33, 40.5, 0),
+    text("city", 4, 3, "London", 2, 0),
   ]);
 });
 
 test("numbers fixture covers even and odd medians and ignores non-numbers", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("numbers.csv")), [
-    numeric("even", 4, 2.5, 2.5, 1, 4, 4, 10, 1.118033988749895, "1", 1, 1.5, 3.5),
-    numeric("signed", 3, -4 / 3, -1, -5, 2, 3, -4, 2.8674417556808756, "-5", 1, -5, 2),
-    numeric("mixed", 10, 19.8, 0.5, -2.5, 100, 10, 99, 40.11807572653504, "+1", 1, -1.25, 50.5),
+    numeric("even", 4, 2.5, 2.5, 1, 4, 4, 10, 1.118033988749895, "1", 1, 1.5, 3.5, 6),
+    numeric("signed", 3, -4 / 3, -1, -5, 2, 3, -4, 2.8674417556808756, "-5", 1, -5, 2, 7),
+    numeric("mixed", 10, 19.8, 0.5, -2.5, 100, 10, 99, 40.11807572653504, "+1", 1, -1.25, 50.5, 0),
   ]);
 });
 
 test("whitespace fixture trims numbers but keeps raw text for distinct", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("whitespace.csv")), [
-    numeric("value", 4, 3.25, 1, 1, 10, 4, 13, 3.897114317029974, "1", 1, 1, 5.5),
+    numeric("value", 4, 3.25, 1, 1, 10, 4, 13, 3.897114317029974, "1", 1, 1, 5.5, 0),
   ]);
 });
 
 test("spaced numbers accept scientific notation and a leading sign", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("spaced-numbers.csv")), [
-    numeric("n", 2, 51, 51, 2, 100, 2, 102, 49, " 1e2 ", 1, 2, 100),
+    numeric("n", 2, 51, 51, 2, 100, 2, 102, 49, " 1e2 ", 1, 2, 100, 0),
   ]);
   assert.deepEqual(analyzeCsv(await readFixture("decimals.csv")), [
-    numeric("n", 4, 0.3125, 0.375, -0.5, 1, 4, 1.25, 0.5412658773652742, "-.5", 1, -0.125, 0.75),
+    numeric("n", 4, 0.3125, 0.375, -0.5, 1, 4, 1.25, 0.5412658773652742, "-.5", 1, -0.125, 0.75, 0),
   ]);
-  assert.deepEqual(analyzeCsv(await readFixture("single.csv")), [numeric("n", 1, 7, 7, 7, 7, 1, 7, 0, "7", 1, 7, 7)]);
+  assert.deepEqual(analyzeCsv(await readFixture("single.csv")), [numeric("n", 1, 7, 7, 7, 7, 1, 7, 0, "7", 1, 7, 7, 0)]);
 });
 
 test("empty cells, empty records, and a header-only file contribute nothing", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("empty-cells.csv")), [
-    numeric("value", 1, 0, 0, 0, 0, 1, 0, 0, "0", 1, 0, 0),
-    empty("empty"),
+    numeric("value", 1, 0, 0, 0, 0, 1, 0, 0, "0", 1, 0, 0, 2),
+    empty("empty", 3),
   ]);
-  assert.deepEqual(analyzeCsv(await readFixture("empty-records.csv")), [empty("a"), empty("b")]);
-  assert.deepEqual(analyzeCsv(await readFixture("header-only.csv")), [empty("name"), empty("age")]);
+  assert.deepEqual(analyzeCsv(await readFixture("empty-records.csv")), [empty("a", 2), empty("b", 2)]);
+  assert.deepEqual(analyzeCsv(await readFixture("header-only.csv")), [empty("name", 0), empty("age", 0)]);
 });
 
 test("quoted fixtures count text and leave numeric stats empty", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("quoted.csv")), [
-    text("name", 2, 2, "Chen, Wei", 1),
-    text("note", 2, 2, 'said "hello"', 1),
+    text("name", 2, 2, "Chen, Wei", 1, 0),
+    text("note", 2, 2, 'said "hello"', 1, 0),
   ]);
-  assert.deepEqual(analyzeCsv(await readFixture("quotes-eof.csv")), [text("a", 1, 1, '"', 1)]);
-  assert.deepEqual(analyzeCsv('n\n" 10 "\n"10"\n'), [numeric("n", 2, 10, 10, 10, 10, 2, 20, 0, " 10 ", 1, 10, 10)]);
+  assert.deepEqual(analyzeCsv(await readFixture("quotes-eof.csv")), [text("a", 1, 1, '"', 1, 0)]);
+  assert.deepEqual(analyzeCsv('n\n" 10 "\n"10"\n'), [numeric("n", 2, 10, 10, 10, 10, 2, 20, 0, " 10 ", 1, 10, 10, 0)]);
 });
 
 test("blank lines, a BOM, and extreme finite values stay numeric", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("blanks.csv")), [
-    numeric("a", 2, 2, 2, 1, 3, 2, 4, 1, "1", 1, 1, 3),
-    numeric("b", 2, 3, 3, 2, 4, 2, 6, 1, "2", 1, 2, 4),
+    numeric("a", 2, 2, 2, 1, 3, 2, 4, 1, "1", 1, 1, 3, 0),
+    numeric("b", 2, 3, 3, 2, 4, 2, 6, 1, "2", 1, 2, 4, 0),
   ]);
-  assert.deepEqual(analyzeCsv(await readFixture("breaks.csv")), [numeric("value", 2, 2, 2, 1, 3, 2, 4, 1, "1", 1, 1, 3)]);
+  assert.deepEqual(analyzeCsv(await readFixture("breaks.csv")), [numeric("value", 2, 2, 2, 1, 3, 2, 4, 1, "1", 1, 1, 3, 0)]);
   assert.deepEqual(analyzeCsv(await readFixture("extremes.csv")), [
-    numeric("high", 2, 1e308, 1e308, 1e308, 1e308, 1, null, 0, "1e308", 2, 1e308, 1e308),
-    numeric("span", 2, 0, 0, -1e308, 1e308, 2, 0, null, "-1e308", 1, -1e308, 1e308),
+    numeric("high", 2, 1e308, 1e308, 1e308, 1e308, 1, null, 0, "1e308", 2, 1e308, 1e308, 0),
+    numeric("span", 2, 0, 0, -1e308, 1e308, 2, 0, null, "-1e308", 1, -1e308, 1e308, 0),
   ]);
 });
 
 test("a multiline header keeps its newline in the column name", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("multiline-header.csv")), [
-    text("line\nbreak", 1, 1, "text", 1),
-    numeric("value", 1, 1, 1, 1, 1, 1, 1, 0, "1", 1, 1, 1),
+    text("line\nbreak", 1, 1, "text", 1, 0),
+    numeric("value", 1, 1, 1, 1, 1, 1, 1, 0, "1", 1, 1, 1, 0),
   ]);
 });
 
 test("signed zero is reported as zero", async () => {
   const [stat] = analyzeCsv(await readFixture("zeros.csv"));
-  assert.deepEqual(stat, numeric("n", 2, 0, 0, 0, 0, 2, 0, 0, "-0", 1, 0, 0));
+  assert.deepEqual(stat, numeric("n", 2, 0, 0, 0, 0, 2, 0, 0, "-0", 1, 0, 0, 0));
   assert.equal(Object.is(stat?.min, 0), true);
   assert.equal(Object.is(stat?.mean, 0), true);
   assert.equal(Object.is(stat?.median, 0), true);
@@ -134,33 +137,33 @@ test("signed zero is reported as zero", async () => {
 
 test("reads tab and semicolon separators", async () => {
   assert.deepEqual(analyzeCsv(await readFixture("scores.tsv"), "\t"), [
-    text("name", 3, 3, "ann", 1),
-    numeric("score", 3, 2, 2, 1, 3, 3, 6, 0.816496580927726, "1", 1, 1, 3),
-    text("city", 3, 2, "London", 2),
+    text("name", 3, 3, "ann", 1, 0),
+    numeric("score", 3, 2, 2, 1, 3, 3, 6, 0.816496580927726, "1", 1, 1, 3, 0),
+    text("city", 3, 2, "London", 2, 0),
   ]);
   assert.deepEqual(groupCsv(await readFixture("semicolon.csv"), "name", ";"), [
     {
       group: "widget",
       columns: [
-        text("name", 1, 1, "widget", 1),
-        text("note", 1, 1, 'say "hello"; there', 1),
-        numeric("qty", 1, 2, 2, 2, 2, 1, 2, 0, "2", 1, 2, 2),
+        text("name", 1, 1, "widget", 1, 0),
+        text("note", 1, 1, 'say "hello"; there', 1, 0),
+        numeric("qty", 1, 2, 2, 2, 2, 1, 2, 0, "2", 1, 2, 2, 0),
       ],
     },
     {
       group: "gizmo",
       columns: [
-        text("name", 1, 1, "gizmo", 1),
-        text("note", 1, 1, "plain", 1),
-        numeric("qty", 1, 4, 4, 4, 4, 1, 4, 0, "4", 1, 4, 4),
+        text("name", 1, 1, "gizmo", 1, 0),
+        text("note", 1, 1, "plain", 1, 0),
+        numeric("qty", 1, 4, 4, 4, 4, 1, 4, 0, "4", 1, 4, 4, 0),
       ],
     },
   ]);
 });
 
 test("mode keeps the first of a tie and ignores whitespace-only cells", () => {
-  assert.deepEqual(analyzeCsv("label\nb\na\nb\na\n"), [text("label", 4, 2, "b", 2)]);
-  assert.deepEqual(analyzeCsv("label\n \n\nx\n"), [text("label", 1, 1, "x", 1)]);
+  assert.deepEqual(analyzeCsv("label\nb\na\nb\na\n"), [text("label", 4, 2, "b", 2, 0)]);
+  assert.deepEqual(analyzeCsv("label\n \n\t\nx\n"), [text("label", 1, 1, "x", 1, 2)]);
 });
 
 test("selects columns in the requested order and drops repeats", async () => {
@@ -178,25 +181,25 @@ test("groups people by city in the order values first appear", async () => {
     {
       group: "London",
       columns: [
-        text("name", 2, 2, "Ada", 1),
-        numeric("age", 2, 33, 33, 30, 36, 2, 66, 3, "30", 1, 30, 36),
-        text("city", 2, 1, "London", 2),
+        text("name", 2, 2, "Ada", 1, 0),
+        numeric("age", 2, 33, 33, 30, 36, 2, 66, 3, "30", 1, 30, 36, 0),
+        text("city", 2, 1, "London", 2, 0),
       ],
     },
     {
       group: "New York",
       columns: [
-        text("name", 1, 1, "Grace", 1),
-        numeric("age", 1, 45, 45, 45, 45, 1, 45, 0, "45", 1, 45, 45),
-        text("city", 1, 1, "New York", 1),
+        text("name", 1, 1, "Grace", 1, 0),
+        numeric("age", 1, 45, 45, 45, 45, 1, 45, 0, "45", 1, 45, 45, 0),
+        text("city", 1, 1, "New York", 1, 0),
       ],
     },
     {
       group: "Beijing",
       columns: [
-        text("name", 1, 1, "Lin", 1),
-        numeric("age", 1, 36, 36, 36, 36, 1, 36, 0, "36", 1, 36, 36),
-        text("city", 1, 1, "Beijing", 1),
+        text("name", 1, 1, "Lin", 1, 0),
+        numeric("age", 1, 36, 36, 36, 36, 1, 36, 0, "36", 1, 36, 36, 0),
+        text("city", 1, 1, "Beijing", 1, 0),
       ],
     },
   ]);
@@ -206,15 +209,15 @@ test("group labels trim whitespace and keep a blank group", async () => {
   assert.deepEqual(groupCsv(await readFixture("groups.csv"), "team"), [
     {
       group: "red",
-      columns: [text("team", 2, 1, "red", 2), numeric("score", 2, 3, 3, 1, 5, 2, 6, 2, "1", 1, 1, 5)],
+      columns: [text("team", 2, 1, "red", 2, 0), numeric("score", 2, 3, 3, 1, 5, 2, 6, 2, "1", 1, 1, 5, 0)],
     },
     {
       group: "blue",
-      columns: [text("team", 2, 2, " blue ", 1), numeric("score", 2, 7, 7, 4, 10, 2, 14, 3, "10", 1, 4, 10)],
+      columns: [text("team", 2, 2, " blue ", 1, 0), numeric("score", 2, 7, 7, 4, 10, 2, 14, 3, "10", 1, 4, 10, 0)],
     },
     {
       group: "",
-      columns: [empty("team"), numeric("score", 2, 4.5, 4.5, 2, 7, 2, 9, 2.5, "2", 1, 2, 7)],
+      columns: [empty("team", 2), numeric("score", 2, 4.5, 4.5, 2, 7, 2, 9, 2.5, "2", 1, 2, 7, 0)],
     },
   ]);
   assert.deepEqual(groupCsv(await readFixture("header-only.csv"), "name"), []);

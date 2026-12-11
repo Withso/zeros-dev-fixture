@@ -1,12 +1,13 @@
 import type { ColumnStats, GroupStats } from "./stats.ts";
 
-const HEADERS = ["column", "count", "sum", "mean", "q1", "median", "q3", "stdev", "min", "max", "distinct", "mode", "freq"] as const;
+const HEADERS = ["column", "count", "nulls", "sum", "mean", "q1", "median", "q3", "stdev", "min", "max", "distinct", "mode", "freq"] as const;
 
 export function formatTable(stats: readonly ColumnStats[]): string {
   const rows = stats.map((stat) => [
     // Keep a header that contains a newline or tab on one table row.
     JSON.stringify(stat.column).slice(1, -1),
     String(stat.count),
+    String(stat.nulls),
     formatNumber(stat.sum),
     formatNumber(stat.mean),
     formatNumber(stat.q1),

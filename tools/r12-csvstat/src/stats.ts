@@ -3,6 +3,7 @@ import { parseCsv } from "./csv.ts";
 export interface ColumnStats {
   column: string;
   count: number;
+  nulls: number;
   sum: number | null;
   mean: number | null;
   q1: number | null;
@@ -124,6 +125,7 @@ function summarize(column: string, values: readonly string[]): ColumnStats {
   return {
     column,
     count,
+    nulls: values.length - count,
     sum: sumOf(numbers),
     mean: meanOf(numbers),
     q1: quartiles.q1,
