@@ -1,0 +1,110 @@
+import { accountActivity, entriesInMonth, type DetailedTrial, type TrialBalance } from "./ledger.ts";
+import { addCents, formatAmount } from "./money.ts";
+import type { Entry } from "./types.ts";
+
+export function renderTable(
+  headers: string[],
+  rows: string[][],
+  align: Array<"left" | "right">,
+  footer?: string[],
+): string {
+  const samples = footer === undefined ? rows : [...rows, footer];
+  const widths = headers.map((header, index) =>
+    Math.max(header.length, ...samples.map((row) => (row[index] ?? "").length)),
+  );
+  const line = (cells: string[]) =>
+    cells
+      .map((cell, index) =>
+        align[index] === "right" ? cell.padStart(widths[index]) : cell.padEnd(widths[index]),
+      )
+      .join("  ")
+      .trimEnd();
+  const separator = widths.map((width) => "-".repeat(width)).join("  ");
+  const lines = [line(headers), separator, ...rows.map(line)];
+  if (footer !== undefined) lines.push(separator, line(footer));
+  return lines.join("\n");
+}
+
+export function formatBalance(trial: TrialBalance, emptyMessage: string): string {
+  if (trial.considered === 0) return emptyMessage;
+  if (trial.rows.length === 0) return "No open balances.";
+  const body = trial.rows.map((row) => [
+    row.account,
+    row.debit === 0 ? "" : formatAmount(row.debit),
+    row.credit === 0 ? "" : formatAmount(row.credit),
+  ]);
+  return renderTable(
+    ["Account", "Debit", "Credit"],
+    body,
+    ["left", "right", "right"],
+    ["Total", formatAmount(trial.totalDebit), formatAmount(trial.totalCredit)],
+  );
+}
+
+function formatSide(balance: number): string {
+  if (balance > 0) return `${formatAmount(balance)} DR`;
+  if (balance < 0) return `${formatAmount(-balance)} CR`;
+  return formatAmount(0);
+}
+
+export function formatDetailedTrial(trial: DetailedTrial, emptyMessage: string): string {
+  if (trial.considered === 0) return emptyMessage;
+  const body = trial.rows.map((row) => [
+    row.account,
+    formatAmount(row.debit),
+    formatAmount(row.credit),
+    formatSide(row.balance),
+  ]);
+  return renderTable(
+    ["Account", "Debits", "Credits", "Balance"],
+    body,
+    ["left", "right", "right", "right"],
+    ["Total", formatAmount(trial.totalDebit), formatAmount(trial.totalCredit), formatAmount(0)],
+  );
+}
+
+export function formatReport(month: string, entries: Entry[]): string {
+  const selected = entriesInMonth(entries, month);
+  if (selected.length === 0) return `No entries in ${month}.`;
+  const journal = selected.flatMap((entry) =>
+    entry.postings.map((posting) => [
+      String(entry.id),
+      entry.date,
+      entry.description,
+      posting.account,
+      posting.debit === 0 ? "" : formatAmount(posting.debit),
+      posting.credit === 0 ? "" : formatAmount(posting.credit),
+    ]),
+  );
+  const activityRows = accountActivity(selected);
+  let totalDebit = 0;
+  let totalCredit = 0;
+  for (const row of activityRows) {
+    totalDebit = addCents(totalDebit, row.debit);
+    totalCredit = addCents(totalCredit, row.credit);
+  }
+  if (totalDebit !== totalCredit) throw new Error("Month activity does not balance.");
+  const activity = activityRows.map((row) => [
+    row.account,
+    row.debit === 0 ? "" : formatAmount(row.debit),
+    row.credit === 0 ? "" : formatAmount(row.credit),
+  ]);
+  const noun = selected.length === 1 ? "entry" : "entries";
+  return [
+    `Month ${month} (${selected.length} ${noun})`,
+    "",
+    renderTable(
+      ["ID", "Date", "Description", "Account", "Debit", "Credit"],
+      journal,
+      ["left", "left", "left", "left", "right", "right"],
+    ),
+    "",
+    "Account activity",
+    renderTable(
+      ["Account", "Debit", "Credit"],
+      activity,
+      ["left", "right", "right"],
+      ["Total", formatAmount(totalDebit), formatAmount(totalCredit)],
+    ),
+  ].join("\n");
+}
