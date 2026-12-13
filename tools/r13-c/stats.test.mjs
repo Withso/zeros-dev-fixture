@@ -126,3 +126,64 @@ test('percentile validates its arguments', () => {
   assert.throws(() => percentile([1, 2], NaN), TypeError);
   assert.throws(() => percentile([1, 2], '50'), TypeError);
 });
+
+const ALL_FUNCTIONS = {
+  mean,
+  median,
+  mode,
+  variance,
+  stddev,
+  percentile: (values) => percentile(values, 50),
+};
+
+test('every function throws TypeError for non-array input', () => {
+  const bad = [undefined, null, 5, 'abc', true, {}, { length: 1, 0: 1 }, new Set([1, 2]), () => [1]];
+  for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+    for (const value of bad) {
+      assert.throws(() => fn(value), TypeError, `${name}(${String(value)})`);
+    }
+  }
+});
+
+test('every function throws TypeError for non-number entries', () => {
+  const bad = ['1', null, undefined, true, 1n, {}, [1], NaN, Symbol('x')];
+  for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+    for (const entry of bad) {
+      assert.throws(() => fn([1, entry, 3]), TypeError, `${name}([1, ${String(entry)}, 3])`);
+    }
+  }
+});
+
+test('every function throws TypeError for sparse arrays', () => {
+  // eslint-disable-next-line no-sparse-arrays
+  const sparse = [1, , 3];
+  for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+    assert.throws(() => fn(sparse), TypeError, name);
+  }
+});
+
+test('non-numeric entries are rejected even when they are the only entry', () => {
+  for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+    assert.throws(() => fn(['5']), TypeError, name);
+  }
+});
+
+test('percentile throws TypeError for a non-number p', () => {
+  for (const p of [undefined, null, '50', true, 1n, [], {}, NaN]) {
+    assert.throws(() => percentile([1, 2, 3], p), TypeError, String(p));
+  }
+});
+
+test('type errors take precedence over empty-array RangeError', () => {
+  for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+    assert.throws(() => fn(null), TypeError, name);
+    assert.throws(() => fn([]), RangeError, name);
+  }
+});
+
+test('valid numeric arrays, including Infinity and negatives, still work', () => {
+  assert.equal(mean([-2, 2, 6]), 2);
+  assert.equal(median([-3, Infinity, 0]), 0);
+  assert.deepEqual(mode([-1, -1, 2]), [-1]);
+  assert.equal(percentile([1, 2, 3], 100), 3);
+});
