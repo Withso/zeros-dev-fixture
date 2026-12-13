@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -31,6 +31,9 @@ Commands:
   :convert VALUE FROM to TO   convert between units, e.g. :convert 5 km to mi, :convert 100 degC to degF
                    (units have no spaces: m/s^2, kg*m/s^2; VALUE is an expression)
   :units           list the known units
+  :base BASE EXPR  write a value in base 2 to 36, e.g. :base 2 10, :base 3 1/3 (repeats as 0.(1))
+  :hex EXPR  :bin EXPR  :oct EXPR   write a value in base 16, 2 or 8 with a 0x, 0b or 0o prefix
+  :frombase BASE TEXT   read TEXT in a base, e.g. :frombase 16 ff, :frombase 2 0.(01)
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -254,6 +257,41 @@ export function createSession({ exact = false } = {}) {
           if (ast.type === "def") throw new Error("the value must be an expression, not a definition");
           const value = evaluate(ast, calculator.vars, calculator.funcs, { exact });
           out.push(formatValue(convert(value, m[2], m[3], { exact })));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":base":
+      case ":hex":
+      case ":bin":
+      case ":oct": {
+        const fixed = { ":hex": 16, ":bin": 2, ":oct": 8 }[name];
+        const m = (fixed ? /^:\w+\s+()(.+)$/ : /^:base\s+(\d+)\s+(.+)$/).exec(line);
+        if (!m) {
+          err.push(fixed ? `error: usage: ${name} EXPR` : "error: usage: :base BASE EXPR");
+          break;
+        }
+        try {
+          const ast = parse(m[2], { exact });
+          if (ast.type === "def") throw new Error("the value must be an expression, not a definition");
+          const value = evaluate(ast, calculator.vars, calculator.funcs, { exact });
+          out.push(toBase(value, fixed ?? Number(m[1]), { prefix: Boolean(fixed) }));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":frombase": {
+        const m = /^:frombase\s+(\d+)\s+(\S+)$/.exec(line);
+        if (!m) {
+          err.push("error: usage: :frombase BASE TEXT");
+          break;
+        }
+        try {
+          out.push(formatValue(fromBase(m[2], Number(m[1]), { exact })));
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);

@@ -191,6 +191,7 @@ calc(42)                   // throws TypeError
 - `toLatex(astOrSource, { wrap })`: LaTeX math for an expression (see below).
 - `matrix`: a namespace of exact matrix functions (see below).
 - `convert(value, from, to, { exact })` and `units`: unit conversion (see below).
+- `toBase(value, base, options)`, `fromBase(text, base, options)`, `convertBase(text, from, to)` and `bases`: number bases 2 to 36 (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -352,6 +353,66 @@ units.parseUnit("km/h").dimension           // => [1, 0, -1, 0, 0]
 String(units.parseUnit("in").factor)        // => "127/5000"
 units.dimensionName(units.parseUnit("N").dimension)  // => "force"
 units.listUnits()[0]                        // => { group: "length", units: ["m", "in", "ft", "yd", "mi", "nmi"] }
+```
+
+## Number bases
+
+`bases.mjs` writes and reads numbers in any base from 2 to 36 (digits above 9 are the letters `a` to `z`). It works on BigInt
+and `Rational`, so integers of any size and fractions such as 1/7 expand exactly.
+
+`toBase(value, base = 10, { prefix, group, maxDigits })` takes a number, BigInt or `Rational`:
+
+```js
+toBase(255, 16)                         // => "ff"
+toBase(255, 2)                          // => "11111111"
+toBase(-255, 16)                        // => "-ff"
+toBase(2n ** 100n, 16)                  // => "10000000000000000000000000"
+toBase(2.5, 2)                          // => "10.1"
+toBase(255, 16, { prefix: true })       // => "0xff"
+toBase(255, 2, { group: 4 })            // => "1111_1111"
+```
+
+A fraction whose expansion never ends shows the repeating block in parentheses. A `Number` is read as its shortest decimal,
+so `0.1` is the fraction 1/10, which repeats in base 2. `maxDigits` (default 64) bounds the fraction digits; a longer
+expansion is cut and ends in `...`.
+
+```js
+toBase(new Rational(1n, 3n))            // => "0.(3)"
+toBase(new Rational(1n, 6n))            // => "0.1(6)"
+toBase(new Rational(1n, 7n))            // => "0.(142857)"
+toBase(new Rational(1n, 3n), 2)         // => "0.(01)"
+toBase(0.1, 2)                          // => "0.0(0011)"
+toBase(new Rational(1n, 1013n), 10, { maxDigits: 8 })  // => "0.00098716..."
+```
+
+`fromBase(text, base = 10, { exact })` reads the same notation back, plus an optional sign, the matching `0b`, `0o` or `0x`
+prefix, and `_` between digits. It returns a number, or a `Rational` with `{ exact: true }`. `convertBase(text, from, to)`
+goes from one base to another without rounding.
+
+```js
+fromBase("ff", 16)                      // => 255
+fromBase("-0x1F", 16)                   // => -31
+fromBase("1111_1111", 2)                // => 255
+fromBase("10.1", 2)                     // => 2.5
+String(fromBase("0.(3)", 10, { exact: true }))   // => "1/3"
+String(fromBase("0.(01)", 2, { exact: true }))   // => "1/3"
+convertBase("ff", 16, 2)                // => "11111111"
+convertBase("0.1", 3, 10)               // => "0.(3)"
+```
+
+Problems are a `CalcError`: a base outside 2 to 36 or a digit that does not fit the base. `0.(9)` is exactly 1.
+
+```js
+toBase(5, 37)                           // throws /Base must be an integer from 2 to 36/
+fromBase("12", 2)                       // throws /Invalid digit "2" for base 2/
+fromBase("1__0", 10)                    // throws /Misplaced "_"/
+fromBase("0.()", 10)                    // throws /Empty repeating block/
+```
+
+`bases.expansion(value, base, { maxDigits })` returns the pieces `{ negative, integer, prefix, repeat, truncated }`.
+
+```js
+bases.expansion(new Rational(1n, 6n))   // => { negative: false, integer: "0", prefix: "1", repeat: "6", truncated: false }
 ```
 
 ## LaTeX output
@@ -742,6 +803,9 @@ Type an expression or a definition per line. Commands:
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
 | `:units` | list the known units by kind |
+| `:base BASE EXPR` | write a value in base 2 to 36, e.g. `:base 2 10`; with `--exact`, `:base 3 1/3` prints `0.1` |
+| `:hex EXPR`, `:bin EXPR`, `:oct EXPR` | write a value in base 16, 2 or 8 with a `0x`, `0b` or `0o` prefix |
+| `:frombase BASE TEXT` | read `TEXT` in a base, e.g. `:frombase 16 ff`; a repeating block is written `0.(01)` |
 | `:latex EXPR` | print an expression as LaTeX, without evaluating it |
 | `:det M`, `:inv M`, `:rank M`, `:transpose M`, `:rref M` | matrix operations, e.g. `:det [[1, 2], [3, 4]]` |
 | `:add M N`, `:sub M N`, `:mul M N` | matrix sum, difference and product |
@@ -862,6 +926,36 @@ data: bit, B
 200/9
 > :convert 5 km to mi
 78125/25146
+```
+
+Number bases (the value may be any expression):
+
+```repl
+> :hex 48879
+0xbeef
+> :bin 5 + 2
+0b111
+> :base 2 0.1
+0.0(0011)
+> :base 36 123456789
+21i3v9
+> :frombase 2 1111_1111
+255
+> :frombase 16 ff.8
+255.5
+> :base 1 5
+error: Base must be an integer from 2 to 36 but got 1
+```
+
+```repl-exact
+> :base 3 1/3
+0.1
+> :base 10 1/7
+0.(142857)
+> :bin 1/3
+0b0.(01)
+> :frombase 2 0.(01)
+1/3
 ```
 
 Piped use:

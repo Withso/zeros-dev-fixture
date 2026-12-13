@@ -13,6 +13,7 @@
 //   latex.mjs      toLatex(astOrSource)     -> LaTeX math string
 //   matrix.mjs     matrix.determinant, inverse, solveLinear, ...   exact matrix algebra
 //   units.mjs      convert(value, from, to)   exact unit conversion (km to mi, degC to degF)
+//   bases.mjs      toBase(value, base), fromBase(text, base)   exact number bases 2 to 36
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -29,6 +30,8 @@ export { toLatex } from "./latex.mjs";
 export * as matrix from "./matrix.mjs";
 export * as units from "./units.mjs";
 export { convert } from "./units.mjs";
+export * as bases from "./bases.mjs";
+export { toBase, fromBase, convertBase } from "./bases.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";
