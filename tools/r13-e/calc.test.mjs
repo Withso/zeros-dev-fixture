@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units, matrixModule, numtheory, basesModule, polynomialModule, regressionModule, odeModule] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units, matrixModule, numtheory, basesModule, polynomialModule, regressionModule, odeModule, taylorModule] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -724,6 +724,7 @@ describe('module layout', () => {
       import('./polynomial.mjs'),
       import('./regression.mjs'),
       import('./ode.mjs'),
+      import('./taylor.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
       'BUILTIN_FUNCTIONS', 'BaseError', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError',
@@ -735,7 +736,7 @@ describe('module layout', () => {
       'modInverse', 'modPow', 'nextPrime', 'parse', 'parseInteger', 'parseMatrix', 'parseUnit', 'plot', 'polyAdd',
       'polyDerivative', 'polyDivide', 'polyEvaluate', 'polyFit', 'polyIntegral', 'polyMultiply', 'polyRoots', 'polySubtract',
       'polyToString', 'popcount', 'primeFactors', 'primesUpTo', 'rSquared', 'rank', 'shiftLeft', 'shiftRight', 'simplify',
-      'solveLinear', 'solveOde', 'toBase', 'toLatex', 'toPolynomial', 'toSigned', 'toUnsigned', 'tokenize', 'transpose', 'unitCatalog',
+      'solveLinear', 'solveOde', 'taylor', 'toBase', 'toLatex', 'toPolynomial', 'toSigned', 'toUnsigned', 'tokenize', 'transpose', 'unitCatalog',
       'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
@@ -767,6 +768,7 @@ describe('module layout', () => {
     assert.equal(calc.PolynomialError, errors.PolynomialError);
     assert.equal(calc.RegressionError, errors.RegressionError);
     assert.equal(calc.solveOde, odeModule.solveOde);
+    assert.equal(calc.taylor, taylorModule.taylor);
     for (const name of ['covariance', 'correlation', 'linearRegression', 'polyFit', 'rSquared']) {
       assert.equal(calc[name], regressionModule[name], name);
     }

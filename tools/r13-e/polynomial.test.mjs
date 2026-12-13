@@ -104,6 +104,15 @@ test('polyToString prints the canonical style and round-trips', () => {
   assert.equal(calculate(polyToString([2, -3, 1]), { x: 4 }), 6);
 });
 
+test('polyToString can print lowest degree first', () => {
+  assert.equal(polyToString([2, -3, 1], { ascending: true }), '2 - 3 * x + x ^ 2');
+  assert.equal(polyToString([0, 1, 0, -0.5], { ascending: true }), 'x - 0.5 * x ^ 3');
+  assert.equal(polyToString([-1, 0, 2], { ascending: true, variable: 't' }), '-1 + 2 * t ^ 2');
+  assert.equal(polyToString([0], { ascending: true }), '0');
+  assert.equal(polyToString([0, -1], { ascending: true }), '-x');
+  assert.deepEqual(toPolynomial(polyToString([2, -3, 1, 4], { ascending: true })), [2, -3, 1, 4]);
+});
+
 test('polyEvaluate uses Horner\'s rule', () => {
   assert.equal(polyEvaluate([2, -3, 1], 0), 2);
   assert.equal(polyEvaluate([2, -3, 1], 1), 0);

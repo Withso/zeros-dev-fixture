@@ -10,6 +10,7 @@
 //   calculus.mjs   simplify, differentiate (symbolic, on syntax trees)
 //   latex.mjs      toLatex (syntax tree -> LaTeX math)
 //   numeric.mjs    integrate, findRoot, findRoots (numerical analysis)
+//   taylor.mjs     taylor (Taylor series as polynomial coefficients)
 //   ode.mjs        solveOde (ordinary differential equations and systems)
 //   plot.mjs       plot (ASCII graphs of expressions)
 //   units.mjs      convert, convertQuantity, dimensions, ... (unit conversion)
@@ -35,6 +36,7 @@ export { unparse } from './printer.mjs';
 export { simplify, differentiate } from './calculus.mjs';
 export { toLatex } from './latex.mjs';
 export { integrate, findRoot, findRoots } from './numeric.mjs';
+export { taylor } from './taylor.mjs';
 export { solveOde } from './ode.mjs';
 export { plot } from './plot.mjs';
 export { parseMatrix, formatMatrix, identityMatrix, transpose, matrixAdd, matrixMultiply, determinant, inverse, solveLinear, rank } from './matrix.mjs';

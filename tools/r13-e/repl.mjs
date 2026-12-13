@@ -24,6 +24,7 @@ import {
   findRoots,
   plot,
   solveOde,
+  taylor,
   convertQuantity,
   toPolynomial,
   polyFit,
@@ -70,6 +71,7 @@ const helpLines = (exact) => [
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
   '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :taylor EXPR [at A] [order N]   Taylor series in powers of (x - A), default A = 0 and N = 5, e.g. :taylor sin(x) order 7',
   '  :ode EXPR [; EXPR2 ...] from A to B with y = V [, y2 = V2 ...] [samples N]   solve y\' = EXPR numerically, e.g. :ode y from 0 to 1 with y = 1',
   '  :fit XS ; YS [degree N]   least-squares polynomial through the points (default degree 1), e.g. :fit 1, 2, 3 ; 2, 4, 6',
   '  :corr XS ; YS    correlation coefficient of two lists of numbers',
@@ -188,6 +190,28 @@ function polynomialCommands(numericVars) {
   };
 }
 
+// Rounds coefficients to 12 significant digits and prints those below 1e-10 of the largest as 0.
+const cleanCoefficients = (c) => {
+  const largest = Math.max(...c.map(Math.abs));
+  return c.map((x) => (Math.abs(x) <= 1e-10 * largest ? 0 : Number(x.toPrecision(12))));
+};
+
+// :taylor prints a series in powers of (x - a), the form the expansion point makes natural.
+function taylorCommands(numericVars, functions) {
+  const bound = (text) => calculate(text, numericVars(), functions);
+  return {
+    taylor: (source) => {
+      const form = /^(.*?)(?:\s+at\s+(.+?))?(?:\s+order\s+(\d+))?\s*$/.exec(source);
+      const at = form[2] === undefined ? 0 : bound(form[2]);
+      const coefficients = asNumberError(() =>
+        taylor(form[1], { at, order: form[3] === undefined ? 5 : Number(form[3]), vars: numericVars(), functions, centered: true }),
+      );
+      const shifted = at === 0 ? 'x' : `(x ${at < 0 ? '+' : '-'} ${Math.abs(at)})`;
+      return polyToString(cleanCoefficients(coefficients), { variable: shifted, ascending: true });
+    },
+  };
+}
+
 // :ode solves y' = f(x, y), or a system, from x = a to x = b; the names in the `with` list are the unknowns.
 function odeCommands(numericVars, functions) {
   const FORM = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+?)\s+with\s+(.+?)(?:\s+samples\s+(\d+))?\s*$/;
@@ -238,16 +262,12 @@ function regressionCommands(numericVars, functions) {
       return calculate(entry, numericVars(), functions);
     }));
   };
-  const clean = (c) => {
-    const largest = Math.max(...c.map(Math.abs));
-    return c.map((x) => (Math.abs(x) <= 1e-10 * largest ? 0 : Number(x.toPrecision(12))));
-  };
   return {
     fit: (source) => {
       const withDegree = /^(.*?)\s+degree\s+(\d+)\s*$/.exec(source);
       const [xs, ys] = read(withDegree ? withDegree[1] : source);
       const { coefficients, r2 } = asNumberError(() => polyFit(xs, ys, withDegree ? Number(withDegree[2]) : 1));
-      return `y = ${polyToString(clean(coefficients))}\nR^2 = ${format(r2)}`;
+      return `y = ${polyToString(cleanCoefficients(coefficients))}\nR^2 = ${format(r2)}`;
     },
     corr: (source) => format(correlation(...read(source))),
   };
@@ -305,6 +325,7 @@ export function createSession({ exact = false } = {}) {
   const polynomials = polynomialCommands(numericVars);
   const regression = regressionCommands(numericVars, functions);
   const odes = odeCommands(numericVars, functions);
+  const series = taylorCommands(numericVars, functions);
   const integer = integerReader(numericVars, functions);
   const numbers = numberTheoryCommands(integer);
   const bases = baseCommands(integer);
@@ -425,6 +446,9 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':prime':
           textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':taylor':
+          textCommand(command, line, ':taylor <expression> [at <a>] [order <n>]', series.taylor, out, err);
           break;
         case ':ode':
           textCommand(command, line, ':ode <expression> [; <expression> ...] from <a> to <b> with <name> = <value> [, ...] [samples <n>]', odes.ode, out, err);

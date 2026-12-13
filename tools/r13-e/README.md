@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `taylor.mjs` | `taylor`: Taylor series of an expression as polynomial coefficients, computed on truncated power series |
 | `ode.mjs` | `solveOde`: numerical solutions of differential equations and systems (adaptive RK45 or fixed RK4) |
 | `regression.mjs` | `covariance`, `correlation`, `linearRegression`, `polyFit`, `rSquared`: least-squares fits of data points |
 | `polynomial.mjs` | `toPolynomial`, `polyMultiply`, `polyDivide`, `polyRoots`, ...: polynomials as coefficient arrays, with real and complex roots |
@@ -477,6 +478,50 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Taylor series
+
+`taylor(expression, options)` returns the Taylor polynomial of an expression as coefficients, lowest degree first, ready for `polyEvaluate`, `polyToString` and `polyRoots`. Options: `at` (the expansion point, default `0`), `order` (the highest power, 0 to 100, default `5`), `variable` (default `x`), `vars` and `functions` for other variables and user-defined functions, and `centered`. Trailing zero coefficients are dropped, so `cos(x)` of order 5 has five coefficients.
+
+The series is computed by evaluating the expression on truncated power series, not by differentiating it, so even order 100 is fast and expressions do not grow with the order. The variable may appear in `+`, `-`, `*`, `/`, unary signs, powers with a constant exponent (integer or not), `sin`, `cos` and `sqrt`, nested freely. Any part that does not mention the variable is simply evaluated, so constants, other variables and any function, including user-defined ones, may appear there.
+
+```js
+import { taylor } from './calc.mjs';
+
+taylor('sin(x)', { order: 7 }).map((v) => Math.round(v * 1e6) / 1e6)   // => [ 0, 1, 0, -0.166667, 0, 0.008333, 0, -0.000198 ]
+taylor('1 / (1 - x)', { order: 5 })   // => [ 1, 1, 1, 1, 1, 1 ]
+taylor('(1 + x)^5', { order: 8 })   // => [ 1, 5, 10, 10, 5, 1 ]
+taylor('(1 + x)^-2', { order: 4 })   // => [ 1, -2, 3, -4, 5 ]
+taylor('sqrt(1 + x)', { order: 5 }).map((v) => Math.round(v * 1e6) / 1e6)   // => [ 1, 0.5, -0.125, 0.0625, -0.039062, 0.027344 ]
+taylor('a * x + b', { vars: { a: 2, b: 1 } })   // => [ 1, 2 ]
+```
+
+Around another point `at`, the result is by default the polynomial in `x` itself, so `polyEvaluate(series, x)` approximates the function near `at`. With `centered: true` you get the coefficients of the powers of `(x - at)`, the usual form of the series.
+
+```js
+import { taylor, polyEvaluate, polyToString } from './calc.mjs';
+
+taylor('1 / x', { at: 1, order: 3 })   // => [ 4, -6, 4, -1 ]
+taylor('1 / x', { at: 1, order: 3, centered: true })   // => [ 1, -1, 1, -1 ]
+polyToString(taylor('cos(x)', { order: 4 }).map((v) => Math.round(v * 1e6) / 1e6), { ascending: true })   // => '1 - 0.5 * x ^ 2 + 0.041667 * x ^ 4'
+Math.abs(polyEvaluate(taylor('sin(x)', { order: 9 }), 1) - Math.sin(1)) < 1e-6   // => true
+```
+
+How well the polynomial approximates the function depends on the radius of convergence: `sqrt(1 + x^2)` and `1 / (1 + x^2)` have singularities at `+i` and `-i`, so near `x = 0.6` they need around 40 terms for 1e-9, while `sin` needs 13 for `x = 1`.
+
+Bad arguments throw `TypeError` (a non-finite `at`, a non-integer `order`, a bad `variable`) or `RangeError` (an `order` outside 0 to 100). Throwing `NumericError` (a `CalcError`) are expressions the method cannot expand (a power whose exponent contains the variable, any other function of the variable, a function definition) and points where the expression is not analytic: a division by zero, including removable ones such as `sin(x) / x` at 0 (a limit is not computed), and `sqrt(x)` or `x ^ 0.5` at 0. A square root or power of a negative number is an `EvaluationError`, as are errors in the constant parts, such as an undefined variable.
+
+```js
+import { taylor } from './calc.mjs';
+
+taylor('1 / x')   // throws NumericError: division by zero at x = 0 (removable singularities such as sin(x) / x are not supported)
+taylor('sqrt(x)')   // throws NumericError: sqrt(0) is not analytic at x = 0
+taylor('sqrt(x)', { at: -1 })   // throws EvaluationError: sqrt(-1) is not a real number
+taylor('x^x')   // throws NumericError: cannot expand a power whose exponent contains 'x'
+taylor('min(x, 1)')   // throws NumericError: cannot expand function 'min' of 'x'; only sin, cos and sqrt are supported
+taylor('x', { order: 101 })   // throws RangeError: order must be between 0 and 100
+taylor('a * x')   // throws EvaluationError: undefined variable 'a'
+```
+
 ### Differential equations
 
 `solveOde(equations, options)` solves `y' = f(x, y)` numerically. `equations` is the right-hand side of each derivative, an expression string or syntax tree, or an array of them for a system. The unknown is called `y` for a single equation and `y1`, `y2`, ... for a system (`names` changes that), the independent variable is `x` (`variable` changes that), and other variables and user-defined functions come from `vars` and `functions`. The options `to` and `y0` (the starting value, or an array of them for a system) are required; `from` defaults to `0`.
@@ -571,10 +616,11 @@ toPolynomial('t^2 + 1', { variable: 't' })   // => [ 1, 0, 1 ]
 toPolynomial('x - x')   // => [ 0 ]
 polyToString([2, -3, 1])   // => 'x ^ 2 - 3 * x + 2'
 polyToString([-1, 0, 0, 2.5])   // => '2.5 * x ^ 3 - 1'
+polyToString([2, -3, 1], { ascending: true })   // => '2 - 3 * x + x ^ 2'
 polyEvaluate([2, -3, 1], 5)   // => 12
 ```
 
-`polyToString(coefficients, { variable })` prints the canonical style used by the pretty-printer, and the text parses back to the same coefficients. `polyEvaluate` uses Horner's rule.
+`polyToString(coefficients, { variable, ascending })` prints the canonical style used by the pretty-printer, highest degree first or, with `ascending: true`, lowest degree first (handy for series), and the text parses back to the same coefficients. `polyEvaluate` uses Horner's rule.
 
 Arithmetic on coefficient arrays: `polyAdd`, `polySubtract`, `polyMultiply` (degrees above 200 are refused), `polyDivide` (long division, returning `{ quotient, remainder }` with the remainder of lower degree than the divisor), `polyDerivative`, and `polyIntegral(coefficients, constant = 0)`. The functions never modify their arguments.
 
@@ -777,7 +823,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `ParseError` | the syntax is wrong: dangling operators, unbalanced parentheses, bad definitions, nesting deeper than 200 levels |
 | `EvaluationError` | undefined variable or function, wrong argument count, division by zero, no real result, recursion too deep, redefining a built-in |
 | `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
-| `NumericError` | `integrate` / `findRoot` / `findRoots` / `solveOde` could not produce a result: non-finite value, no sign change, no convergence, a blow-up or too many steps |
+| `NumericError` | `integrate` / `findRoot` / `findRoots` / `solveOde` / `taylor` could not produce a result: non-finite value, no sign change, no convergence, a blow-up, too many steps, or a point where a series does not exist |
 | `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
 | `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
 | `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
@@ -826,6 +872,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:taylor EXPR [at A] [order N]` | Taylor series of `EXPR` in `x` around `A` (default 0) up to order `N` (default 5), lowest power first, in powers of `(x - A)` (see Taylor series) |
 | `:ode EXPR [; EXPR2 ...] from A to B with y = V [, y2 = V2 ...] [samples N]` | solve `y' = EXPR` (or a system) numerically and print the solution at `N` evenly spaced steps (default 5); the names in `with` are the unknowns (see Differential equations) |
 | `:fit XS ; YS [degree N]` | least-squares polynomial through the points (default degree 1); prints `y = ...` and `R^2 = ...` (see Regression) |
 | `:corr XS ; YS` | correlation coefficient of two lists of numbers |
@@ -1155,4 +1202,19 @@ x = 1: y = 2.7182818
 x = 0: y = 1
 error: 1 equation but 2 initial values
 error: derivative is not finite at x = 1.00000000171404
+```
+
+### Taylor series from the REPL
+
+`:taylor` prints the series lowest power first, in powers of `(x - A)` when an expansion point is given, with the coefficients rounded to 12 significant digits (those below 1e-10 of the largest print as 0). The point `A` is an expression, so assigned variables work (also in `--exact` mode, where the series is still computed in floating point). The command does not change `ans`.
+
+```sh
+$ printf ':taylor sin(x) order 7\n:taylor cos(x)\n:taylor 1/x at 1 order 3\n:taylor 1/x at -2 order 2\n:taylor sqrt(1 + x) order 4\n:taylor 1/x\n:taylor x^x\n' | node tools/r13-e/repl.mjs 2>&1
+x - 0.166666666667 * x ^ 3 + 0.00833333333333 * x ^ 5 - 0.000198412698413 * x ^ 7
+1 - 0.5 * x ^ 2 + 0.0416666666667 * x ^ 4
+1 - (x - 1) + (x - 1) ^ 2 - (x - 1) ^ 3
+-0.5 - 0.25 * (x + 2) - 0.125 * (x + 2) ^ 2
+1 + 0.5 * x - 0.125 * x ^ 2 + 0.0625 * x ^ 3 - 0.0390625 * x ^ 4
+error: division by zero at x = 0 (removable singularities such as sin(x) / x are not supported)
+error: cannot expand a power whose exponent contains 'x'
 ```

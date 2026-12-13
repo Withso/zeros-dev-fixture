@@ -155,10 +155,13 @@ export function toPolynomial(source, { variable = 'x', vars = {} } = {}) {
 }
 
 // Source text in the calculator's canonical style: polyToString([2, -3, 1]) is 'x ^ 2 - 3 * x + 2'.
-export function polyToString(c, { variable = 'x' } = {}) {
+// Options: variable (default 'x') and ascending (lowest degree first, handy for series).
+export function polyToString(c, { variable = 'x', ascending = false } = {}) {
   const p = coefficients(c);
+  const degrees = p.map((_, degree) => degree);
+  if (!ascending) degrees.reverse();
   let text = '';
-  for (let degree = p.length - 1; degree >= 0; degree--) {
+  for (const degree of degrees) {
     const coefficient = p[degree];
     if (coefficient === 0 && p.length > 1) continue;
     const size = Math.abs(coefficient);
