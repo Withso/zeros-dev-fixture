@@ -6,7 +6,8 @@
 //   newton(src, options)         root from a starting guess (uses the symbolic derivative)
 //   findRoots(src, options)      every root found by scanning an interval
 //
-// Wherever a source string is accepted for solving it may be an equation with a
+// The solvers also take vars (values of other variables) and funcs (user-defined
+// functions, as in evaluate). Wherever a source string is accepted for solving it may be an equation with a
 // single "=", such as "x^2 = 2", which is solved as x^2 - 2 = 0.
 
 import { CalcError } from './errors.mjs';
@@ -81,20 +82,21 @@ function prepare(source, options, required) {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('Expected options to be an object');
   }
-  const { variable = 'x', vars = {}, tolerance = 1e-12 } = options;
+  const { variable = 'x', vars = {}, funcs = {}, tolerance = 1e-12 } = options;
   if (typeof variable !== 'string' || !NAME_RE.test(variable)) {
     throw new CalcError(`Invalid variable name ${JSON.stringify(variable)}`);
   }
   if (vars === null || typeof vars !== 'object') throw new TypeError('Expected vars to be an object');
+  if (funcs === null || typeof funcs !== 'object') throw new TypeError('Expected funcs to be an object');
   checkNumber(tolerance, 'tolerance');
   for (const name of required) checkNumber(options[name], `"${name}"`);
   const ast = toExpression(source);
   const f = (x) => {
     const scope = Object.assign(Object.create(null), vars);
     scope[variable] = x;
-    return evaluate(ast, scope);
+    return evaluate(ast, scope, funcs);
   };
-  return { ast, f, variable, tolerance };
+  return { ast, f, variable, tolerance, funcs };
 }
 
 function bisectCore(f, a, b, fa, tolerance, maxIterations) {
@@ -129,14 +131,14 @@ export function bisect(source, options = {}) {
 
 /** Finds a root from a starting guess with Newton's method, using the symbolic derivative. */
 export function newton(source, options = {}) {
-  const { ast, f, variable, tolerance } = prepare(source, options, ['guess']);
+  const { ast, f, variable, tolerance, funcs } = prepare(source, options, ['guess']);
   const maxIterations = options.maxIterations ?? 100;
   const df = differentiate(ast, variable);
   const { vars = {} } = options;
   const slope = (x) => {
     const scope = Object.assign(Object.create(null), vars);
     scope[variable] = x;
-    return evaluate(df, scope);
+    return evaluate(df, scope, funcs);
   };
   let x = options.guess;
   for (let i = 0; i < maxIterations; i++) {

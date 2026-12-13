@@ -1,5 +1,6 @@
 // Sampling, tables and ASCII plots of expressions.
 //
+//   (all accept vars: values of other variables, funcs: user-defined functions)
 //   sample(src, { from, to, steps })          [{ x, y }] with y = null where undefined
 //   table(src, { from, to, steps })           aligned text table
 //   plot(src, { from, to, width, height })    ASCII graph with axes
@@ -32,20 +33,21 @@ function readRange(options) {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('Expected options to be an object');
   }
-  const { variable = 'x', vars = {} } = options;
+  const { variable = 'x', vars = {}, funcs = {} } = options;
   if (typeof variable !== 'string' || !NAME_RE.test(variable)) {
     throw new CalcError(`Invalid variable name ${JSON.stringify(variable)}`);
   }
   if (vars === null || typeof vars !== 'object') throw new TypeError('Expected vars to be an object');
+  if (funcs === null || typeof funcs !== 'object') throw new TypeError('Expected funcs to be an object');
   const from = checkFinite(options.from, '"from"');
   const to = checkFinite(options.to, '"to"');
   if (from >= to) throw new CalcError('Expected "from" to be less than "to"');
-  return { variable, vars, from, to };
+  return { variable, vars, funcs, from, to };
 }
 
 // Evaluates the expression at x; undefined points give null.
-function evaluator(source, variable, vars) {
-  const fn = compile(source);
+function evaluator(source, variable, vars, funcs) {
+  const fn = compile(source, { funcs });
   return (x) => {
     const scope = Object.assign(Object.create(null), vars);
     scope[variable] = x;
@@ -61,9 +63,9 @@ function evaluator(source, variable, vars) {
 
 /** Evaluates the expression at steps + 1 evenly spaced points from `from` to `to`. */
 export function sample(source, options = {}) {
-  const { variable, vars, from, to } = readRange(options);
+  const { variable, vars, funcs, from, to } = readRange(options);
   const steps = checkInteger(options.steps ?? 100, '"steps"', 1);
-  const f = evaluator(source, variable, vars);
+  const f = evaluator(source, variable, vars, funcs);
   return Array.from({ length: steps + 1 }, (_, i) => {
     const x = i === steps ? to : from + ((to - from) * i) / steps;
     return { x, y: f(x) };
@@ -94,10 +96,10 @@ export function table(source, options = {}) {
  * footer line with the x and y ranges. Trailing spaces are trimmed.
  */
 export function plot(source, options = {}) {
-  const { variable, vars, from, to } = readRange(options);
+  const { variable, vars, funcs, from, to } = readRange(options);
   const width = checkInteger(options.width ?? 60, '"width"', 2, MAX_SIZE);
   const height = checkInteger(options.height ?? 20, '"height"', 2, MAX_SIZE);
-  const f = evaluator(source, variable, vars);
+  const f = evaluator(source, variable, vars, funcs);
 
   const ys = Array.from({ length: width }, (_, i) => f(i === width - 1 ? to : from + ((to - from) * i) / (width - 1)));
   const finite = ys.filter((y) => y !== null);

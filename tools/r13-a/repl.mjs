@@ -6,6 +6,7 @@
 //   f(x) = x * 2     define a function
 //   !! / !n          re-run the previous / n-th history entry
 //   :help :vars :history :quit
+//   :fmt :d :solve :table :plot   (see tools.mjs)
 //
 // Start with --exact for exact rational arithmetic: results are fractions such as
 // 1/3 instead of rounded floating point numbers.
@@ -16,6 +17,7 @@
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { TOOL_COMMANDS, runTool } from './tools.mjs';
 import { Calculator, BUILTIN_FUNCTIONS, CalcError, Fraction, evaluate, parse, parseStatement } from './calc.mjs';
 
 const ASSIGN_RE = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/s;
@@ -33,6 +35,14 @@ const HELP = [
   '  :vars             list variables and functions',
   '  :history          list previous inputs',
   '  :quit             exit (also :q and :exit)',
+  'Analysis commands (expression first, then ";"-separated clauses; floating point):',
+  '  :fmt <expr>                           print the expression in normalized form',
+  '  :d <expr> [; wrt <var>]               symbolic derivative (default variable x)',
+  '  :solve <eq> ; near <guess>            one root by Newton\'s method; <eq> may be "lhs = rhs"',
+  '  :solve <eq> ; in <from> <to>          every root in an interval',
+  '  :table <expr> [; in a b] [; steps n]  values over an interval (default -10 to 10)',
+  '  :plot <expr> [; in a b] [; size w h] [; y min max]   ASCII graph',
+  '  clauses may add "; wrt <var>"; your variables and functions are available',
 ];
 
 function format(value) {
@@ -125,6 +135,17 @@ export class Repl {
       case ':q':
       case ':exit':
         result.quit = true;
+        break;
+      case ':fmt':
+      case ':d':
+      case ':solve':
+      case ':table':
+      case ':plot':
+        try {
+          result.out.push(...runTool(name.slice(1), text.slice(name.length).trim(), this.calculator));
+        } catch (error) {
+          result.err.push(`error: ${error.message}`);
+        }
         break;
       default:
         result.err.push(`error: unknown command "${name}" (try :help)`);

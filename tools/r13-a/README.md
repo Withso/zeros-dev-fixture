@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
@@ -365,6 +366,8 @@ newton('x^x - 2', { guess: 1.5 });         // throws: Cannot differentiate
 | `table(src, options)` | `steps` (default 10), `digits` (default 6) | A right-aligned text table; undefined points read `undefined` |
 | `plot(src, options)` | `width` (60), `height` (20), `yMin`, `yMax` | An ASCII graph, one column per sample |
 
+`sample`, `table`, `plot`, `bisect`, `newton` and `findRoots` also accept `funcs`, a table of user-defined functions in the same `{ params, body }` form as `evaluate` (`newton` cannot differentiate a function call that depends on the variable, but may use calls that do not).
+
 A point is undefined when the expression cannot be evaluated there: division by zero, `sqrt` of a negative number, an overflow and so on. Values are rounded to `digits` significant digits for display only.
 
 ```js
@@ -504,6 +507,59 @@ node tools/r13-a/repl.mjs --exact    # exact fractions
 | `:history` | Lists previous inputs, numbered from 1; commands are not recorded |
 | `:help` | Prints a summary of all of this |
 | `:quit` | Exits (also `:q` and `:exit`; end of input exits too) |
+
+### Analysis commands
+
+The REPL also exposes the pretty-printer, derivatives, solver, tables and plots. The expression comes first, then `;`-separated clauses (the semicolon keeps clause words such as `in` or `size` from clashing with your variable names). Your variables and functions are available inside these expressions, and the numeric commands use floating point even with `--exact`.
+
+| Command | Clauses | Output |
+| --- | --- | --- |
+| `:fmt <expr>` | none | the expression (or definition) in normalized form |
+| `:d <expr>` | `wrt <var>` | the symbolic derivative, by `x` unless told otherwise |
+| `:solve <expr or equation>` | `near <guess>` or `in <from> <to>`; `wrt <var>` | one root by Newton's method, or every root in the interval (`no roots in [a, b]` if none) |
+| `:table <expr>` | `in <from> <to>`, `steps <n>`, `wrt <var>` | a table; defaults are `-10` to `10` in 10 steps |
+| `:plot <expr>` | `in <from> <to>`, `size <w> <h>`, `y <min> <max>`, `wrt <var>` | an ASCII graph; defaults are `-10` to `10`, 60 x 20 |
+
+These commands are not recorded in the history and do not change `ans`. Clause errors are reported as `error: ...` like any other (an unknown clause, a missing or non-numeric value, a clause given twice, `near` together with `in`).
+
+```repl
+> :fmt 1+2*(3)
+1 + 2 * 3
+> :d x^3
+3 * x ^ 2
+> :d x*y ; wrt y
+x
+> a = 3
+a = 3
+> :solve a*x = 6 ; near 1
+x = 2
+> f(x) = x^2 - 2
+defined f(x)
+> :solve f(x) = 0 ; in 0 2
+x = 1.41421356237
+> :solve x^2 = 4 ; in -5 5
+x = -2
+x = 2
+> :solve x^2 + 1 ; in -5 5
+no roots in [-5, 5]
+> :table f(x) ; in 0 2 ; steps 2
+x | f(x)
+--+-----
+0 |   -2
+1 |   -1
+2 |    2
+> :plot x ; in -2 2 ; size 5 5 ; y -2 2
+  | *
+  |*
+--*--
+ *|
+* |
+x: -2 .. 2   y: -2 .. 2
+> :d x ; wrt
+error: Clause "wrt" expects 1 value but got 0
+> :solve x
+error: Expected "near <guess>" or "in <from> <to>"
+```
 
 With `--exact` every result is a fraction in lowest terms, with the rules from [Exact mode](#exact-mode); `ans`, variables and `:vars` hold fractions too. Any other option is an error (exit code 1).
 
