@@ -117,3 +117,33 @@ test("sqrt returns exact roots, null for irrational ones, and rejects negatives"
   assert.equal(r(8n, 9n).sqrt(), null);
   assert.throws(() => r(-4n).sqrt(), RangeError);
 });
+
+test("approximate recognizes simple fractions, including negative ones, integers and zero", () => {
+  const cases = [
+    [0.5, "1/2"], [0.1, "1/10"], [1 / 3, "1/3"], [0.16666666666666666, "1/6"], [-2.75, "-11/4"],
+    [7, "7"], [0, "0"], [-0.125, "-1/8"], [1 / 120, "1/120"], [22 / 7, "22/7"], [1e15, "1000000000000000"],
+  ];
+  for (const [value, expected] of cases) {
+    assert.equal(show(Rational.approximate(value)), expected, String(value));
+  }
+});
+
+test("approximate gives up on irrationals and on denominators above the limit", () => {
+  for (const value of [Math.PI, Math.E, Math.SQRT2, Math.log(2)]) {
+    assert.equal(Rational.approximate(value), null, String(value));
+  }
+  assert.equal(Rational.approximate(1 / 7, { maxDenominator: 5 }), null);
+  assert.equal(show(Rational.approximate(1 / 7, { maxDenominator: 10 })), "1/7");
+  assert.equal(Rational.approximate(0.0001, { maxDenominator: 10 }), null);
+});
+
+test("approximate honours the tolerance and validates its arguments", () => {
+  assert.equal(show(Rational.approximate(0.333, { tolerance: 1e-2 })), "1/3");
+  assert.equal(show(Rational.approximate(0.333)), "333/1000"); // a genuine fraction with a small denominator
+  assert.throws(() => Rational.approximate(NaN), RangeError);
+  assert.throws(() => Rational.approximate(Infinity), RangeError);
+  assert.throws(() => Rational.approximate("0.5"), TypeError);
+  assert.throws(() => Rational.approximate(0.5, { maxDenominator: 0 }), TypeError);
+  assert.throws(() => Rational.approximate(0.5, { maxDenominator: 1.5 }), TypeError);
+  assert.throws(() => Rational.approximate(0.5, { tolerance: 0 }), TypeError);
+});

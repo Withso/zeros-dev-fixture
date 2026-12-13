@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
 | `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
+| `taylor.mjs` | `taylor`: Taylor polynomials of expressions |
 | `plot.mjs` | `plot`: draws an expression as an ASCII graph |
 | `numeric.mjs` | `findRoot` and `integrate`: root finding and definite integrals of expressions |
 | `format.mjs` | `format`: pretty-printer from AST (or source) back to text with minimal parentheses |
@@ -160,6 +161,7 @@ calc(42)                   // throws TypeError
 - `derivative(astOrSource, variable = "x")`: the symbolic derivative as an AST (see below).
 - `findRoot(astOrSource, options)` and `integrate(astOrSource, variable, a, b, options)`: numeric root finding and integration (see below).
 - `plot(astOrSource, options)`: an ASCII graph as a string (see below).
+- `taylor(astOrSource, options)`: a Taylor polynomial as an AST (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -173,6 +175,57 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## Taylor series
+
+`taylor(expr, options)` returns the Taylor polynomial around a point as an AST (use `format` for text). The
+k-th coefficient is `f^(k)(point) / k!`, found by differentiating symbolically and evaluating at the point.
+Evaluation is exact when the expression allows it; otherwise it is done in floating point and every value that
+is a simple fraction is recognized as one (with `Rational.approximate`), so `sin(x)` gives `x^3/6` rather than
+`0.1666...`. Other values print as decimals rounded to 12 significant digits, and floating-point values below
+1e-12 count as zero.
+
+```js
+const t = (src, options) => format(taylor(src, options));
+t("sin(x)", { order: 7 })                    // => "x - x^3/6 + x^5/120 - x^7/5040"
+t("cos(x)", { order: 4 })                    // => "1 - x^2/2 + x^4/24"
+t("exp(x)", { order: 4 })                    // => "1 + x + x^2/2 + x^3/6 + x^4/24"
+t("ln(1+x)", { order: 4 })                   // => "x - x^2/2 + x^3/3 - x^4/4"
+t("sqrt(1+x)", { order: 3 })                 // => "1 + x/2 - x^2/8 + x^3/16"
+t("1/(1-x)", { order: 4 })                   // => "1 + x + x^2 + x^3 + x^4"
+t("1/x", { point: 2, order: 3 })             // => "1/2 - (x - 2)/4 + (x - 2)^2/8 - (x - 2)^3/16"
+t("x^2", { point: -1, order: 2 })            // => "1 - 2*(x + 1) + (x + 1)^2"
+t("exp(x)", { point: 1, order: 1 })          // => "2.71828182846 + 2.71828182846*(x - 1)"
+t("x^3 - 2*x + 5", { order: 20 })            // => "5 - 2*x + x^3"
+t("a*x^2", { order: 2, vars: { a: 3 } })     // => "3*x^2"
+calc(t("sin(x)", { order: 9 }), { x: 0.7 }).toFixed(7)   // => "0.6442177"
+```
+
+Options: `variable` (default `"x"`), `point` (0), `order` (5, from 0 to 20), `vars` and `funcs`. Terms with a zero
+coefficient are left out, and a polynomial stops at its own degree. Expressions that cannot be differentiated
+(`min`, `max`, user-defined functions) or are not defined at the point (`ln(x)` at 0, `1/x` at 0) throw a
+`CalcError`; bad options throw a `TypeError`.
+
+```js
+taylor("ln(x)")                  // throws /ln of a non-positive number/
+taylor("min(x, 1)")              // throws /Cannot differentiate a call to "min"/
+taylor("x", { order: 21 })       // throws TypeError
+```
+
+In the REPL, `:taylor NAME POINT ORDER EXPR` prints the polynomial; the point is a number literal:
+
+```repl
+> :taylor x 0 5 sin(x)
+x - x^3/6 + x^5/120
+> :taylor x 2 3 1/x
+1/2 - (x - 2)/4 + (x - 2)^2/8 - (x - 2)^3/16
+> :set a 3
+a = 3
+> :taylor x 0 2 a*x^2
+3*x^2
+> :taylor x 0 3 ln(x)
+error: ln of a non-positive number
 ```
 
 ## Plotting
@@ -408,6 +461,9 @@ exact("1/0")            // throws /Division by zero/
 exact("x", { x: "1" })  // throws /not an exact number/
 ```
 
+`Rational.approximate(x, { maxDenominator = 10000, tolerance = 1e-12 })` finds the simple fraction equal to a
+number, or `null`: `0.16666666666666666` is `1/6`, but `Math.PI` is `null`.
+
 `Rational` can also be used directly (it is exported from `calc.mjs` and `rational.mjs`):
 
 ```js
@@ -418,6 +474,8 @@ Rational.from(0.1).toString()                // => "1/10"
 third.compare(0.5)                           // => -1
 new Rational(9n, 4n).sqrt().toString()       // => "3/2"
 new Rational(2n).sqrt()                      // => null
+Rational.approximate(0.16666666666666666).toString()  // => "1/6"
+Rational.approximate(Math.PI)                // => null
 third.toNumber()                             // => 1 / 3
 ```
 
@@ -446,6 +504,7 @@ Type an expression or a definition per line. Commands:
 | `:solve NAME [A, B] EXPR` | find a root of `EXPR` between `A` and `B` (bisection) |
 | `:int NAME [A, B] EXPR` | integrate `EXPR` over `NAME` from `A` to `B` |
 | `:plot NAME [A, B] EXPR` | draw `EXPR` over `NAME` from `A` to `B` as a 60 by 20 ASCII graph |
+| `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |

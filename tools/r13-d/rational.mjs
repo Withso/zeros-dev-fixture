@@ -71,6 +71,38 @@ export class Rational {
     return scale >= 0n ? new Rational(num * 10n ** scale) : new Rational(num, 10n ** -scale);
   }
 
+  // The simplest fraction equal to `value` up to `tolerance` (relative for values above 1),
+  // by continued fractions, with a denominator of at most `maxDenominator`; null when there
+  // is none. Recognizes 0.16666666666666666 as 1/6 but not Math.PI.
+  static approximate(value, { maxDenominator = 10_000, tolerance = 1e-12 } = {}) {
+    if (typeof value !== "number") throw new TypeError("expected a number");
+    if (!Number.isFinite(value)) throw new RangeError("Cannot approximate a non-finite number");
+    if (!Number.isInteger(maxDenominator) || maxDenominator < 1) {
+      throw new TypeError("expected maxDenominator to be a positive integer");
+    }
+    if (typeof tolerance !== "number" || !(tolerance > 0)) {
+      throw new TypeError("expected tolerance to be a positive number");
+    }
+    const x = Math.abs(value);
+    const bound = tolerance * Math.max(1, x);
+    const limit = BigInt(maxDenominator);
+    let [p0, q0, p1, q1] = [0n, 1n, 1n, 0n];
+    let rest = x;
+    for (let i = 0; i < 64; i++) {
+      const a = Math.floor(rest);
+      const p2 = BigInt(a) * p1 + p0;
+      const q2 = BigInt(a) * q1 + q0;
+      if (q2 > limit) return null;
+      [p0, q0, p1, q1] = [p1, q1, p2, q2];
+      if (Math.abs(x - Number(p1) / Number(q1)) <= bound) {
+        return new Rational(value < 0 ? -p1 : p1, q1);
+      }
+      if (rest === a) return null;
+      rest = 1 / (rest - a);
+    }
+    return null;
+  }
+
   get sign() {
     return this.num < 0n ? -1 : this.num > 0n ? 1 : 0;
   }

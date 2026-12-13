@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -22,6 +22,7 @@ Commands:
   :solve NAME [A, B] EXPR   find a root of EXPR between A and B (bisection)
   :int NAME [A, B] EXPR     integrate EXPR over NAME from A to B
   :plot NAME [A, B] EXPR    draw EXPR over NAME from A to B as an ASCII graph
+  :taylor NAME POINT ORDER EXPR   print the Taylor polynomial of EXPR around POINT
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -45,6 +46,8 @@ const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
 const NUMERIC_COMMAND = new RegExp(
   String.raw`^:(solve|int|plot)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:\[(.*)\]|(${NUMBER}))\s+(.+)$`,
 );
+
+const TAYLOR_COMMAND = new RegExp(String.raw`^:taylor\s+([A-Za-z_][A-Za-z0-9_]*)\s+(${NUMBER})\s+(\d+)\s+(.+)$`);
 
 export function formatNumber(n) {
   if (!Number.isFinite(n)) return String(n);
@@ -102,6 +105,13 @@ export function createSession({ exact = false } = {}) {
       err.push(`error: ${e.message}`);
     }
     return result();
+  }
+
+  // Numeric commands always work in floating point, even in exact mode.
+  function numericVars() {
+    return Object.fromEntries(
+      Object.entries(calculator.vars).map(([k, v]) => [k, v instanceof Rational ? v.toNumber() : v]),
+    );
   }
 
   function runCommand(line, out, err) {
@@ -197,10 +207,7 @@ export function createSession({ exact = false } = {}) {
           break;
         }
         try {
-          // Numeric commands always work in floating point, even in exact mode.
-          const vars = Object.fromEntries(
-            Object.entries(calculator.vars).map(([k, v]) => [k, v instanceof Rational ? v.toNumber() : v]),
-          );
+          const vars = numericVars();
           const funcs = calculator.funcs;
           const bound = (text) => {
             const value = evaluate(parse(text), vars, funcs);
@@ -220,6 +227,27 @@ export function createSession({ exact = false } = {}) {
             result = findRoot(expr, { variable: m[2], guess: Number(m[4]), vars, funcs });
           }
           out.push(formatNumber(result));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":taylor": {
+        const m = TAYLOR_COMMAND.exec(line);
+        if (!m) {
+          err.push("error: usage: :taylor NAME POINT ORDER EXPR");
+          break;
+        }
+        try {
+          const ast = taylor(m[4], {
+            variable: m[1],
+            point: Number(m[2]),
+            order: Number(m[3]),
+            vars: numericVars(),
+            funcs: calculator.funcs,
+          });
+          out.push(format(ast));
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);
