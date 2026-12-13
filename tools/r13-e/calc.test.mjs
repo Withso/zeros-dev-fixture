@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -716,11 +716,12 @@ describe('module layout', () => {
       import('./calculus.mjs'),
       import('./latex.mjs'),
       import('./numeric.mjs'),
+      import('./plot.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
       'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'NumericError',
       'ParseError', 'TokenizeError', 'calculate', 'derivative', 'differentiate', 'evaluate', 'findRoot', 'findRoots', 'format',
-      'integrate', 'latex', 'parse', 'simplify', 'toLatex', 'tokenize', 'unparse',
+      'integrate', 'latex', 'parse', 'plot', 'simplify', 'toLatex', 'tokenize', 'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
     assert.equal(calc.parse, parser.parse);
@@ -737,6 +738,7 @@ describe('module layout', () => {
     assert.equal(calc.integrate, numeric.integrate);
     assert.equal(calc.findRoot, numeric.findRoot);
     assert.equal(calc.findRoots, numeric.findRoots);
+    assert.equal(calc.plot, plotModule.plot);
     assert.equal(calc.NumericError, errors.NumericError);
     assert.equal(calc.differentiate, calculus.differentiate);
     assert.equal(calc.DifferentiationError, errors.DifferentiationError);

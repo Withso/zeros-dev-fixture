@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `plot.mjs` | `plot`: ASCII graphs of one or more expressions |
 | `numeric.mjs` | `integrate`, `findRoot`, `findRoots`: numerical integration and root finding |
 | `latex.mjs` | `toLatex`: syntax trees to LaTeX math source |
 | `calculus.mjs` | `simplify` and `differentiate`: symbolic simplification and derivatives of syntax trees |
@@ -347,6 +348,74 @@ integrate('1 / x', -1, 1)                        // throws EvaluationError: divi
 findRoot('x', { from: 2, to: 1 })                // throws RangeError: from must be less than to
 ```
 
+### ASCII plots
+
+`plot(expressions, options)` returns a text graph of one expression, or an array of expressions (strings or syntax trees), in a single variable (`x` unless you pass `{ variable }`). Each expression is sampled once per column, drawn with its own mark (`*`, `o`, `x`, `#`, `@`, then repeating), and steep stretches are filled in so the curve stays connected. The axes run through zero when zero is in range, the left labels give the top and bottom of the y range, the line below gives the x range, and a legend line is added when there is more than one expression.
+
+```js
+import { plot } from './calc.mjs';
+
+plot('x', { from: 0, to: 4, width: 5, height: 5 }).split('\n')   // => [ '4 |   *', '  |  *', '  | *', '  |*', '0 *----', '  0   4' ]
+plot('-x', { from: -2, to: 2, width: 5, height: 5 }).split('\n')   // => [ ' 2 * |', '    *|', '   --*--', '     |*', '-2   | *', '   -2  2' ]
+plot('3', { from: 0, to: 4, width: 5, height: 5, axes: false }).split('\n')   // => [ '4', '', '  *****', '', '2', '  0   4' ]
+plot(['x', 'x^2'], { from: 0, to: 2, width: 9, height: 5 }).split('\n').at(-1)   // => '  * x   o x^2'
+plot(['x', 'x^2'], { from: 0, to: 2, width: 9, height: 5, marks: ['A', 'B'] }).split('\n').at(-1)   // => '  A x   B x^2'
+plot('a * t', { variable: 't', vars: { a: 2 }, from: 0, to: 1, width: 5, height: 5 }) === plot('2 * x', { from: 0, to: 1, width: 5, height: 5 })   // => true
+```
+
+In the REPL, `:plot x^2 from -3 to 3` draws a 60-by-16 graph:
+
+```sh
+$ printf ':plot x^2 from -3 to 3\n' | node tools/r13-e/repl.mjs
+       9 *                             |                            *
+          *                            |                           *
+           *                           |                          *
+            *                          |                         *
+             *                         |                        *
+              **                       |                      **
+                *                      |                     *
+                 *                     |                    *
+                  **                   |                  **
+                    *                  |                 *
+                     **                |               **
+                       **              |             **
+                         **            |           **
+                           ***         |        ***
+                              ****     |    ****
+0.002585                          **********
+         -3                                                         3
+```
+
+Several expressions are separated by `;`, and variables you have assigned act as constants:
+
+```sh
+$ printf ':plot sin(x); cos(x) from -6 to 6\n' | node tools/r13-e/repl.mjs
+  0.999 o    ****                   oooo    ****                   o
+         o  *    *                 o  | o  *    *                 o
+          o*      *               o   |  o*      *               o
+          *o       *             o    |  *o       *             o
+         *  o       *           o     | *  o      *            o
+        *    o      *          o      |*   o       *          o
+             o       *         o      *     o       *        o
+        ------o-------*-------o-------*------o------*--------o------
+              o       *      o       *|      o       *      o
+               o       *     o      * |       o       *     o
+                o       *   o       * |        o      *    o       *
+                 o      *  o       *  |        o       *  o       *
+                 o       * o      *   |         o       *o       *
+                  o       o      *    |          o       o      *
+                   oo   oo *    *     |           oo   oo *    *
+-0.9999              ooo    ****      |             ooo    ****
+        -6                                                         6
+        * sin(x)   o cos(x)
+```
+
+Options: `from` and `to` (default `-10` and `10`), `width` and `height` (default `60` and `20`, each an integer from 2 to 500), `yMin` and `yMax` (default: fitted to the samples), `axes` (default `true`), `marks`, `vars`, `functions` and `variable`.
+
+- A point is left as a gap where the expression is undefined (`sqrt` of a negative, division by zero), not finite, or outside a fixed `yMin` / `yMax`. Poles such as `1 / x` flatten an automatic y range, so give `yMin` and `yMax` for them; with a fixed range the curve is not bridged across the pole.
+- A constant expression is drawn in a range of one either side of it.
+- An undefined variable or function throws `EvaluationError` instead of drawing an empty plot, `NumericError` is thrown when the expression is undefined everywhere in the range or is a function definition, and bad options throw `TypeError` or `RangeError`.
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -412,6 +481,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:fmt EXPR` | print `EXPR` in canonical form (see Pretty-printer) without evaluating it or changing any state |
 | `:integrate EXPR from A to B` | numeric definite integral over `x` (see Numerical integration and root finding); bounds may be expressions |
 | `:solve EQ` | one numeric root in `x` by Newton from 0; `:solve EQ near G` starts from `G`, and `:solve EQ from A to B` lists every root in `[A, B]` |
+| `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:latex EXPR` | print `EXPR` as LaTeX (see LaTeX output) |
 | `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
 | `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |

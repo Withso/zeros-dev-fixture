@@ -21,6 +21,7 @@ import {
   integrate,
   findRoot,
   findRoots,
+  plot,
   calculate,
   CalcError,
   BUILTIN_FUNCTIONS,
@@ -42,6 +43,7 @@ const helpLines = (exact) => [
   '  :history         list previous lines; re-run one with !N, or the last with !!',
   '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
   '  :latex EXPR      print EXPR as LaTeX math',
+  '  :plot EXPR [; EXPR2 ...] [from A to B]   ASCII graph in x (default -10 to 10); assigned variables act as constants',
   '  :integrate EXPR from A to B   numeric definite integral over x; variables you assigned act as constants',
   '  :solve EQ [near G | from A to B]   numeric root(s) in x: one root by Newton from G (default 0), or all roots in [A, B]',
   '  :simplify EXPR   fold constants and apply identities, e.g. 2*(3*x) + 0 -> 6 * x',
@@ -121,6 +123,18 @@ export function createSession({ exact = false } = {}) {
     return asUserError(() => format(findRoot(near ? near[1] : source, near ? { ...options, guess: bound(near[2]) } : options)));
   }
 
+  function plotText(source) {
+    const range = RANGE.exec(source);
+    const expressions = (range ? range[1] : source).split(';').map((part) => part.trim()).filter(Boolean);
+    if (expressions.length === 0) throw new CalcError('usage: :plot <expression> [; <expression> ...] [from <a> to <b>]');
+    const options = { vars: numericVars(), functions, width: 60, height: 16 };
+    if (range) {
+      options.from = bound(range[2]);
+      options.to = bound(range[3]);
+    }
+    return asUserError(() => plot(expressions, options));
+  }
+
   function listVars(out) {
     const names = Object.keys(vars).sort();
     const fnNames = [...definitions.keys()].sort();
@@ -190,6 +204,9 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':solve':
           textCommand(command, line, ':solve <expression or equation> [near <guess> | from <a> to <b>]', solveText, out, err);
+          break;
+        case ':plot':
+          textCommand(command, line, ':plot <expression> [; <expression> ...] [from <a> to <b>]', plotText, out, err);
           break;
         case ':latex':
           textCommand(command, line, ':latex <expression>', latexSource, out, err);
