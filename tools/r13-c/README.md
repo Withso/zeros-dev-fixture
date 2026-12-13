@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `series.mjs` | Exact sums and products of expressions, closed-form polynomial sums, geometric/arithmetic series, linear recurrences |
 | `cfrac.mjs` | Exact continued fractions: expansion, convergents, best approximations, `sqrt` periods and Pell equations |
 | `bases.mjs` | Number bases 2-36 with repeating digits (`toBase`, `fromBase`) and bit operations (`bits`) |
 | `regression.mjs` | Exact least-squares `fit` (any degree up to 20), `covariance`, `correlation`, `parsePoints` |
@@ -792,6 +793,66 @@ pell(4);                         // throws RangeError: n must be a positive non-
 parseContinuedFraction('[1;]');  // throws SyntaxError: Invalid continued fraction "[1;]"
 ```
 
+## Series and recurrences (`series.mjs`)
+
+```js
+import { sumSeries, productSeries, closedFormSum, arithmeticSum, geometricSum } from './calc.mjs';
+import { recurrenceTerms, nthTerm, characteristicPolynomial } from './calc.mjs';
+```
+
+`sumSeries(expression, variable, from, to, { vars })` adds an expression over an integer range
+and `productSeries` multiplies it (an empty range gives 0 and 1). The terms are evaluated with
+the exact rational evaluator, so the results are `Fraction`s with no rounding. Ranges are limited
+to 2,000 terms and results to 100,000 bits.
+
+```js
+sumSeries('k^2', 'k', 1, 10).toString();                // => "385"
+sumSeries('1/(k*(k+1))', 'k', 1, 99).toString();        // => "99/100"
+sumSeries('k*m', 'k', 1, 4, { vars: { m: 2 } }).toString();  // => "20"
+productSeries('k', 'k', 1, 20).toString();              // => "2432902008176640000"
+productSeries('(k+1)/k', 'k', 1, 9).toString();         // => "10"
+```
+
+`closedFormSum(expression, variable = 'k')` finds the polynomial `S(n)` for the sum of a
+polynomial expression from 1 to `n` (by exact interpolation); `arithmeticSum(first, difference,
+terms)` and `geometricSum(first, ratio)` (the infinite sum, for `|ratio| < 1`) cover the two
+classic series.
+
+```js
+closedFormSum('k^2').toString('n');         // => "(1/3)*n^3 + (1/2)*n^2 + (1/6)*n"
+closedFormSum('k^3').toString('n');         // => "(1/4)*n^4 + (1/2)*n^3 + (1/4)*n^2"
+closedFormSum('2*k + 1').toString('n');     // => "n^2 + 2*n"
+arithmeticSum(1, 2, 10).toString();         // => "100"
+geometricSum(1, '1/2').toString();          // => "2"
+geometricSum(3, '-1/3').toString();         // => "9/4"
+```
+
+A linear recurrence `a(n) = c1*a(n-1) + c2*a(n-2) + ...` is given by its initial values and its
+coefficients. `recurrenceTerms(initial, coefficients, count)` lists the first terms as `Fraction`s,
+`nthTerm(initial, coefficients, index)` jumps to one term of an integer recurrence with matrix
+powers (a BigInt, even for index 100000), and `characteristicPolynomial(coefficients)` is
+`x^k - c1*x^(k-1) - ... - ck`.
+
+```js
+recurrenceTerms([0, 1], [1, 1], 10).map(String);      // => ["0","1","1","2","3","5","8","13","21","34"]
+recurrenceTerms([2, 1], [1, 1], 7).map(String);       // => ["2","1","3","4","7","11","18"]
+nthTerm([0, 1], [1, 1], 100).toString();              // => "354224848179261915075"
+nthTerm([2, 5], [5, -6], 40).toString();              // => "12157666558568556577"
+characteristicPolynomial([1, 1]).toString();          // => "x^2 - x - 1"
+characteristicPolynomial([5, -6]).toString();         // => "x^2 - 5*x + 6"
+```
+
+Bad ranges, counts and shapes are a `RangeError`; expressions that cannot be evaluated exactly
+keep their `CalcSyntaxError` / `CalcEvalError`:
+
+```js
+sumSeries('k', 'k', 1, 5000);                  // throws RangeError: At most 2000 terms are supported
+sumSeries('1/(k-2)', 'k', 1, 3);               // throws CalcEvalError: Division by zero
+geometricSum(1, 2);                            // throws RangeError: The series diverges (|ratio| must be less than 1)
+recurrenceTerms([0, 1], [1], 5);               // throws RangeError: Expected 1 initial values (one per coefficient), got 2
+nthTerm([0, 1], [1000000007, 1], 100000);      // throws RangeError: Term is too large to compute
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -826,6 +887,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:base number to base` / `:base text from base` | Convert between bases 2-36 (or `bin`, `oct`, `dec`, `hex`); fractions print repeating digits in parentheses, e.g. `1/6` is `0.1(6)` |
 | `:bits op a [b]` | Bit operations on integers (decimal, `0b`, `0o`, `0x`): `and`, `or`, `xor`, `shl`, `shr` take two; `not`, `popcount`, `untwos` take one; `twos a width` |
 | `:cf op argument` | Continued fractions: `expand 415/93`, `convergents 415/93`, `value [4; 2, 6, 7]`, `sqrt 23` (periodic), `approx 3.14159 max 1000` (best fraction with denominator up to the limit), `pell 61` |
+| `:series op ...` | Exact series: `sum expr for k from a to b`, `product expr for k from a to b`, `closed expr [for k]` (formula for the sum from 1 to n), `recur a0,a1 by c1,c2 term n` or `first n`, `geom first ratio` (infinite sum), `arith first difference terms` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1162,6 +1224,35 @@ error: n must be a positive non-square integer
 error: terms after the first must be positive integers
 ```
 
+Series and recurrences with `:series`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:series sum k^2 for k from 1 to 10
+:series sum 1/(k*(k+1)) for k from 1 to 99
+:series product k for k from 1 to 20
+:series closed k^2
+:series closed 2*j+1 for j
+:series recur 0,1 by 1,1 first 10
+:series recur 0,1 by 1,1 term 100
+:series geom 1 1/2
+:series arith 1 2 10
+:series geom 1 2
+:series sum k
+EOF
+385
+99/100
+2432902008176640000
+S(n) = (1/3)*n^3 + (1/2)*n^2 + (1/6)*n
+S(n) = n^2 + 2*n
+0, 1, 1, 2, 3, 5, 8, 13, 21, 34
+354224848179261915075
+2
+100
+error: The series diverges (|ratio| must be less than 1)
+error: usage: :series sum <expression> for <name> from <a> to <b>
+```
+
 Exact mode:
 
 ```
@@ -1227,6 +1318,7 @@ Commands:
   :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)
   :bits op a [b]             and or xor not shl shr popcount twos untwos on integers
   :cf op arg                 continued fractions: expand convergents value sqrt approx pell
+  :series op ...             exact sums: sum product closed recur geom arith (see README)
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

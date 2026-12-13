@@ -17,6 +17,7 @@
 //   :base <number> to <base> | :base <text> from <base>
 //   :bits <op> <a> [<b>]
 //   :cf <expand|convergents|value|sqrt|approx|pell> <argument>
+//   :series <sum|product|closed|recur|geom|arith> ...
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -57,6 +58,14 @@ import {
   formatContinuedFraction,
   formatPeriodic,
   parseContinuedFraction,
+  sumSeries,
+  productSeries,
+  closedFormSum,
+  arithmeticSum,
+  geometricSum,
+  recurrenceTerms,
+  nthTerm,
+  characteristicPolynomial,
 } from './calc.mjs';
 
 const HELP = [
@@ -82,6 +91,7 @@ const HELP = [
   '  :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)',
   '  :bits op a [b]             and or xor not shl shr popcount twos untwos on integers',
   '  :cf op arg                 continued fractions: expand convergents value sqrt approx pell',
+  '  :series op ...             exact sums: sum product closed recur geom arith (see README)',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -177,6 +187,46 @@ function runCf(arg) {
       const a = /^(.*\S)\s+max\s+(\S+)$/s.exec(rest);
       if (!a) throw new Error('usage: :cf approx <number> max <denominator>');
       return [approximate(a[1], a[2]).toString()];
+    }
+  }
+}
+
+// ":series sum k^2 for k from 1 to 10", ":series closed k^2", ":series recur 0,1 by 1,1 term 30", ...
+function runSeries(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  const ops = ['sum', 'product', 'closed', 'recur', 'geom', 'arith'];
+  if (!m) throw new Error(`usage: :series <${ops.join('|')}> ...`);
+  const [, op, rest] = m;
+  if (!ops.includes(op)) throw new Error(`unknown series operation "${op}" (${ops.join(', ')})`);
+  const list = (text) => text.split(',').map((s) => s.trim());
+  switch (op) {
+    case 'sum':
+    case 'product': {
+      const r = /^(.*?)\s+for\s+([A-Za-z_]\w*)\s+from\s+(\S+)\s+to\s+(\S+)$/s.exec(rest);
+      if (!r) throw new Error(`usage: :series ${op} <expression> for <name> from <a> to <b>`);
+      return [(op === 'sum' ? sumSeries : productSeries)(r[1], r[2], r[3], r[4]).toString()];
+    }
+    case 'closed': {
+      const r = /^(.*?)(?:\s+for\s+([A-Za-z_]\w*))?$/s.exec(rest);
+      if (r[1].trim() === '') throw new Error('usage: :series closed <expression> [for <name>]');
+      return [`S(n) = ${closedFormSum(r[1].trim(), r[2] ?? 'k').toString('n')}`];
+    }
+    case 'recur': {
+      const r = /^(\S+)\s+by\s+(\S+)\s+(term|first)\s+(\S+)$/.exec(rest);
+      if (!r) throw new Error('usage: :series recur <a0,a1,...> by <c1,c2,...> <term|first> <n>');
+      const [initial, coefficients] = [list(r[1]), list(r[2])];
+      if (r[3] === 'term') return [nthTerm(initial, coefficients, r[4]).toString()];
+      return [recurrenceTerms(initial, coefficients, r[4]).join(', ')];
+    }
+    case 'geom': {
+      const parts = rest.split(/\s+/).filter(Boolean);
+      if (parts.length !== 2) throw new Error('usage: :series geom <first> <ratio>');
+      return [geometricSum(parts[0], parts[1]).toString()];
+    }
+    default: {
+      const parts = rest.split(/\s+/).filter(Boolean);
+      if (parts.length !== 3) throw new Error('usage: :series arith <first> <difference> <terms>');
+      return [arithmeticSum(...parts).toString()];
     }
   }
 }
@@ -421,6 +471,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':series': {
+          try {
+            out.push(...runSeries(line.slice(':series'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

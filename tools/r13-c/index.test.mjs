@@ -16,4 +16,5 @@ import './complex.test.mjs';
 import './regression.test.mjs';
 import './bases.test.mjs';
 import './cfrac.test.mjs';
+import './series.test.mjs';
 import './repl.test.mjs';
