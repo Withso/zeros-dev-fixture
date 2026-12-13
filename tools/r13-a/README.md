@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `formatting.mjs` | Exact radix expansions with repeating digits, Roman numerals, English words and ordinals |
 | `probability.mjs` | Exact binomial, hypergeometric and geometric probabilities, finite `Distribution`s, the normal distribution |
 | `complex.mjs` | `Complex`: exact complex numbers, `quadraticRoots`, `evaluateAt` |
 | `regression.mjs` | Covariance, correlation, `linearRegression`, exact `fitPolynomial` and `rSquared` |
@@ -837,6 +838,71 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Number formatting
+
+Exact conversions between numbers and text: radix expansions with repeating digits, Roman numerals, English words and ordinals.
+
+### Radix expansions
+
+`toRadix(value, base = 10)` writes a rational number exactly in any base from 2 to 36, with the repeating digits in parentheses; `fromRadix(text, base = 10)` reads that notation back to an exact `Fraction`. `value` may be anything `Fraction.from` accepts.
+
+```js
+import { toRadix, fromRadix, Fraction } from './calc.mjs';
+
+toRadix(Fraction.parse('1/3'));                    // => '0.(3)'
+toRadix(Fraction.parse('1/6'));                    // => '0.1(6)'
+toRadix(Fraction.parse('22/7'));                   // => '3.(142857)'
+toRadix(Fraction.parse('-25/2'));                  // => '-12.5'
+toRadix(255, 16);                                  // => 'ff'
+toRadix(Fraction.parse('5/6'), 2);                 // => '0.1(10)'
+toRadix(Fraction.parse('-1/10'), 2);               // => '-0.0(0011)'
+fromRadix('0.(3)').toString();                     // => '1/3'
+fromRadix('0.1(6)').toString();                    // => '1/6'
+fromRadix('0.(9)').toString();                     // => '1'
+fromRadix('-ff.8', 16).toString();                 // => '-511/2'
+fromRadix('0.11(01)', 2).toString();               // => '5/6'
+fromRadix('12', 2);                                // throws: Invalid digit "2" for base 2
+toRadix(1, 37);                                    // throws: base from 2 to 36
+```
+
+The expansion is as short as possible: it never prints `(0)` or `(9)`. A period longer than 10000 digits (adjustable with `{ maxDigits }`) throws `RangeError`. `fromRadix` accepts an optional sign, digits (either case), an optional `.` with fixed digits and then a `(repeating)` part, and rejects anything else with `SyntaxError`.
+
+### Roman numerals
+
+```js
+import { toRoman, fromRoman } from './calc.mjs';
+
+toRoman(1994);                                     // => 'MCMXCIV'
+toRoman(2024);                                     // => 'MMXXIV'
+toRoman(3999);                                     // => 'MMMCMXCIX'
+fromRoman('mcmxciv');                              // => 1994
+fromRoman('XLII');                                 // => 42
+fromRoman('IIII');                                 // throws: Invalid Roman numeral
+toRoman(4000);                                     // throws: from 1 to 3999
+```
+
+`toRoman` takes an integer from 1 to 3999. `fromRoman` ignores case and surrounding spaces but accepts only the canonical spelling, so `IIII`, `IC` and `VX` are `SyntaxError`s.
+
+### Words and ordinals
+
+```js
+import { toWords, toOrdinal } from './calc.mjs';
+
+toWords(0);                                        // => 'zero'
+toWords(21);                                       // => 'twenty-one'
+toWords(1234);                                     // => 'one thousand two hundred thirty-four'
+toWords(100005);                                   // => 'one hundred thousand five'
+toWords(-7);                                       // => 'minus seven'
+toWords(10n ** 33n);                               // => 'one decillion'
+toOrdinal(1);                                      // => '1st'
+toOrdinal(12);                                     // => '12th'
+toOrdinal(22);                                     // => '22nd'
+toOrdinal(113);                                    // => '113th'
+toWords(10n ** 36n);                               // throws: below 10^36
+```
+
+`toWords` accepts integers of any form `number-theory` takes (numbers, BigInts, digit strings) with a magnitude below 10^36, and writes no "and" (`one hundred one`). `toOrdinal` appends `st`, `nd`, `rd` or `th`, treating 11, 12 and 13 (and 111, 112, 113 ...) as `th`.
 
 ## Probability
 
