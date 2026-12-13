@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `combinatorics.mjs` | Lazy permutations, combinations and partitions; exact Stirling, Bell, Catalan numbers; permutation ranking |
 | `graph.mjs` | `Graph`: exact-weight shortest paths, spanning trees, components, topological order |
 | `geometry.mjs` | Exact plane geometry: `Point`, polygon area and centroid, convex hull, point in polygon, intersections, circumcircle |
 | `formatting.mjs` | Exact radix expansions with repeating digits, Roman numerals, English words and ordinals |
@@ -840,6 +841,93 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Combinatorics
+
+Lazy enumeration of arrangements and exact counting. The enumerators are generators that produce each result as a fresh array in a fixed, documented order, so they are cheap to start and safe to stop early (`permutations` of 20 items is fine as long as you do not ask for all of them). The counting functions return BigInts and accept BigInts, safe-integer numbers or digit strings.
+
+### Enumeration
+
+```js
+import { permutations, combinations, combinationsWithReplacement, cartesianProduct, powerSet } from './calc.mjs';
+
+[...permutations([1, 2, 3])].map((p) => p.join(''));                  // => ['123', '132', '213', '231', '312', '321']
+[...permutations(['a', 'b', 'c'], 2)].map((p) => p.join(''));         // => ['ab', 'ac', 'ba', 'bc', 'ca', 'cb']
+[...combinations(['a', 'b', 'c', 'd'], 2)].map((p) => p.join(''));    // => ['ab', 'ac', 'ad', 'bc', 'bd', 'cd']
+[...combinationsWithReplacement([1, 2, 3], 2)].map((p) => p.join(''));   // => ['11', '12', '13', '22', '23', '33']
+[...cartesianProduct([1, 2], ['a', 'b'])];                            // => [[1, 'a'], [1, 'b'], [2, 'a'], [2, 'b']]
+[...powerSet([1, 2, 3])].map((s) => `{${s}}`);                        // => ['{}', '{1}', '{2}', '{3}', '{1,2}', '{1,3}', '{2,3}', '{1,2,3}']
+[...permutations([1, 2], 3)];                                         // => []
+[...permutations([1, 2], -1)];                                        // throws: non-negative integer
+```
+
+- `permutations(items, k = items.length)` yields ordered selections of `k` items, ordered by position (the items themselves are never compared, so any values work, and equal values are treated as different items).
+- `combinations(items, k)` yields unordered selections in the original order; `combinationsWithReplacement` lets an item be chosen repeatedly.
+- `cartesianProduct(...lists)` yields one item from each list, with the last list varying fastest. With no lists it yields one empty tuple; with an empty list it yields nothing.
+- `powerSet(items)` yields all `2^n` subsets, smallest first.
+- Asking for more items than exist (`k > n`) yields nothing, and `k = 0` yields one empty selection. A non-array or a non-integer `k` throws `TypeError` or `RangeError`.
+
+```js
+import { multisetPermutations, integerPartitions } from './calc.mjs';
+
+[...multisetPermutations(['a', 'a', 'b'])].map((p) => p.join(''));    // => ['aab', 'aba', 'baa']
+[...integerPartitions(5)].map((p) => p.join('+'));                    // => ['5', '4+1', '3+2', '3+1+1', '2+2+1', '2+1+1+1', '1+1+1+1+1']
+[...integerPartitions(0)];                                            // => [[]]
+```
+
+`multisetPermutations(items)` lists each distinct ordering once when items repeat (values are matched like `Map` keys, and ordered by first appearance). `integerPartitions(n)` yields the ways to write `n` as a sum of positive integers, largest part first, in descending lexicographic order.
+
+### Counting
+
+```js
+import { permutationCount, multinomial, stirling1, stirling2, bell, catalan, derangements, partitionCount } from './calc.mjs';
+
+permutationCount(5, 2);                           // => 20n
+permutationCount(3, 5);                           // => 0n
+multinomial([2, 1, 1]);                           // => 12n
+stirling2(5, 2);                                  // => 15n
+stirling1(5, 2);                                  // => 50n
+bell(5);                                          // => 52n
+bell(25);                                         // => 4638590332229999353n
+catalan(10);                                      // => 16796n
+derangements(6);                                  // => 265n
+partitionCount(100);                              // => 190569292n
+partitionCount(1000);                             // => 24061467864032622473692149727991n
+bell(5000);                                       // throws: limited to 2000
+```
+
+| Function | Counts |
+| --- | --- |
+| `permutationCount(n, k = n)` | ordered selections of `k` from `n`: `n! / (n - k)!` |
+| `multinomial([k1, k2, ...])` | arrangements of a multiset with those multiplicities |
+| `stirling2(n, k)` | ways to split `n` labelled items into `k` non-empty groups |
+| `stirling1(n, k)` | (unsigned) permutations of `n` items with exactly `k` cycles |
+| `bell(n)` | ways to partition `n` labelled items into groups (the sum of row `n` of `stirling2`) |
+| `catalan(n)` | `C(2n, n) / (n + 1)`: balanced bracket strings, binary trees, ... |
+| `derangements(n)` | permutations of `n` items with no item left in place |
+| `partitionCount(n)` | integer partitions of `n` (Euler's pentagonal recurrence) |
+
+The `O(n^2)` tables (`stirling1`, `stirling2`, `bell`) accept `n` up to 2000, and `partitionCount` up to 20000; larger values throw `RangeError`.
+
+### Ranking permutations
+
+`permutationRank` gives the 0-based position of a permutation of `0..n-1` in the lexicographic list of all `n!` permutations, `permutationUnrank` is its inverse, and `nextPermutation` steps to the following one. All three are exact for large `n`: the 20-item permutation at position 123456789012345678 is found without listing anything.
+
+```js
+import { permutationRank, permutationUnrank, nextPermutation } from './calc.mjs';
+
+permutationRank([2, 0, 1]);                       // => 4n
+permutationUnrank(3, 5);                          // => [2, 1, 0]
+permutationUnrank(5, 0);                          // => [0, 1, 2, 3, 4]
+permutationRank(permutationUnrank(20, 123456789012345678n));   // => 123456789012345678n
+nextPermutation([1, 2, 3]);                       // => [1, 3, 2]
+nextPermutation(['a', 'c', 'b']);                 // => ['b', 'a', 'c']
+nextPermutation([3, 2, 1]);                       // => null
+permutationRank([0, 0, 1]);                       // throws: permutation of 0..2
+permutationUnrank(3, 6);                          // throws: below 3! = 6
+```
+
+`nextPermutation` compares items with `<` and `>` (numbers or strings), leaves its argument alone, and returns `null` after the last permutation; with repeated items it steps through the distinct arrangements. `permutationRank` and `permutationUnrank` take at most 2000 items and throw `RangeError` for an invalid permutation or a rank of `n!` or more.
 
 ## Graphs
 
