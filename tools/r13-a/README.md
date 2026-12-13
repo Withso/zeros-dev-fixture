@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `probability.mjs` | Exact binomial, hypergeometric and geometric probabilities, finite `Distribution`s, the normal distribution |
 | `complex.mjs` | `Complex`: exact complex numbers, `quadraticRoots`, `evaluateAt` |
 | `regression.mjs` | Covariance, correlation, `linearRegression`, exact `fitPolynomial` and `rSquared` |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
@@ -836,6 +837,79 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Probability
+
+Discrete probabilities are exact `Fraction`s. A probability argument may be a number, a decimal string, a `'1/6'`-style string or a `Fraction`, and must be between 0 and 1 (`RangeError` otherwise). Counts must be integers (`n` is limited to 5000).
+
+```js
+import { binomialPmf, binomialCdf, hypergeometricPmf, geometricPmf, geometricCdf } from './calc.mjs';
+
+binomialPmf(10, 3, '1/2').toString();            // => '15/128'
+binomialCdf(10, 3, '1/2').toString();            // => '11/64'
+binomialPmf(5, 0, 0.1).toString();               // => '59049/100000'
+hypergeometricPmf(52, 4, 5, 2).toString();       // => '2162/54145'
+geometricPmf(3, '1/6').toString();               // => '25/216'
+geometricCdf(3, '1/6').toString();               // => '91/216'
+binomialPmf(5, 1, '3/2');                        // throws: between 0 and 1
+```
+
+- `binomialPmf(n, k, p)` / `binomialCdf(n, k, p)`: successes among `n` independent trials, `P(X = k)` and `P(X <= k)`.
+- `hypergeometricPmf(population, successes, draws, k)`: `k` successes when drawing without replacement. Impossible draws give 0.
+- `geometricPmf(k, p)` / `geometricCdf(k, p)`: the first success happens on trial `k` (counting from 1) / by trial `k`.
+
+### Distributions
+
+`Distribution` is an immutable finite distribution built from `[value, probability]` pairs. Equal values are merged, zero probabilities dropped, the outcomes sorted, and the probabilities must sum to exactly 1 (`RangeError` otherwise).
+
+```js
+import { Distribution } from './calc.mjs';
+
+const die = Distribution.die(6);
+die.pmf(4).toString();                          // => '1/6'
+die.cdf(3).toString();                          // => '1/2'
+die.quantile('1/2').toString();                 // => '3'
+die.mean().toString();                          // => '7/2'
+die.variance().toString();                      // => '35/12'
+die.expectation((x) => x.mul(x)).toString();    // => '91/6'
+const twoDice = die.convolve(die);
+twoDice.pmf(7).toString();                      // => '1/6'
+twoDice.toString().slice(0, 29);                // => '2: 1/36, 3: 1/18, 4: 1/12, 5:'
+die.repeat(4).mean().toString();                // => '14'
+Distribution.bernoulli('1/3').repeat(6).toString() === Distribution.binomial(6, '1/3').toString();   // => true
+new Distribution([[1, '1/2']]);                 // throws: sum to 1
+```
+
+| Member | Result |
+| --- | --- |
+| `new Distribution(pairs)` | from `[value, probability]` pairs |
+| `Distribution.uniform(values)`, `.die(sides = 6)`, `.bernoulli(p)`, `.binomial(n, p)` | common distributions |
+| `d.support`, `d.outcomes` | the values / the `[value, probability]` pairs |
+| `d.pmf(x)`, `d.cdf(x)` | `P(X = x)` and `P(X <= x)` as `Fraction`s |
+| `d.quantile(p)` | the smallest value whose cdf is at least `p` (`0 < p <= 1`) |
+| `d.expectation(fn)`, `d.mean()`, `d.variance()` | exact `Fraction`s (`fn` takes and returns exact values) |
+| `d.stddev()` | the standard deviation as a floating-point number |
+| `d.convolve(other)`, `d.repeat(n)` | the distribution of a sum of independent copies |
+| `d.sample(u)` | the outcome at `u` in `[0, 1)` as a number; pass `Math.random()` to draw a sample |
+
+### Normal distribution
+
+The normal functions use floating point (`mu` defaults to 0 and `sigma` to 1; `sigma` must be positive). `normalCdf` stays accurate in the far tails, so `normalCdf(-8)` is about `6.2e-16` rather than rounding to zero.
+
+```js
+import { normalPdf, normalCdf, normalQuantile } from './calc.mjs';
+
+normalCdf(0);                                    // => 0.5
+normalCdf(1.96).toFixed(6);                      // => '0.975002'
+normalCdf(12, 10, 2).toFixed(6);                 // => '0.841345'
+normalPdf(0).toFixed(6);                         // => '0.398942'
+normalQuantile(0.975).toFixed(6);                // => '1.959964'
+normalQuantile(0.975, 100, 15).toFixed(3);       // => '129.399'
+normalQuantile(1);                               // throws: strictly between 0 and 1
+normalCdf(1, 0, 0);                              // throws: positive
+```
+
+`normalQuantile(p)` inverts `normalCdf` by bisection, for `p` strictly between 0 and 1.
 
 ## Complex numbers
 

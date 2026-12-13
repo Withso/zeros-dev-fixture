@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   probability.mjs exact distributions (binomial, hypergeometric, Distribution) and the normal distribution
 //   complex.mjs    Complex: exact complex numbers, quadraticRoots, evaluateAt
 //   regression.mjs covariance, correlation, linearRegression, fitPolynomial, rSquared
 //   number-theory.mjs  gcd, primes, factorize, modular arithmetic, continued fractions
@@ -32,6 +33,9 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import {
+  Distribution, binomialCdf, binomialPmf, geometricCdf, geometricPmf, hypergeometricPmf, normalCdf, normalPdf, normalQuantile,
+} from './probability.mjs';
 import { Complex, evaluateAt, quadraticRoots } from './complex.mjs';
 import { correlation, covariance, fitPolynomial, linearRegression, rSquared } from './regression.mjs';
 import { Quantity, convert, describeUnit, formatValue } from './units.mjs';
@@ -45,6 +49,9 @@ export {
   binomial, chineseRemainder, continuedFraction, convergents, divisors, eulerPhi, extendedGcd, factorial, factorize,
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
+};
+export {
+  Distribution, binomialCdf, binomialPmf, geometricCdf, geometricPmf, hypergeometricPmf, normalCdf, normalPdf, normalQuantile,
 };
 export { Complex, evaluateAt, quadraticRoots };
 export { correlation, covariance, fitPolynomial, linearRegression, rSquared };
