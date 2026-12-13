@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `strings.mjs` | String algorithms (exported as `strings`): edit distance, LCS, KMP search, palindromes, anagrams, RLE, ciphers, suggestions |
 | `finance.mjs` | Exact interest, annuities, loan amortization, NPV/IRR (exported as `finance`) |
 | `graph.mjs` | `Graph`: BFS/DFS, exact Dijkstra, components, topological order, cycles, spanning trees, bipartite check |
 | `numerals.mjs` | Roman numerals, English number words (and back), ordinals, digit grouping |
@@ -1211,6 +1212,77 @@ finance.parseRate('5%/0');                   // throws RangeError: Cannot divide
 finance.irr([1, 2, 3]);                      // throws FinanceError: The cash flows need at least one positive and one negative value
 ```
 
+## String algorithms (`strings.mjs`)
+
+```js
+import { strings } from './calc.mjs';
+```
+
+`strings` is a namespace of text algorithms. Strings are compared by Unicode code points, and the
+quadratic ones (`levenshtein`, `editOperations`, `lcs`, ...) accept up to 2,000 characters.
+
+`levenshtein(a, b)` is the edit distance (insert, delete, replace); `damerauLevenshtein` also counts a
+swap of two adjacent characters as one edit. `editOperations(a, b)` returns a shortest edit script
+of `keep` / `replace` / `delete` / `insert` steps and `describeEdits` prints it.
+
+```js
+strings.levenshtein('kitten', 'sitting');                    // => 3
+strings.levenshtein('flaw', 'lawn');                          // => 2
+strings.damerauLevenshtein('teh', 'the');                     // => 1
+strings.levenshtein('teh', 'the');                            // => 2
+strings.describeEdits(strings.editOperations('kitten', 'sitting'));   // => "k→s, e→i, +g"
+strings.describeEdits(strings.editOperations('abc', 'abc'));  // => "(no edits)"
+```
+
+`lcs(a, b)` is a longest common subsequence, `longestCommonSubstring(a, b)` the longest shared run
+(`{ text, startA, startB }`) and `findAll(pattern, text)` lists every, possibly overlapping, match
+position with the Knuth-Morris-Pratt algorithm.
+
+```js
+strings.lcs('AGGTAB', 'GXTXAYB');                             // => "GTAB"
+strings.longestCommonSubstring('banana', 'ananas');           // => {"text":"anana","startA":1,"startB":0}
+strings.findAll('aa', 'aaaa');                                // => [0,1,2]
+strings.findAll('abc', 'ababcabc');                           // => [2,5]
+```
+
+`isPalindrome(text)` ignores case, spaces and punctuation (`{ strict: true }` compares exactly),
+`longestPalindrome(text)` finds the longest palindromic substring, `isAnagram(a, b)` compares letters
+and `anagramGroups(words)` collects the words that are anagrams of each other.
+
+```js
+strings.isPalindrome('A man, a plan, a canal: Panama');       // => true
+strings.isPalindrome('A b', { strict: true });                // => false
+strings.longestPalindrome('forgeeksskeegfor');                // => "geeksskeeg"
+strings.isAnagram('Dormitory', 'dirty room');                 // => true
+strings.anagramGroups(['listen', 'silent', 'enlist', 'google', 'gogole', 'cat']);   // => [["enlist","listen","silent"],["gogole","google"]]
+```
+
+`rle` and `unrle` do run-length coding (the text must not contain digits), `caesar(text, shift)` and
+`rot13` shift ASCII letters, and `vigenere(text, key, { decrypt })` uses a repeating key
+(non-letters pass through without advancing it). `closestMatches(word, candidates, { max,
+maxDistance })` suggests the nearest candidates, case-insensitively, nearest first.
+
+```js
+strings.rle('aaabcc');                                        // => "3a1b2c"
+strings.unrle('3a1b2c');                                      // => "aaabcc"
+strings.caesar('Hello, World!', 3);                           // => "Khoor, Zruog!"
+strings.rot13('Hello');                                       // => "Uryyb"
+strings.vigenere('ATTACKATDAWN', 'LEMON');                    // => "LXFOPVEFRNHR"
+strings.vigenere('LXFOPVEFRNHR', 'LEMON', { decrypt: true }); // => "ATTACKATDAWN"
+strings.closestMatches('integrte', ['integrate', 'differentiate', 'integer']);   // => ["integrate","integer"]
+```
+
+Bad input is a `TypeError` (not a string), `RangeError` (too long, empty pattern, bad key) or
+`SyntaxError` (invalid run-length text):
+
+```js
+strings.levenshtein('a'.repeat(2001), 'a');   // throws RangeError: a is longer than 2000 characters
+strings.findAll('', 'abc');                   // throws RangeError: pattern must not be empty
+strings.rle('a1');                            // throws RangeError: Run-length encoding here needs text without digits
+strings.unrle('3a1');                         // throws SyntaxError: Invalid run-length text "3a1" (expected pairs like 3a2b)
+strings.vigenere('x', 'k3');                  // throws RangeError: key must be a non-empty string of letters
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -1252,6 +1324,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:num op x` | Numerals: `roman` and `words` convert an integer to text or text back to a number; `ordinal n` prints `42nd (forty-second)`; `group n` inserts thousands separators |
 | `:graph op edges [; args]` | Graph algorithms on an edge list such as `a-b:2, b-c:3` or `a->b, b->c`: `path edges ; from to`, `bfs edges ; start`, `dfs edges ; start`, and `components`, `scc`, `topo`, `mst`, `cycle`, `bipartite` (no arguments) |
 | `:finance op args` | Loans and interest (rates like `5%` or `6%/12`): `fv`, `pv`, `pmt principal rate periods`, `balance principal rate periods paid`, `schedule principal rate periods [rows]`, `npv rate flows`, `irr flows`, `effective nominal m` |
+| `:text op a [; b]` | String algorithms: `distance`, `diff`, `lcs`, `substring`, `anagram` take two texts separated by `;`; `find pattern ; text`; `palindrome`, `rle`, `unrle`, `rot13` take one text; `caesar text ; shift`, `vigenere` / `unvigenere text ; key`; `suggest word ; candidates` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1797,6 +1870,35 @@ n  payment  interest  principal  balance
 error: The cash flows need at least one positive and one negative value
 ```
 
+Strings with `:text`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:text distance kitten ; sitting
+:text diff kitten ; sitting
+:text lcs AGGTAB ; GXTXAYB
+:text find aa ; aaaa
+:text palindrome A man, a plan, a canal: Panama
+:text palindrome babad
+:text rle aaabcc
+:text caesar Hello, World! ; 3
+:text vigenere ATTACKATDAWN ; LEMON
+:text suggest pln ; plot plan poly
+:text rle a1
+EOF
+3 (with swaps: 3)
+3 edits: k→s, e→i, +g
+"GTAB"
+3 matches at 0, 1, 2
+yes
+no (longest palindromic substring: "bab")
+3a1b2c
+Khoor, Zruog!
+LXFOPVEFRNHR
+plan
+error: Run-length encoding here needs text without digits
+```
+
 Exact mode:
 
 ```
@@ -1869,6 +1971,7 @@ Commands:
   :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)
   :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c
   :finance op args           loans and interest: fv pv pmt balance schedule npv irr effective, e.g. :finance pmt 200000 6%/12 360
+  :text op a [; b]           strings: distance diff lcs substring find palindrome anagram rle unrle caesar rot13 vigenere suggest
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

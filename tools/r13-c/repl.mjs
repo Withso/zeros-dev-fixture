@@ -24,6 +24,7 @@
 //   :num <roman|words|ordinal|group> <number or text>
 //   :graph <path|bfs|dfs|components|scc|topo|mst|cycle|bipartite> <edges> [; args]
 //   :finance <fv|pv|pmt|balance|schedule|npv|irr|effective> <arguments>
+//   :text <distance|diff|lcs|substring|find|palindrome|anagram|rle|unrle|caesar|rot13|vigenere|suggest> ...
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -86,6 +87,7 @@ import {
   formatGrouped,
   Graph,
   finance,
+  strings,
 } from './calc.mjs';
 
 const HELP = [
@@ -118,6 +120,7 @@ const HELP = [
   '  :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)',
   '  :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c',
   '  :finance op args           loans and interest: fv pv pmt balance schedule npv irr effective, e.g. :finance pmt 200000 6%/12 360',
+  '  :text op a [; b]           strings: distance diff lcs substring find palindrome anagram rle unrle caesar rot13 vigenere suggest',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -451,6 +454,60 @@ function runFinance(arg) {
   }
 }
 
+// ":text distance kitten ; sitting", ":text caesar Hello ; 3", ":text rot13 Hello", ":text suggest pln ; plot plan poly".
+function runText(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  // Each operation takes one text (the whole rest of the line) or two texts separated by ";".
+  const ops = {
+    distance: '<a> ; <b>', diff: '<a> ; <b>', lcs: '<a> ; <b>', substring: '<a> ; <b>', find: '<pattern> ; <text>',
+    palindrome: '<text>', anagram: '<a> ; <b>', rle: '<text>', unrle: '<text>', caesar: '<text> ; <shift>',
+    rot13: '<text>', vigenere: '<text> ; <key>', unvigenere: '<text> ; <key>', suggest: '<word> ; <candidate> <candidate> ...',
+  };
+  const names = Object.keys(ops).join('|');
+  if (!m) throw new Error(`usage: :text <${names}> <text> [; <text>]`);
+  const [, op, rest] = m;
+  if (!(op in ops)) throw new Error(`unknown text operation "${op}" (${names.replaceAll('|', ', ')})`);
+  const two = ops[op].includes(';');
+  const parts = two ? rest.split(';').map((p) => p.trim()) : [rest.trim()];
+  if (parts.length !== (two ? 2 : 1) || (!two && parts[0] === '') || (two && parts.join('') === '')) {
+    throw new Error(`usage: :text ${op} ${ops[op]}`);
+  }
+  const [a, b] = parts;
+  const yes = (v) => (v ? 'yes' : 'no');
+  switch (op) {
+    case 'distance': return [`${strings.levenshtein(a, b)} (with swaps: ${strings.damerauLevenshtein(a, b)})`];
+    case 'diff': {
+      const ops2 = strings.editOperations(a, b);
+      const edits = ops2.filter((o) => o.op !== 'keep').length;
+      return [`${edits} edit${edits === 1 ? '' : 's'}: ${strings.describeEdits(ops2)}`];
+    }
+    case 'lcs': return [JSON.stringify(strings.lcs(a, b))];
+    case 'substring': {
+      const r = strings.longestCommonSubstring(a, b);
+      return [r.text === '' ? 'no common substring' : `${JSON.stringify(r.text)} at ${r.startA} and ${r.startB}`];
+    }
+    case 'find': {
+      const found = strings.findAll(a, b);
+      return [found.length === 0 ? 'not found' : `${found.length} match${found.length === 1 ? '' : 'es'} at ${found.join(', ')}`];
+    }
+    case 'palindrome': return [strings.isPalindrome(a) ? 'yes' : `no (longest palindromic substring: ${JSON.stringify(strings.longestPalindrome(a))})`];
+    case 'anagram': return [yes(strings.isAnagram(a, b))];
+    case 'rle': return [strings.rle(a)];
+    case 'unrle': return [strings.unrle(a)];
+    case 'caesar': {
+      if (!/^[+-]?\d+$/.test(b)) throw new Error(`"${b}" is not a whole number`);
+      return [strings.caesar(a, Number(b))];
+    }
+    case 'rot13': return [strings.rot13(a)];
+    case 'vigenere': return [strings.vigenere(a, b)];
+    case 'unvigenere': return [strings.vigenere(a, b, { decrypt: true })];
+    default: {
+      const matches = strings.closestMatches(a, b.split(/\s+/).filter(Boolean));
+      return [matches.length === 0 ? 'no close matches' : matches.join(', ')];
+    }
+  }
+}
+
 function runPoly(op, arg) {
   const P = (text) => Polynomial.parse(text);
   const pair = () => {
@@ -691,6 +748,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':text': {
+          try {
+            out.push(...runText(line.slice(':text'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
