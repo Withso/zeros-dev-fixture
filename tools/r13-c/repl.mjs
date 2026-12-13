@@ -5,7 +5,7 @@
 //   name = <expression> assign a variable
 //   f(x, y) = <expr>    define a function
 //   !! / !n             repeat the previous line / history entry n
-//   :vars :history :fmt <expr> :help :quit
+//   :vars :history :fmt <expr> :diff <expr> [wrt <var>] :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -13,7 +13,15 @@
 // shown when stdin is a terminal, so piped input produces clean output.
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { parse, evaluate, evaluateExact, createCalculator, format, Fraction } from './calc.mjs';
+import {
+  parse,
+  evaluate,
+  evaluateExact,
+  createCalculator,
+  format,
+  differentiate,
+  Fraction,
+} from './calc.mjs';
 
 const HELP = [
   'Enter an expression to evaluate it, e.g. 2*(3+4) or sqrt(16) + max(1, 2, 3).',
@@ -25,6 +33,7 @@ const HELP = [
   '  :vars            list variables',
   '  :history         list previous lines',
   '  :fmt expr        print expr normalised (minimal parentheses)',
+  '  :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
@@ -95,6 +104,19 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(format(parse(text, { raw: true })));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':diff': {
+          const m = /^(.*?)(?:\s+wrt\s+([A-Za-z_][A-Za-z0-9_]*))?$/s.exec(line.slice(':diff'.length).trim());
+          if (m[1] === '') {
+            err.push('error: usage: :diff <expression> [wrt <variable>]');
+            break;
+          }
+          try {
+            out.push(format(differentiate(parse(m[1], { raw: true }), m[2] ?? 'x')));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

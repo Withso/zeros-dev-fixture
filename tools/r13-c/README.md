@@ -9,6 +9,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `parser.mjs` | Recursive-descent parser (`parse`) |
 | `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`), generic over an arithmetic |
 | `printer.mjs` | Pretty-printer (`format`, `formatSource`): AST back to source with minimal parentheses |
+| `symbolic.mjs` | `simplify` and symbolic `differentiate` / `derivative` on ASTs |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -269,6 +270,44 @@ Guarantees (all covered by tests, including 1000 random expressions): formatting
 idempotent, `parse(format(ast))` equals `ast`, and the formatted text evaluates to
 the same value. `format` throws `TypeError` for anything that is not an AST node.
 
+## Symbolic differentiation
+
+`derivative(source, variable = 'x')` returns the derivative of an expression as source
+text. `differentiate(ast, variable)` does the same on ASTs, and `simplify(ast)` is the
+simplifier it uses: it folds constants, applies identities (`x*1`, `x+0`, `x^1`,
+`x-x`, `--x`, ...), moves constants to the front and groups products
+(`a * (2 * b)` becomes `2 * a * b`). Other variables are treated as constants.
+
+```js
+derivative('x^2 + 3*x + 1');                 // => "2 * x + 3"
+derivative('x^3');                           // => "3 * x ^ 2"
+derivative('sin(2*x)');                      // => "2 * cos(2 * x)"
+derivative('cos(x)');                        // => "-sin(x)"
+derivative('sqrt(x)');                       // => "1 / (2 * sqrt(x))"
+derivative('1/x');                           // => "-1 / x ^ 2"
+derivative('x * sin(x)');                    // => "sin(x) + x * cos(x)"
+derivative('a * x^2');                       // => "2 * a * x"
+derivative('x^n');                           // => "n * x ^ (n - 1)"
+derivative('t^3 * y', 't');                  // => "3 * t ^ 2 * y"
+derivative('x^2 + 3*x', 'x', { compact: true }); // => "2*x+3"
+format(differentiate(differentiate(parse('x^3')))); // => "6 * x"
+format(simplify(parse('x*1 + 0*y + 2*3')));  // => "x + 6"
+```
+
+Supported: `+ - * /`, unary signs, `^` with an exponent that does not depend on the
+variable, and `sin`, `cos` and `sqrt` (with the chain rule). Calls that do not involve
+the variable differentiate to `0`. Anything else raises a `CalcEvalError`, because
+there is no closed form to return (`ln` and `exp` are not built-ins):
+
+```js
+derivative('2^x');                           // throws CalcEvalError: Cannot differentiate a power whose exponent depends on "x"
+derivative('max(x, 1)');                     // throws CalcEvalError: Cannot differentiate function "max"
+derivative('f(x)');                          // throws CalcEvalError: Cannot differentiate function "f"
+```
+
+The tests check every derivative against numerical differentiation, and that the output
+re-parses to the same AST.
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -290,6 +329,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:vars` | List variables sorted by name, or `(no variables)` |
 | `:history` | List previous lines, numbered from 1 |
 | `:fmt expression` | Print the expression normalised by the pretty-printer (not evaluated) |
+| `:diff expression [wrt var]` | Print the derivative with respect to `x`, or to `var` |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
 
@@ -366,6 +406,19 @@ EOF
 f(x, y) = x + y
 ```
 
+Derivatives with `:diff`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+:diff x^2 + 3*x + 1
+:diff sin(2*x)
+:diff t^3 wrt t
+EOF
+2 * x + 3
+2 * cos(2 * x)
+3 * t ^ 2
+```
+
 Exact mode:
 
 ```
@@ -418,6 +471,7 @@ Commands:
   :vars            list variables
   :history         list previous lines
   :fmt expr        print expr normalised (minimal parentheses)
+  :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)
   :help            show this help
   :quit            exit
 Options (on the command line):
