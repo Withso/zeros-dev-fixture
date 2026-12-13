@@ -1,0 +1,268 @@
+# r13-d
+
+Small dependency-free JavaScript (ES modules) utilities:
+
+| File | What it is |
+| --- | --- |
+| `calc.mjs` | Expression calculator library: tokenizer, recursive-descent parser, evaluator |
+| `repl.mjs` | Interactive REPL built on `calc.mjs` |
+| `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` for arrays of numbers |
+
+Run the tests from the repository root:
+
+```sh
+node --test tools/r13-d/*.test.mjs
+```
+
+(On current Node versions `node --test tools/r13-d` fails because the directory is treated as a file; use the glob.)
+
+## Calculator grammar
+
+```
+stmt       := definition | expr
+definition := identifier "(" [identifier ("," identifier)*] ")" "=" expr
+expr       := term (("+" | "-") term)*
+term       := unary (("*" | "/") unary)*
+unary      := "-" unary | power
+power      := primary ("^" unary)?
+primary    := number | call | identifier | "(" expr ")"
+call       := identifier "(" [expr ("," expr)*] ")"
+```
+
+Lexical rules:
+
+- **Numbers**: `42`, `3.5`, `.25`, `7.`, and scientific notation such as `1e3`, `2.5E-2`, `1e+2`.
+  Things like `1.2.3`, `3x` and `2e` are errors (there is no implicit multiplication).
+- **Identifiers**: a letter or `_`, then letters, digits or `_`. Names are case-sensitive.
+- **Operators**: `+ - * / ^`, plus `( ) , =`. Whitespace is ignored.
+
+Precedence, from loosest to tightest: `+ -`, then `* /`, then unary `-`, then `^`.
+
+- `+ - * /` are left-associative: `10-3-2` is 5.
+- `^` is right-associative: `2^3^2` is `2^(3^2)`, which is 512.
+- Unary minus binds looser than `^`, so `-2^2` is `-(2^2)`, which is -4. A unary minus is allowed in an exponent: `2^-2` is 0.25.
+
+```js
+calc("1+2*3")        // => 7
+calc("10-3-2")       // => 5
+calc("(1+2)*3")      // => 9
+calc("2^3^2")        // => 512
+calc("-2^2")         // => -4
+calc("(-2)^2")       // => 4
+calc("2^-2")         // => 0.25
+calc("1e3 + .5")     // => 1000.5
+calc("x*x + y", { x: 3, y: 1 })  // => 10
+```
+
+## Functions
+
+### Built-in functions
+
+| Function | Arguments | Result |
+| --- | --- | --- |
+| `sin(x)` | exactly 1 | sine of `x` (radians) |
+| `cos(x)` | exactly 1 | cosine of `x` (radians) |
+| `sqrt(x)` | exactly 1 | square root; a negative `x` is an error |
+| `min(a, ...)` | 1 or more | smallest argument |
+| `max(a, ...)` | 1 or more | largest argument |
+
+```js
+calc("sin(0)")              // => 0
+calc("cos(0)")              // => 1
+calc("sqrt(16)")            // => 4
+calc("min(4, 9, -2, 7)")    // => -2
+calc("max(1, 5, 2)")        // => 5
+calc("sqrt(3^2 + 4^2)")     // => 5
+calc("max(a*2, b+1)", { a: 4, b: 10 })  // => 11
+```
+
+Built-in names cannot be redefined, but they can still be used as variable names (`max + 1` with `{ max: 4 }` is 5).
+
+### User-defined functions
+
+A definition has the form `name(param, ...) = expression`. It stores the function and
+returns `undefined`; calling it works like a built-in. Functions are stored in the
+`funcs` object passed as the third argument of `calc` (or inside a `Calculator`).
+
+```js
+const funcs = {};
+calc("hyp(a, b) = sqrt(a^2 + b^2)", {}, funcs)  // => undefined
+calc("hyp(3, 4)", {}, funcs)                    // => 5
+calc("answer() = 6*7", {}, funcs)               // => undefined
+calc("answer()", {}, funcs)                     // => 42
+```
+
+Rules:
+
+- **Scope**: parameters shadow global variables; any other global variable is still visible inside the body.
+- **Late binding**: functions are looked up when called, so a function may use another one defined later.
+- **Namespaces**: a variable and a function may share a name.
+- **Recursion**: there are no conditionals, so recursion never terminates; calls nested more than 100 deep throw a `CalcError`.
+
+```js
+const funcs = {};
+calc("scale(x) = x*k", {}, funcs);
+calc("scale(3)", { k: 5 }, funcs)   // => 15
+calc("scale(3)", { k: 7 }, funcs)   // => 21
+calc("f(x) = x + 1", {}, funcs);
+calc("f(10)", { x: 100 }, funcs)    // => 11
+calc("early(x) = late(x) + 1", {}, funcs);
+calc("late(x) = x*10", {}, funcs);
+calc("early(2)", {}, funcs)         // => 21
+```
+
+## Errors
+
+Problems with an expression throw a `CalcError` (a subclass of `Error`). Its `pos`
+property is the character position when one applies, and the message ends with
+`at position N`. Passing the wrong kind of argument to a function of the library
+(for example a non-string source) throws a `TypeError`.
+
+```js
+calc("1/0")                // throws /Division by zero/
+calc("x")                  // throws /Undefined variable "x"/
+calc("g(1)")               // throws /Undefined function "g"/
+calc("sqrt(-1)")           // throws /sqrt of a negative number/
+calc("sin(1, 2)")          // throws /sin expects 1 argument but got 2/
+calc("max()")              // throws /max expects at least 1 argument but got 0/
+calc("2 +")                // throws /Unexpected end of input at position 3/
+calc("(1")                 // throws /Expected "\)" but found end of input at position 2/
+calc("1 $ 2")              // throws /Unexpected character "\$" at position 2/
+calc("2e")                 // throws /Malformed number/
+calc("f(x, x) = 1")        // throws /Duplicate parameter "x"/
+calc("sin(x) = 1")         // throws /Cannot redefine built-in function "sin"/
+calc(42)                   // throws TypeError
+```
+
+## Library API
+
+`calc.mjs` exports:
+
+- `tokenize(src)`: array of tokens `{ type, value, pos }`, ending with an `end` token. Types: `num`, `ident`, `op`, `lparen`, `rparen`, `comma`, `assign`, `end`.
+- `parse(srcOrTokens)`: AST node. Kinds: `num`, `var`, `neg`, `bin`, `call`, and `def` (a whole-statement definition).
+- `evaluate(ast, vars = {}, funcs = {})`: number, or `undefined` for a definition.
+- `calc(src, vars = {}, funcs = {})`: `evaluate(parse(src), vars, funcs)`.
+- `Calculator`: keeps `vars` and `funcs` between `run(src)` calls.
+- `CalcError`, and `isBuiltin(name)`.
+
+```js
+tokenize("2*x").map((t) => t.type)  // => ["num", "op", "ident", "end"]
+parse("1+2")  // => { type: "bin", op: "+", left: { type: "num", value: 1 }, right: { type: "num", value: 2 } }
+parse("f(x) = x*2").type            // => "def"
+evaluate(parse("x+1"), { x: 2 })    // => 3
+isBuiltin("max")                    // => true
+isBuiltin("f")                      // => false
+
+const c = new Calculator({ vars: { k: 2 } });
+c.run("scale(x) = x*k")             // => undefined
+c.run("scale(21)")                  // => 42
+```
+
+## REPL
+
+```sh
+node tools/r13-d/repl.mjs
+```
+
+Type an expression or a definition per line. Commands:
+
+| Command | Effect |
+| --- | --- |
+| `:help` | show help |
+| `:vars` | list variables, sorted by name |
+| `:funcs` | list user-defined functions with their parameters |
+| `:set NAME EXPR` | set a variable to the value of an expression |
+| `:history` | list previous inputs, numbered from 1 |
+| `!!` | re-run the previous input (the line is echoed as `> <line>`) |
+| `!N` | re-run input number `N` from `:history` |
+| `:quit` | leave; `:q`, `:exit` and end of input work too |
+
+Details:
+
+- `pi`, `e` and `ans` (the last numeric result) are predefined variables.
+- Results are rounded to 12 significant digits, so `0.1 + 0.2` prints `0.3`.
+- Results go to stdout and errors go to stderr as `error: <message>`; an error does not end the session or change the exit code.
+- When stdin is a terminal the REPL prints a banner and a `> ` prompt and supports line editing and arrow-key history. When stdin is piped it prints only results, which makes it scriptable.
+
+In the transcripts below, lines starting with `> ` are what you type (the prompt is omitted from
+real output when piped); the other lines are the output.
+
+```repl
+> 1 + 2*3
+7
+> 0.1 + 0.2
+0.3
+> :set r 2
+r = 2
+> pi * r^2
+12.5663706144
+> ans / 2
+6.28318530718
+```
+
+```repl
+> f(x) = x*2
+defined f(x)
+> g(a, b) = f(a) + b
+defined g(a, b)
+> g(10, 1)
+21
+> :funcs
+f(x)
+g(a, b)
+> 1/0
+error: Division by zero
+> sqrt(-4)
+error: sqrt of a negative number
+> :vars
+ans = 21
+e = 2.71828182846
+pi = 3.14159265359
+```
+
+```repl
+> 2+2
+4
+> 10*10
+100
+> !!
+> 10*10
+100
+> :history
+  1  2+2
+  2  10*10
+  3  10*10
+  4  :history
+> :quit
+```
+
+Piped use:
+
+```sh
+printf '1+2\nsqrt(16)\nf(x) = x^2\nf(7)\n' | node tools/r13-d/repl.mjs
+```
+
+```text
+3
+4
+defined f(x)
+49
+```
+
+## Statistics (`stats.mjs`)
+
+All functions take an array of numbers and throw `RangeError` for an empty array and
+`TypeError` for a non-array or a non-number element (including `NaN`).
+
+```js
+mean([1, 2, 3, 4])                       // => 2.5
+median([4, 1, 3, 2])                     // => 2.5
+mode([3, 1, 3, 1, 2])                    // => [1, 3]
+variance([2, 4, 4, 4, 5, 5, 7, 9])       // => 4
+stddev([2, 4, 4, 4, 5, 5, 7, 9])         // => 2
+percentile([10, 20], 25)                 // => 12.5
+```
+
+- `mode` returns an ascending array of the most frequent value(s).
+- `variance` and `stddev` are population statistics (they divide by n).
+- `percentile(values, p)` takes `p` from 0 to 100 and interpolates linearly between closest ranks; `p` outside that range throws `RangeError`.
