@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -28,6 +28,9 @@ Commands:
   :int NAME [A, B] EXPR     integrate EXPR over NAME from A to B
   :plot NAME [A, B] EXPR    draw EXPR over NAME from A to B as an ASCII graph
   :taylor NAME POINT ORDER EXPR   print the Taylor polynomial of EXPR around POINT
+  :convert VALUE FROM to TO   convert between units, e.g. :convert 5 km to mi, :convert 100 degC to degF
+                   (units have no spaces: m/s^2, kg*m/s^2; VALUE is an expression)
+  :units           list the known units
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -240,6 +243,26 @@ export function createSession({ exact = false } = {}) {
         }
         break;
       }
+      case ":convert": {
+        const m = /^:convert\s+(.+)\s+(\S+)\s+to\s+(\S+)$/.exec(line);
+        if (!m) {
+          err.push("error: usage: :convert VALUE FROM to TO");
+          break;
+        }
+        try {
+          const ast = parse(m[1], { exact });
+          if (ast.type === "def") throw new Error("the value must be an expression, not a definition");
+          const value = evaluate(ast, calculator.vars, calculator.funcs, { exact });
+          out.push(formatValue(convert(value, m[2], m[3], { exact })));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":units":
+        for (const { group, units: names } of units.listUnits()) out.push(`${group}: ${names.join(", ")}`);
+        break;
       case ":diff": {
         const m = /^:diff\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/.exec(line);
         if (!m) {

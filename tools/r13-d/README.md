@@ -190,6 +190,7 @@ calc(42)                   // throws TypeError
 - `taylor(astOrSource, options)`: a Taylor polynomial as an AST (see below).
 - `toLatex(astOrSource, { wrap })`: LaTeX math for an expression (see below).
 - `matrix`: a namespace of exact matrix functions (see below).
+- `convert(value, from, to, { exact })` and `units`: unit conversion (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -282,6 +283,75 @@ k = 2
 error: Matrix is singular
 > :det [[sin(1)]]
 error: sin is not available in exact mode
+```
+
+## Units
+
+`units.mjs` converts between units. Every unit is stored as an exact fraction of a base unit (metre, kilogram, second,
+kelvin, bit), so `convert` does its arithmetic on fractions and rounds to a double only at the end.
+
+`convert(value, from, to, { exact = false } = {})` takes a number, BigInt or `Rational` and two unit expressions, and
+returns a number (a `Rational` with `{ exact: true }`).
+
+```js
+convert(5, "km", "mi")              // => 3.1068559611866697
+convert(0.1, "m", "cm")             // => 10
+convert(1, "ft", "in")              // => 12
+convert(1, "kWh", "J")              // => 3600000
+convert(2, "h", "min")              // => 120
+convert(1, "gal", "L")              // => 3.785411784
+convert(100, "degC", "degF")        // => 212
+convert(-40, "degF", "degC")        // => -40
+convert(1, "GiB", "MB")             // => 1073.741824
+String(convert(5, "km", "mi", { exact: true }))  // => "78125/25146"
+```
+
+Unit expressions combine units with `*`, `/`, `^` (integer powers, `m^-1` or `m²`) and parentheses. `/` binds left to
+right, so `kg/m/s` is `kg/(m*s)`. A bare `1` is allowed for reciprocals (`1/s`).
+
+```js
+convert(100, "km/h", "m/s")         // => 27.77777777777778
+convert(1, "m²", "cm^2")            // => 10000
+convert(1, "N", "kg*m/s^2")         // => 1
+convert(1, "J/(kg*K)", "m^2/(s^2*K)")  // => 1
+convert(1, "1/s", "Hz")             // => 1
+```
+
+Known units, by kind:
+
+| Kind | Units (long names such as `meters` or `feet` also work) |
+| --- | --- |
+| length | `m`, `in`, `ft`, `yd`, `mi`, `nmi` |
+| mass | `g`, `lb`, `oz`, `t` |
+| time | `s`, `min`, `h`, `d`, `wk`; frequency `Hz` |
+| temperature | `K`, `degC` (or `°C`), `degF` (or `°F`) |
+| area, volume | `ha`, `acre`; `L`, `gal`, `qt`, `pt`, `cup`, `floz`, `tbsp`, `tsp` |
+| speed | `kn`, `mph` |
+| force, energy, power | `N`, `lbf`; `J`, `cal`, `Wh`, `BTU`; `W`, `hp` |
+| pressure | `Pa`, `bar`, `atm`, `psi`, `mmHg` |
+| data | `bit`, `B` |
+
+- Metric prefixes (`T G M k h d c m u µ n p`, or `kilo`, `milli`, ...) attach to `m g s Hz K L N J cal Wh W Pa bar bit B`,
+  so `km`, `mg`, `ms`, `kPa` and `kilometers` work. `bit` and `B` also take the binary prefixes `Ki Mi Gi Ti` (`GiB`).
+  An exact spelling always wins over a prefix, so `min` is the minute and `mi` the mile. `kft` and `kmin` are unknown.
+- `degC` and `degF` have an offset, so they can only be used on their own: `degC*m` and `degC^2` throw. `K` combines freely.
+- Units of different dimensions cannot be converted. Every problem is a `CalcError`.
+
+```js
+convert(1, "m", "kg")               // throws /length and mass differ/
+convert(1, "furlong", "m")          // throws /Unknown unit "furlong"/
+convert(1, "degC*m", "K")           // throws /can only be used on its own/
+convert(1, "m", "s^")               // throws /Expected an integer exponent/
+```
+
+`units` also has `parseUnit(text)` (an object with `dimension`, an exponent vector over length, mass, time, temperature and
+data, an exact `factor` and `offset`), `dimensionName(dimension)` and `listUnits()`.
+
+```js
+units.parseUnit("km/h").dimension           // => [1, 0, -1, 0, 0]
+String(units.parseUnit("in").factor)        // => "127/5000"
+units.dimensionName(units.parseUnit("N").dimension)  // => "force"
+units.listUnits()[0]                        // => { group: "length", units: ["m", "in", "ft", "yd", "mi", "nmi"] }
 ```
 
 ## LaTeX output
@@ -670,6 +740,8 @@ Type an expression or a definition per line. Commands:
 | `:int NAME [A, B] EXPR` | integrate `EXPR` over `NAME` from `A` to `B` |
 | `:plot NAME [A, B] EXPR` | draw `EXPR` over `NAME` from `A` to `B` as a 60 by 20 ASCII graph |
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
+| `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
+| `:units` | list the known units by kind |
 | `:latex EXPR` | print an expression as LaTeX, without evaluating it |
 | `:det M`, `:inv M`, `:rank M`, `:transpose M`, `:rref M` | matrix operations, e.g. `:det [[1, 2], [3, 4]]` |
 | `:add M N`, `:sub M N`, `:mul M N` | matrix sum, difference and product |
@@ -754,6 +826,42 @@ x = 3/4
 1
 > sqrt(2)
 error: sqrt(2) is not rational, so it is not available in exact mode
+```
+
+Unit conversion works in both modes; with `--exact` the answer is a fraction:
+
+```repl
+> :convert 26.2 mi to km
+42.1648128
+> :set h 2
+h = 2
+> :convert h*30 min to s
+3600
+> :convert 72 degF to degC
+22.2222222222
+> :convert 1 m to kg
+error: Cannot convert m to kg: length and mass differ
+> :units
+length: m, in, ft, yd, mi, nmi
+mass: g, lb, oz, t
+time: s, min, h, d, wk
+frequency: Hz
+temperature: K, degC, degF
+area: ha, acre
+volume: L, gal, qt, pt, cup, floz, tbsp, tsp
+speed: kn, mph
+force: N, lbf
+energy: J, cal, Wh, BTU
+power: W, hp
+pressure: Pa, bar, atm, psi, mmHg
+data: bit, B
+```
+
+```repl-exact
+> :convert 72 degF to degC
+200/9
+> :convert 5 km to mi
+78125/25146
 ```
 
 Piped use:

@@ -12,6 +12,7 @@
 //   taylor.mjs     taylor(expr, opts)       -> Taylor polynomial AST
 //   latex.mjs      toLatex(astOrSource)     -> LaTeX math string
 //   matrix.mjs     matrix.determinant, inverse, solveLinear, ...   exact matrix algebra
+//   units.mjs      convert(value, from, to)   exact unit conversion (km to mi, degC to degF)
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -26,6 +27,8 @@ export { plot } from "./plot.mjs";
 export { taylor } from "./taylor.mjs";
 export { toLatex } from "./latex.mjs";
 export * as matrix from "./matrix.mjs";
+export * as units from "./units.mjs";
+export { convert } from "./units.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";
