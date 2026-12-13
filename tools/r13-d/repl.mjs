@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -34,6 +34,9 @@ Commands:
   :base BASE EXPR  write a value in base 2 to 36, e.g. :base 2 10, :base 3 1/3 (repeats as 0.(1))
   :hex EXPR  :bin EXPR  :oct EXPR   write a value in base 16, 2 or 8 with a 0x, 0b or 0o prefix
   :frombase BASE TEXT   read TEXT in a base, e.g. :frombase 16 ff, :frombase 2 0.(01)
+  :factor N  :isprime N  :nextprime N  :prevprime N  :totient N  :divisors N   whole-number arithmetic, e.g. :factor 360
+  :primes A, B     list the primes from A to B (or :primes N for 2 to N)
+  :modpow B, E, M  B^E mod M     :modinv A, M  the inverse of A mod M
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -70,6 +73,42 @@ const MATRIX_COMMANDS = {
   ":sub": { usage: "MATRIX MATRIX", run: ([a, b]) => matrix.formatMatrix(matrix.subtract(a, b)) },
   ":mul": { usage: "MATRIX MATRIX", run: ([a, b]) => matrix.formatMatrix(matrix.multiply(a, b)) },
   ":linsolve": { usage: "MATRIX VECTOR", run: ([a, b]) => matrix.formatVector(matrix.solveLinear(a, b)) },
+};
+
+// Splits "a, b, c" at the commas outside parentheses.
+function splitArgs(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    else if (text[i] === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((part) => part.trim());
+}
+
+// Number theory commands. `min` and `max` bound how many comma-separated expressions they
+// take; `run` gets the evaluated values (numbers or Rationals) and returns the lines to print.
+const NUMTHEORY_COMMANDS = {
+  ":factor": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [`${numtheory.toBigInt(n)} = ${numtheory.formatFactors(numtheory.factorize(n))}`] },
+  ":isprime": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [String(numtheory.isPrime(n))] },
+  ":nextprime": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [String(numtheory.nextPrime(n))] },
+  ":prevprime": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [String(numtheory.previousPrime(n))] },
+  ":totient": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [String(numtheory.totient(n))] },
+  ":divisors": { usage: "EXPR", min: 1, max: 1, run: ([n]) => [numtheory.divisors(n).join(" ")] },
+  ":primes": {
+    usage: "EXPR or EXPR, EXPR",
+    min: 1,
+    max: 2,
+    run: ([a, b]) => [(b === undefined ? numtheory.primesUpTo(a) : numtheory.primesBetween(a, b)).join(" ")],
+  },
+  ":modpow": { usage: "BASE, EXPONENT, MODULUS", min: 3, max: 3, run: ([b, e, m]) => [String(numtheory.modPow(b, e, m))] },
+  ":modinv": { usage: "A, MODULUS", min: 2, max: 2, run: ([a, m]) => [String(numtheory.modInverse(a, m))] },
 };
 
 const TAYLOR_COMMAND = new RegExp(String.raw`^:taylor\s+([A-Za-z_][A-Za-z0-9_]*)\s+(${NUMBER})\s+(\d+)\s+(.+)$`);
@@ -161,6 +200,28 @@ export function createSession({ exact = false } = {}) {
         return evaluate(ast, calculator.vars, calculator.funcs, { exact: true });
       };
       out.push(spec.run(groups.map(cell)));
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      err.push(`error: ${e.message}`);
+    }
+  }
+
+  function runNumTheoryCommand(name, line, out, err) {
+    const spec = NUMTHEORY_COMMANDS[name];
+    const usage = `error: usage: ${name} ${spec.usage}`;
+    const text = line.slice(name.length).trim();
+    const parts = text === "" ? [] : splitArgs(text);
+    if (parts.length < spec.min || parts.length > spec.max || parts.includes("")) {
+      err.push(usage);
+      return;
+    }
+    try {
+      const values = parts.map((part) => {
+        const ast = parse(part, { exact });
+        if (ast.type === "def") throw new Error("arguments must be expressions, not definitions");
+        return evaluate(ast, calculator.vars, calculator.funcs, { exact });
+      });
+      out.push(...spec.run(values));
     } catch (e) {
       if (!(e instanceof Error)) throw e;
       err.push(`error: ${e.message}`);
@@ -378,6 +439,7 @@ export function createSession({ exact = false } = {}) {
       }
       default:
         if (Object.hasOwn(MATRIX_COMMANDS, name)) runMatrixCommand(name, line, out, err);
+        else if (Object.hasOwn(NUMTHEORY_COMMANDS, name)) runNumTheoryCommand(name, line, out, err);
         else err.push(`error: unknown command "${name}" (try :help)`);
     }
   }

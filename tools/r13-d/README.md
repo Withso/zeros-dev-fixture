@@ -192,6 +192,7 @@ calc(42)                   // throws TypeError
 - `matrix`: a namespace of exact matrix functions (see below).
 - `convert(value, from, to, { exact })` and `units`: unit conversion (see below).
 - `toBase(value, base, options)`, `fromBase(text, base, options)`, `convertBase(text, from, to)` and `bases`: number bases 2 to 36 (see below).
+- `numtheory`: primes, factoring and modular arithmetic on BigInt (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -413,6 +414,63 @@ fromBase("0.()", 10)                    // throws /Empty repeating block/
 
 ```js
 bases.expansion(new Rational(1n, 6n))   // => { negative: false, integer: "0", prefix: "1", repeat: "6", truncated: false }
+```
+
+## Number theory
+
+`numtheory.mjs` (exported as `numtheory`) works on whole numbers of any size. Every function takes a number, BigInt or
+whole `Rational` and returns BigInts, so nothing is rounded. A fraction or a non-number is rejected: a `CalcError`, or a
+`TypeError` for a wrong type.
+
+Primes: `isPrime(n)`, `nextPrime(n)`, `previousPrime(n)`, `primesBetween(a, b)`, `primesUpTo(n)`.
+
+```js
+numtheory.isPrime(97)                          // => true
+numtheory.isPrime(2n ** 61n - 1n)              // => true
+numtheory.isPrime(2n ** 67n - 1n)              // => false
+numtheory.isPrime(561)                         // => false
+numtheory.nextPrime(100)                       // => 101n
+numtheory.previousPrime(100)                   // => 97n
+numtheory.primesBetween(10, 30)                // => [11n, 13n, 17n, 19n, 23n, 29n]
+numtheory.primesUpTo(20).length                // => 8
+```
+
+`isPrime` is the Miller-Rabin test with the first 13 prime bases, which is a proof for every number below
+3.3 * 10^24; above that it adds 7 more bases. `primesBetween` sieves a window of at most 10^7 numbers ending at or below 10^12;
+`previousPrime` throws below 3.
+
+`factorize(n)` returns `[{ prime, exponent }]` in increasing order (`prime` is a BigInt, `exponent` a number; `[]` for 1).
+It divides out small primes and then splits the rest with Pollard's rho, so a product of two 9-digit primes takes a moment.
+`formatFactors` writes the result as text, and `totient(n)` and `divisors(n)` build on it.
+
+```js
+numtheory.factorize(360)                       // => [{ prime: 2n, exponent: 3 }, { prime: 3n, exponent: 2 }, { prime: 5n, exponent: 1 }]
+numtheory.formatFactors(numtheory.factorize(600851475143))  // => "71 * 839 * 1471 * 6857"
+numtheory.formatFactors(numtheory.factorize(2n ** 67n - 1n))  // => "193707721 * 761838257287"
+numtheory.formatFactors(numtheory.factorize(1000003n ** 3n))  // => "1000003^3"
+numtheory.totient(36)                          // => 12n
+numtheory.divisors(12)                         // => [1n, 2n, 3n, 4n, 6n, 12n]
+```
+
+Modular arithmetic: `modPow(base, exponent, m)` (a negative exponent uses the inverse), `modInverse(a, m)`,
+`extendedGcd(a, b)` (`{ gcd, x, y }` with `a*x + b*y = gcd`) and `crt(remainders, moduli)`, the Chinese remainder theorem,
+which also handles moduli that share factors. Results are in `[0, m)`.
+
+```js
+numtheory.modPow(4, 13, 497)                   // => 445n
+numtheory.modPow(2, -1, 7)                     // => 4n
+numtheory.modInverse(3, 11)                    // => 4n
+numtheory.extendedGcd(240, 46)                 // => { gcd: 2n, x: -9n, y: 47n }
+numtheory.crt([2, 3, 2], [3, 5, 7])            // => { remainder: 23n, modulus: 105n }
+numtheory.crt([1, 3], [4, 6])                  // => { remainder: 9n, modulus: 12n }
+```
+
+```js
+numtheory.isPrime(7.5)                         // throws /n must be an integer but got 7.5/
+numtheory.factorize(0)                         // throws /factorize expects a positive integer but got 0/
+numtheory.modInverse(2, 4)                     // throws /2 has no inverse modulo 4/
+numtheory.crt([1, 2], [4, 6])                  // throws /No solution/
+numtheory.primesUpTo(10n ** 13n)               // throws /above 1000000000000/
 ```
 
 ## LaTeX output
@@ -803,6 +861,9 @@ Type an expression or a definition per line. Commands:
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
 | `:units` | list the known units by kind |
+| `:factor N`, `:isprime N`, `:nextprime N`, `:prevprime N`, `:totient N`, `:divisors N` | whole-number arithmetic on an expression, e.g. `:factor 360` |
+| `:primes N`, `:primes A, B` | list the primes up to `N`, or from `A` to `B` |
+| `:modpow B, E, M`, `:modinv A, M` | `B^E mod M`, and the inverse of `A` mod `M` |
 | `:base BASE EXPR` | write a value in base 2 to 36, e.g. `:base 2 10`; with `--exact`, `:base 3 1/3` prints `0.1` |
 | `:hex EXPR`, `:bin EXPR`, `:oct EXPR` | write a value in base 16, 2 or 8 with a `0x`, `0b` or `0o` prefix |
 | `:frombase BASE TEXT` | read `TEXT` in a base, e.g. `:frombase 16 ff`; a repeating block is written `0.(01)` |
@@ -945,6 +1006,40 @@ Number bases (the value may be any expression):
 255.5
 > :base 1 5
 error: Base must be an integer from 2 to 36 but got 1
+```
+
+Number theory. In the float REPL a number above 2^53 is already rounded, so use `--exact` for big values:
+
+```repl
+> :factor 360
+360 = 2^3 * 3^2 * 5
+> :isprime 97
+true
+> :primes 10, 30
+11 13 17 19 23 29
+> :nextprime 1000
+1009
+> :totient 36
+12
+> :divisors 12
+1 2 3 4 6 12
+> :modpow 4, 13, 497
+445
+> :modinv 3, 11
+4
+> :modinv 2, 4
+error: 2 has no inverse modulo 4 (gcd is 2)
+> :factor 7/2
+error: value must be an integer but got 3.5
+```
+
+```repl-exact
+> :isprime 2^61 - 1
+true
+> :factor 2^67 - 1
+147573952589676412927 = 193707721 * 761838257287
+> :modpow 2, 10^18, 10^9 + 7
+719476260
 ```
 
 ```repl-exact
