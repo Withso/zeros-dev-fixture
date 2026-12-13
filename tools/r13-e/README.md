@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `numtheory.mjs` | `gcd`, `lcm`, `factorial`, `binomial`, `fibonacci`, `modPow`, `isPrime`, `primeFactors`, ...: exact integer number theory with BigInt |
 | `matrix.mjs` | `parseMatrix`, `determinant`, `inverse`, `solveLinear`, `rank`, ...: matrices as arrays of rows |
 | `units.mjs` | `convert`, `convertQuantity`, `parseUnit`, `dimensions`, `compatible`, `unitCatalog`: unit conversion with SI and binary prefixes |
 | `plot.mjs` | `plot`: ASCII graphs of one or more expressions |
@@ -472,6 +473,50 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Number theory
+
+`numtheory.mjs` works on exact integers. Every function accepts a number (a safe integer) or a BigInt and returns a BigInt, so results are never rounded; use a BigInt (`2n ** 64n`) or digits in the REPL for anything beyond 2^53.
+
+```js
+import { gcd, lcm, factorial, binomial, fibonacci, modPow, modInverse, eulerPhi, primesUpTo } from './calc.mjs';
+
+gcd(12, 18, 30)   // => 6n
+lcm(4, 6, 10)   // => 60n
+factorial(25)   // => 15511210043330985984000000n
+binomial(52, 5)   // => 2598960n
+fibonacci(90)   // => 2880067194370816120n
+modPow(2, 100, 1000000007)   // => 976371285n
+modInverse(3, 11)   // => 4n
+eulerPhi(36)   // => 12n
+primesUpTo(30).join(' ')   // => '2 3 5 7 11 13 17 19 23 29'
+```
+
+`gcd` and `lcm` take one or more arguments and ignore signs (`gcd(0, 0)` is `0n`, and any `lcm` with a zero is `0n`). `factorial(n)` is limited to `n <= 5000`, `binomial(n, k)` to `n <= 10000` (it is `0n` when `k` is outside `0..n`), `fibonacci(n)` (with `F(0) = 0`) to `n <= 100000`, and `primesUpTo(n)` to `n <= 1000000`. `modPow(base, exponent, modulus)` takes a non-negative exponent and a positive modulus and returns a value in `[0, modulus)`, also for negative bases; `modInverse` throws when there is no inverse.
+
+Primality and factoring work for `0 <= n < 2^64`. `isPrime` uses Miller-Rabin with the first twelve primes as witnesses, which is deterministic far beyond that range (Carmichael numbers and strong pseudoprimes are rejected), and `primeFactors` uses trial division followed by Pollard's rho, so even a product of two 32-bit primes takes a fraction of a second. `primeFactors(n)` returns `{ prime, exponent }` pairs in increasing order (an empty array for 1), `nextPrime(n)` the smallest prime above `n` (the result must stay below 2^64), and `eulerPhi(n)` the totient.
+
+```js
+import { isPrime, nextPrime, primeFactors } from './calc.mjs';
+
+isPrime(2n ** 61n - 1n)   // => true
+isPrime(561)   // => false
+nextPrime(100)   // => 101n
+primeFactors(360)   // => [ { prime: 2n, exponent: 3 }, { prime: 3n, exponent: 2 }, { prime: 5n, exponent: 1 } ]
+primeFactors(2n ** 32n + 1n)   // => [ { prime: 641n, exponent: 1 }, { prime: 6700417n, exponent: 1 } ]
+```
+
+Arguments that are not integers (a string, `2.5`, `NaN`) throw `TypeError`. A value a function does not support (negative, over a limit above, no modular inverse, a number beyond the safe integer range) throws `NumberTheoryError`, a `CalcError`.
+
+```js
+import { factorial, modInverse, isPrime, gcd } from './calc.mjs';
+
+factorial(-1)   // throws NumberTheoryError: n must be at least 0, got -1
+factorial(5001)   // throws NumberTheoryError: n must be at most 5000, got 5001
+modInverse(4, 8)   // throws NumberTheoryError: 4 has no inverse modulo 8
+isPrime(2n ** 64n)   // throws NumberTheoryError: n must be at most 18446744073709551615, got 18446744073709551616
+gcd(2 ** 60, 4)   // throws NumberTheoryError: argument 1 is too large for a number; pass a BigInt
+```
+
 ### Matrices
 
 A matrix is an array of rows of finite numbers (`[[1, 2], [3, 4]]`), non-empty and rectangular, at most 200 by 200. `parseMatrix(text)` reads the text form `[1, 2; 3, 4]`: entries are separated by commas and rows by semicolons, and each entry is a calculator expression, so pass `{ vars, functions }` to use variables. `formatMatrix(m)` prints right-aligned columns, one row per line, rounded to 12 significant digits (`{ precision }` changes that); `{ inline: true }` gives the `[1, 2; 3, 4]` form back.
@@ -533,6 +578,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `NumericError` | `integrate` / `findRoot` / `findRoots` could not produce a result: non-finite value, no sign change, no convergence |
 | `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
 | `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
+| `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -575,6 +621,9 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:factor N` | prime factorization, e.g. `2^3 * 3^2 * 5`; `N` is digits or an expression, below 2^64 (see Number theory) |
+| `:prime N` | say whether `N` is prime |
+| `:gcd A, B, ...`, `:lcm A, B, ...` | greatest common divisor / least common multiple; arguments separated by commas or spaces |
 | `:det M`, `:rank M`, `:inv M`, `:transpose M` | matrix operations on a literal such as `[1, 2; 3, 4]` (see Matrices) |
 | `:mul A * B` | multiply two matrices |
 | `:linsolve A = b` | solve `A x = b` for a column `b` such as `[3; 5]` |
@@ -796,4 +845,22 @@ k = 2
 1
 error: matrix is singular
 error: matrix must be square, but it is 3x2
+```
+
+### Number theory from the REPL
+
+Arguments are digits of any size or an expression that evaluates to a safe integer, so assigned variables work (also in `--exact` mode). The commands do not change `ans`.
+
+```sh
+$ printf 'n = 18\n:factor 360\n:factor 2^32 + 1\n:factor 18446744073709551557\n:prime n + 1\n:prime 100\n:gcd 12, n, 30\n:lcm 4 6 10\n:factor 0\n:factor 2.5\n' | node tools/r13-e/repl.mjs 2>&1
+n = 18
+2^3 * 3^2 * 5
+641 * 6700417
+18446744073709551557
+19 is prime
+100 is not prime
+6
+60
+error: n must be at least 1, got 0
+error: '2.5' is not an integer
 ```

@@ -23,6 +23,10 @@ import {
   findRoots,
   plot,
   convertQuantity,
+  gcd,
+  lcm,
+  isPrime,
+  primeFactors,
   parseMatrix,
   formatMatrix,
   transpose,
@@ -55,6 +59,8 @@ const helpLines = (exact) => [
   '  :latex EXPR      print EXPR as LaTeX math',
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
+  '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :gcd A, B, ...   greatest common divisor; :lcm A, B, ... least common multiple',
   '  :det M | :inv M | :transpose M | :rank M   matrix operations, e.g. :det [1, 2; 3, 4]',
   '  :mul A * B       multiply matrices; :linsolve A = b solves A x = b, e.g. :linsolve [2, 1; 1, 3] = [3; 5]',
   '  :plot EXPR [; EXPR2 ...] [from A to B]   ASCII graph in x (default -10 to 10); assigned variables act as constants',
@@ -118,6 +124,30 @@ function matrixCommands(numericVars, functions) {
   };
 }
 
+// Number-theory commands take integers: digits (any size) or an expression that evaluates to a
+// safe integer, so assigned variables work. Several arguments are separated by commas or spaces.
+function numberTheoryCommands(numericVars, functions) {
+  const integer = (text) => {
+    if (/^[+-]?\d+$/.test(text)) return BigInt(text);
+    const value = calculate(text, numericVars(), functions);
+    if (!Number.isSafeInteger(value)) throw new CalcError(`'${text}' is not an integer`);
+    return BigInt(value);
+  };
+  const list = (source) => (source.includes(',') ? source.split(',') : source.split(/\s+/)).map((part) => integer(part.trim()));
+  return {
+    factor: (source) => {
+      const factors = primeFactors(integer(source));
+      return factors.length === 0 ? '1' : factors.map(({ prime, exponent }) => (exponent === 1 ? `${prime}` : `${prime}^${exponent}`)).join(' * ');
+    },
+    prime: (source) => {
+      const n = integer(source);
+      return `${n} is ${isPrime(n) ? 'prime' : 'not prime'}`;
+    },
+    gcd: (source) => String(gcd(...list(source))),
+    lcm: (source) => String(lcm(...list(source))),
+  };
+}
+
 function simplifyText(source) {
   const tree = parse(source);
   if (tree.type === 'def') throw new CalcError('cannot simplify a function definition');
@@ -144,6 +174,7 @@ export function createSession({ exact = false } = {}) {
   const numericVars = () => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, typeof value === 'number' ? value : value.toNumber()]));
   const bound = (text) => calculate(text, numericVars(), functions);
   const matrix = matrixCommands(numericVars, functions);
+  const numbers = numberTheoryCommands(numericVars, functions);
   const RANGE = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/;
 
   // Bad bounds or options are the user's mistake, not an internal error.
@@ -263,6 +294,18 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':units':
           out.push(...unitLines());
+          break;
+        case ':factor':
+          textCommand(command, line, ':factor <integer>', numbers.factor, out, err);
+          break;
+        case ':prime':
+          textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':gcd':
+          textCommand(command, line, ':gcd <integer>, <integer>, ...', numbers.gcd, out, err);
+          break;
+        case ':lcm':
+          textCommand(command, line, ':lcm <integer>, <integer>, ...', numbers.lcm, out, err);
           break;
         case ':det':
           textCommand(command, line, ':det <matrix>', matrix.det, out, err);
