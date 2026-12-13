@@ -5,6 +5,7 @@
 //   lexer.mjs      tokenize(src)             -> tokens
 //   parser.mjs     parse(srcOrTokens)        -> AST
 //   evaluator.mjs  evaluate(ast, vars, funcs) -> number (or undefined for a definition)
+//   format.mjs     format(astOrSource)       -> source text with minimal parentheses
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -12,6 +13,7 @@ import { evaluate } from "./evaluator.mjs";
 
 export { CalcError } from "./errors.mjs";
 export { Rational } from "./rational.mjs";
+export { format } from "./format.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";

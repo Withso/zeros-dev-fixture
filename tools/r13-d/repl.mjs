@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -16,6 +16,7 @@ Commands:
   :vars            list variables
   :funcs           list user-defined functions
   :set NAME EXPR   set a variable to the value of an expression
+  :fmt EXPR        print an expression with minimal parentheses
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -127,6 +128,20 @@ export function createSession({ exact = false } = {}) {
             configurable: true,
           });
           out.push(`${m[1]} = ${formatValue(value)}`);
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":fmt": {
+        const m = /^:fmt\s+(.+)$/.exec(line);
+        if (!m) {
+          err.push("error: usage: :fmt EXPR");
+          break;
+        }
+        try {
+          out.push(format(parse(m[1], { exact })));
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);

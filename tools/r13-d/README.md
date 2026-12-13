@@ -8,6 +8,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `lexer.mjs` | `tokenize`: source text to tokens |
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
+| `format.mjs` | `format`: pretty-printer from AST (or source) back to text with minimal parentheses |
 | `rational.mjs` | `Rational`: exact fractions with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, shared by the three modules above |
 | `repl.mjs` | Interactive REPL built on `calc.mjs` |
@@ -148,6 +149,7 @@ calc(42)                   // throws TypeError
 - `evaluate(ast, vars = {}, funcs = {}, { exact = false } = {})`: number (a `Rational` in exact mode), or `undefined` for a definition.
 - `calc(src, vars = {}, funcs = {}, { exact = false } = {})`: parses and evaluates in one step.
 - `Calculator`: keeps `vars` and `funcs` between `run(src)` calls; `new Calculator({ exact: true })` runs in exact mode.
+- `format(astOrSource, { spaces = true } = {})`: source text with the fewest parentheses (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -161,6 +163,45 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## Pretty-printer
+
+`format` turns an AST (or a source string) back into text, normalizing whitespace and removing parentheses
+that the grammar makes redundant. Parentheses that matter are kept, so the output always parses back to the
+same tree: `parse(format(ast))` equals `ast`.
+
+```js
+format("((1+2))*(3)")                     // => "(1 + 2)*3"
+format("2^(3^2)")                         // => "2^3^2"
+format("(2^3)^2")                         // => "(2^3)^2"
+format("a-(b-c)")                         // => "a - (b - c)"
+format("(a-b)-c")                         // => "a - b - c"
+format("-(2^2)")                          // => "-2^2"
+format("(-2)^2")                          // => "(-2)^2"
+format("max((1+2), (3))")                 // => "max(1 + 2, 3)"
+format("f(x,y)=x*y")                      // => "f(x, y) = x*y"
+format("1 + 2 * 3", { spaces: false })    // => "1+2*3"
+format(parse("0.10 + 1e3", { exact: true }))  // => "0.10 + 1e3"
+format("0.10 + 1e3")                      // => "0.1 + 1000"
+```
+
+Style: spaces around `+` and `-`, none around `*`, `/` and `^`, and one space after commas;
+`{ spaces: false }` removes all of them. Numbers print in canonical form (`1e3` becomes `1000`), except
+in an AST parsed with `{ exact: true }`, which keeps each literal as written. Invalid input throws a
+`TypeError`.
+
+In the REPL, `:fmt EXPR` prints an expression this way without evaluating it:
+
+```repl
+> :fmt ((1+2))*(3)
+(1 + 2)*3
+> :fmt 2^(3^2)
+2^3^2
+> :fmt f(x,y)=x*y
+f(x, y) = x*y
+> :fmt 1/0 + unknown(x)
+1/0 + unknown(x)
 ```
 
 ## Exact mode
@@ -232,6 +273,7 @@ Type an expression or a definition per line. Commands:
 | `:vars` | list variables, sorted by name |
 | `:funcs` | list user-defined functions with their parameters |
 | `:set NAME EXPR` | set a variable to the value of an expression |
+| `:fmt EXPR` | print an expression with minimal parentheses, without evaluating it |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |
