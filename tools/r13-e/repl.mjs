@@ -10,7 +10,16 @@
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, evaluate, format as formatSource, CalcError, BUILTIN_FUNCTIONS } from './calc.mjs';
+import {
+  parse,
+  evaluate,
+  format as formatSource,
+  unparse,
+  simplify,
+  derivative,
+  CalcError,
+  BUILTIN_FUNCTIONS,
+} from './calc.mjs';
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$/;
 const RECALL = /^!(!|\d+)$/;
@@ -27,11 +36,39 @@ const helpLines = (exact) => [
   '  :vars            list variables and user-defined functions',
   '  :history         list previous lines; re-run one with !N, or the last with !!',
   '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
+  '  :simplify EXPR   fold constants and apply identities, e.g. 2*(3*x) + 0 -> 6 * x',
+  '  :diff EXPR       derivative with respect to x; use :diff EXPR wrt y for another variable',
   '  :quit            exit (also :q, :exit, or Ctrl-D)',
 ];
 
 // Round away floating-point noise (0.1 + 0.2 prints as 0.3).
 const format = (n) => String(Number(n.toPrecision(12)));
+
+// :fmt, :simplify and :diff take the rest of the line as an expression, print the result
+// as text and never touch the session state.
+function textCommand(command, line, usage, transform, out, err) {
+  const source = line.slice(command.length).trim();
+  if (source === '') {
+    err.push(`error: usage: ${usage}`);
+    return;
+  }
+  try {
+    out.push(transform(source));
+  } catch (e) {
+    err.push(e instanceof CalcError ? `error: ${e.message}` : `internal error: ${e.message}`);
+  }
+}
+
+function simplifyText(source) {
+  const tree = parse(source);
+  if (tree.type === 'def') throw new CalcError('cannot simplify a function definition');
+  return unparse(simplify(tree));
+}
+
+function diffText(source) {
+  const target = /^(.*\S)\s+wrt\s+([A-Za-z_][A-Za-z0-9_]*)$/.exec(source);
+  return target ? derivative(target[1], target[2]) : derivative(source);
+}
 
 // A session holds the variables, functions and history; handle() runs one line of input
 // and returns { out, err, quit } without touching any streams.
@@ -104,19 +141,15 @@ export function createSession({ exact = false } = {}) {
         case ':vars':
           listVars(out);
           break;
-        case ':fmt': {
-          const source = line.slice(command.length).trim();
-          if (source === '') {
-            err.push('error: usage: :fmt <expression>');
-            break;
-          }
-          try {
-            out.push(formatSource(source));
-          } catch (e) {
-            err.push(e instanceof CalcError ? `error: ${e.message}` : `internal error: ${e.message}`);
-          }
+        case ':fmt':
+          textCommand(command, line, ':fmt <expression>', formatSource, out, err);
           break;
-        }
+        case ':simplify':
+          textCommand(command, line, ':simplify <expression>', simplifyText, out, err);
+          break;
+        case ':diff':
+          textCommand(command, line, ':diff <expression> [wrt <variable>]', diffText, out, err);
+          break;
         case ':history':
           history.forEach((entry, i) => out.push(`${String(i + 1).padStart(3)}  ${entry}`));
           break;

@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `calculus.mjs` | `simplify` and `differentiate`: symbolic simplification and derivatives of syntax trees |
 | `printer.mjs` | Pretty-printer: `unparse` turns a syntax tree back into canonical source text |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` shared by the modules |
@@ -220,6 +221,48 @@ unparse(parse('(1+2)*3'))           // => '(1 + 2) * 3'
 
 The output always parses back to the same tree, and formatting twice changes nothing. Numbers are printed in their shortest form, so `2.50` becomes `2.5`; pass `{ exact: true }` to keep each literal's original text. A unary sign applied directly to another is parenthesized for readability (`-(-3)`). Bad input throws the same `TokenizeError` and `ParseError` as `parse`, and `unparse` throws a `TypeError` for a malformed tree.
 
+### Simplification and derivatives
+
+`simplify(tree)` folds constants exactly (with `Fraction`s) and applies algebraic identities. `differentiate(tree, variable = 'x')` returns the simplified derivative as a tree, and `derivative(src, variable = 'x', options)` does the same from text to text. All of them work on the parser's own tree shape, so `unparse` prints the result and `parse` reads it back to the same tree.
+
+```js
+import { derivative, differentiate, simplify, unparse, parse } from './calc.mjs';
+
+unparse(simplify(parse('1 + 2 * 3')))       // => '7'
+unparse(simplify(parse('0.1 + 0.2')))       // => '0.3'
+unparse(simplify(parse('x * 1 + 0')))       // => 'x'
+unparse(simplify(parse('3 * (2 * x)')))     // => '6 * x'
+unparse(simplify(parse('x - -y')))          // => 'x + y'
+unparse(simplify(parse('1 / 3 + 1 / 6')))   // => '0.5'
+unparse(simplify(parse('1 / 0')))           // => '1 / 0'
+
+derivative('x^2')                           // => '2 * x'
+derivative('3*x^2 + 2*x + 1')               // => '6 * x + 2'
+derivative('x * sin(x)')                    // => 'sin(x) + x * cos(x)'
+derivative('sin(x) / x')                    // => '(cos(x) * x - sin(x)) / x ^ 2'
+derivative('sin(2*x)')                      // => '2 * cos(2 * x)'
+derivative('sqrt(x)')                       // => '1 / (2 * sqrt(x))'
+derivative('x^-1')                          // => '-x ^ -2'
+derivative('x*y + y^3', 'y')                // => 'x + 3 * y ^ 2'
+derivative('y^2')                           // => '0'
+derivative('3*x^2 + 2*x + 1', 'x', { spaces: false })   // => '6*x+2'
+unparse(differentiate(parse('x^3'), 'x'))   // => '3 * x ^ 2'
+```
+
+Simplification rules: `x + 0`, `x - 0`, `x * 1`, `x / 1`, `x ^ 1` become `x`; `x * 0`, `0 / x` become `0`; `x ^ 0` and `1 ^ x` become `1`; double negation cancels; `a + -b` becomes `a - b`; constants move to the left of a product and merge (`(x * 3) * 2` is `6 * x`); anything built only from numbers is folded exactly. Results that are not finite decimals stay as a ratio of integers (`1 / 3`), and things with no exact value (`1 / 0`, `2 ^ 0.5`, `sin(0)`) are left alone. Number literals parsed in float mode have already been rounded to doubles; parse with `{ exact: true }` to keep every digit of a long literal.
+
+Derivatives cover `+ - * /`, unary signs, `^` with an exponent that does not contain the variable, and `sin`, `cos` and `sqrt`. Any other variable is a constant, as is any function call that does not mention the variable. Everything else that depends on the variable throws a `DifferentiationError` (a `CalcError`): `min`, `max`, user-defined functions, wrong argument counts, and exponents containing the variable (`x ^ x`, `2 ^ x`, which would need a logarithm).
+
+```js
+import { derivative } from './calc.mjs';
+
+derivative('x ^ x')              // throws DifferentiationError: cannot differentiate a power with 'x' in the exponent
+derivative('min(x, 1)')          // throws DifferentiationError: cannot differentiate function 'min'
+derivative('sin(x, 1)')          // throws DifferentiationError: sin expects 1 argument but got 2
+derivative('f(x) = x ^ 2')       // throws DifferentiationError: cannot differentiate a function definition
+derivative('x^2', '1x')          // throws TypeError: variable must be an identifier name
+```
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -244,6 +287,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `TokenizeError` | an unexpected character, or a number that overflows |
 | `ParseError` | the syntax is wrong: dangling operators, unbalanced parentheses, bad definitions, nesting deeper than 200 levels |
 | `EvaluationError` | undefined variable or function, wrong argument count, division by zero, no real result, recursion too deep, redefining a built-in |
+| `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -281,6 +325,8 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:help` | show usage |
 | `:vars` | list variables (sorted) and user-defined functions |
 | `:fmt EXPR` | print `EXPR` in canonical form (see Pretty-printer) without evaluating it or changing any state |
+| `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
+| `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |
 | `:history` | list the lines entered, numbered from 1 |
 | `!N` | re-run history entry `N` (printed as `> <line>`) |
 | `!!` | re-run the previous entry |
@@ -414,4 +460,16 @@ f(x) = x * 2
 2 ^ 3 ^ 2
 -2 ^ 2
 error: unexpected end of input at position 3
+```
+
+### Simplifying and differentiating from the REPL
+
+```sh
+$ printf ':diff x^2 * sin(x)\n:diff x*y wrt y\n:diff 3*x^2+2*x+1\n:simplify 2*(3*x)+0\n:simplify 1/3+1/6\n:diff x^x\n' | node tools/r13-e/repl.mjs 2>&1
+2 * x * sin(x) + x ^ 2 * cos(x)
+x
+6 * x + 2
+6 * x
+0.5
+error: cannot differentiate a power with 'x' in the exponent
 ```
