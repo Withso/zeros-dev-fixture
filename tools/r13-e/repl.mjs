@@ -10,6 +10,7 @@
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { splitTopLevel } from './matrix.mjs';
 import {
   parse,
   evaluate,
@@ -24,6 +25,8 @@ import {
   plot,
   convertQuantity,
   toPolynomial,
+  polyFit,
+  correlation,
   polyToString,
   polyDivide,
   polyRoots,
@@ -66,6 +69,8 @@ const helpLines = (exact) => [
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
   '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :fit XS ; YS [degree N]   least-squares polynomial through the points (default degree 1), e.g. :fit 1, 2, 3 ; 2, 4, 6',
+  '  :corr XS ; YS    correlation coefficient of two lists of numbers',
   '  :poly EXPR       expand EXPR as a polynomial in x; :roots EXPR lists all its roots, complex ones too',
   '  :polydiv A by B  divide polynomials, e.g. :polydiv x^2 - 1 by x - 1',
   '  :hex N | :bin N | :oct N | :dec N   show an integer in another base; N may be 0xff, 0b1010, 0o17, digits or an expression',
@@ -146,6 +151,16 @@ function integerReader(numericVars, functions) {
 
 // :poly expands an expression in x into a polynomial, :polydiv divides two of them and :roots lists
 // every root, complex ones included. Assigned variables act as constants.
+// Bad values reaching a library function are the user's mistake, not an internal error.
+const asNumberError = (fn) => {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof TypeError || e instanceof RangeError) throw new CalcError(e.message);
+    throw e;
+  }
+};
+
 function polynomialCommands(numericVars) {
   const read = (text) => toPolynomial(text, { vars: numericVars() });
   const number = (n) => String(Number(n.toPrecision(12)) + 0);
@@ -168,6 +183,32 @@ function polynomialCommands(numericVars) {
       const { quotient, remainder } = polyDivide(read(parts[1]), read(parts[2]));
       return `quotient: ${polyToString(quotient)}\nremainder: ${polyToString(remainder)}`;
     },
+  };
+}
+
+// :fit and :corr take two lists of numbers separated by ";": the x values, then the y values.
+// Entries are expressions separated by commas; assigned variables act as constants.
+function regressionCommands(numericVars, functions) {
+  const read = (source) => {
+    const parts = source.split(';');
+    if (parts.length !== 2) throw new CalcError('expected "<x values> ; <y values>", for example "1, 2, 3 ; 2, 4, 6"');
+    return parts.map((part) => splitTopLevel(part, ',').map((entry) => {
+      if (entry.trim() === '') throw new CalcError('empty value in a list of numbers');
+      return calculate(entry, numericVars(), functions);
+    }));
+  };
+  const clean = (c) => {
+    const largest = Math.max(...c.map(Math.abs));
+    return c.map((x) => (Math.abs(x) <= 1e-10 * largest ? 0 : Number(x.toPrecision(12))));
+  };
+  return {
+    fit: (source) => {
+      const withDegree = /^(.*?)\s+degree\s+(\d+)\s*$/.exec(source);
+      const [xs, ys] = read(withDegree ? withDegree[1] : source);
+      const { coefficients, r2 } = asNumberError(() => polyFit(xs, ys, withDegree ? Number(withDegree[2]) : 1));
+      return `y = ${polyToString(clean(coefficients))}\nR^2 = ${format(r2)}`;
+    },
+    corr: (source) => format(correlation(...read(source))),
   };
 }
 
@@ -221,20 +262,13 @@ export function createSession({ exact = false } = {}) {
   const bound = (text) => calculate(text, numericVars(), functions);
   const matrix = matrixCommands(numericVars, functions);
   const polynomials = polynomialCommands(numericVars);
+  const regression = regressionCommands(numericVars, functions);
   const integer = integerReader(numericVars, functions);
   const numbers = numberTheoryCommands(integer);
   const bases = baseCommands(integer);
   const RANGE = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/;
 
-  // Bad bounds or options are the user's mistake, not an internal error.
-  const asUserError = (fn) => {
-    try {
-      return fn();
-    } catch (e) {
-      if (e instanceof TypeError || e instanceof RangeError) throw new CalcError(e.message);
-      throw e;
-    }
-  };
+  const asUserError = asNumberError;
 
   function integrateText(source) {
     const m = RANGE.exec(source);
@@ -349,6 +383,12 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':prime':
           textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':fit':
+          textCommand(command, line, ':fit <x values> ; <y values> [degree <n>]', regression.fit, out, err);
+          break;
+        case ':corr':
+          textCommand(command, line, ':corr <x values> ; <y values>', regression.corr, out, err);
           break;
         case ':poly':
           textCommand(command, line, ':poly <expression in x>', polynomials.poly, out, err);

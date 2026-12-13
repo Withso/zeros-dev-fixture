@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `regression.mjs` | `covariance`, `correlation`, `linearRegression`, `polyFit`, `rSquared`: least-squares fits of data points |
 | `polynomial.mjs` | `toPolynomial`, `polyMultiply`, `polyDivide`, `polyRoots`, ...: polynomials as coefficient arrays, with real and complex roots |
 | `bases.mjs` | `toBase`, `fromBase`, `parseInteger`, `bitAnd`, `shiftLeft`, `popcount`, ...: number bases, two's complement and bitwise operations with BigInt |
 | `numtheory.mjs` | `gcd`, `lcm`, `factorial`, `binomial`, `fibonacci`, `modPow`, `isPrime`, `primeFactors`, ...: exact integer number theory with BigInt |
@@ -475,6 +476,47 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Regression
+
+`regression.mjs` works on data points given as two arrays of finite numbers, `xs` and `ys` of the same length. `covariance(xs, ys)` is the population covariance, or the sample one (divided by `n - 1`) with `{ sample: true }`, matching `variance` in `stats.mjs`. `correlation(xs, ys)` is Pearson's coefficient from -1 to 1. `linearRegression(xs, ys)` returns the best-fit line as `{ slope, intercept, r2 }`.
+
+```js
+import { covariance, correlation, linearRegression } from './calc.mjs';
+
+covariance([1, 2, 3, 4, 5], [1, 2, 3, 4, 5])   // => 2
+covariance([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], { sample: true })   // => 2.5
+correlation([1, 2, 3, 4, 5], [2, 4, 6, 8, 10])   // => 1
+correlation([1, 2, 3, 4, 5], [5, 4, 3, 2, 1])   // => -1
+correlation([1, 2, 3, 4, 5], [1, 3, 2, 5, 4])   // => 0.8
+linearRegression([1, 2, 3, 4, 5], [3, 5, 7, 9, 11])   // => { slope: 2, intercept: 1, r2: 1 }
+linearRegression([1, 2, 3, 4, 5], [2.1, 3.9, 6.2, 7.8, 10.1])   // => { slope: 1.9899999999999998, intercept: 0.0500000000000016, r2: 0.9973053289009771 }
+```
+
+`polyFit(xs, ys, degree = 1)` fits a polynomial of degree 0 to 10 by least squares and returns `{ coefficients, r2 }`, with the coefficients lowest degree first so they work directly with `polyEvaluate`, `polyToString` and `polyRoots`. It needs at least `degree + 1` different x values; with exactly that many the polynomial passes through every point. The fit is computed by QR factorization on x values rescaled to [-1, 1], so offsets such as years near 2000 do not hurt the accuracy. The coefficients carry floating-point noise: a term that should be exactly zero may come back as something like `1e-16`, and the library does not guess which small terms to drop. `rSquared(xs, ys, coefficients)` is the coefficient of determination of any polynomial against the data: 1 for a perfect fit, 0 for no better than the mean, and negative for a worse one.
+
+```js
+import { polyFit, polyToString, rSquared } from './calc.mjs';
+
+polyFit([1, 2, 3, 4, 5], [3, 5, 7, 9, 11]).coefficients.map((x) => Math.round(x * 1e9) / 1e9)   // => [ 1, 2 ]
+polyFit([1, 2, 3, 4, 5], [1, 4, 9, 16, 25], 2).r2   // => 1
+polyToString(polyFit([1, 2, 3, 4, 5], [1, 4, 9, 16, 25], 2).coefficients.map((x) => Math.round(x * 1e9) / 1e9))   // => 'x ^ 2'
+rSquared([1, 2, 3, 4, 5], [3, 5, 7, 9, 11], [1, 2])   // => 1
+rSquared([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [3])   // => 0
+```
+
+Arguments that are not arrays of finite numbers, or a degree that is not an integer, throw `TypeError`. Data that cannot be fitted throws `RegressionError`, a `CalcError`: different lengths, too few points, too few different x values for the degree, a degree outside 0 to 10, and a correlation or line fit where the x values (or, for a correlation, the y values) are all equal.
+
+```js
+import { correlation, linearRegression, polyFit } from './calc.mjs';
+
+correlation([1, 1], [1, 2])   // throws RegressionError: cannot correlate: the x values are all equal
+linearRegression([2, 2, 2], [1, 2, 3])   // throws RegressionError: cannot fit a line: the x values are all equal
+linearRegression([1, 2], [1])   // throws RegressionError: xs has 2 values but ys has 1
+polyFit([1, 2], [1, 2], 2)   // throws RegressionError: a degree 2 fit needs at least 3 different x values, got 2
+polyFit([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], 11)   // throws RegressionError: degree must be between 0 and 10, got 11
+polyFit([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], 1.5)   // throws TypeError: degree must be an integer
+```
+
 ### Polynomials
 
 `polynomial.mjs` works on polynomials in one variable stored as coefficient arrays, lowest degree first: `x^2 - 3*x + 2` is `[2, -3, 1]`. There are never trailing zero coefficients, and the zero polynomial is `[0]`. `toPolynomial(source, { variable = 'x', vars = {} })` expands an expression (text or a syntax tree). Anything that does not mention the variable is simply evaluated, so constants, other variables from `vars` and calls such as `sqrt(4)` all work; the variable itself may only appear in `+`, `-`, `*`, unary signs, division by a constant, and powers with a non-negative integer exponent of at most 100. The calculator has no implicit multiplication, so write `3*x`, not `3x`.
@@ -701,6 +743,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
 | `BaseError` | a `bases.mjs` function got text that is not a number in the base, a base, width or shift count out of range, or a negative argument where none is allowed |
 | `PolynomialError` | an expression that is not a polynomial, division by the zero polynomial, roots of the zero polynomial, or a root search that did not converge |
+| `RegressionError` | data that cannot be fitted or correlated: different lengths, too few points or different x values, a constant series, or a degree out of range |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -743,6 +786,8 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:fit XS ; YS [degree N]` | least-squares polynomial through the points (default degree 1); prints `y = ...` and `R^2 = ...` (see Regression) |
+| `:corr XS ; YS` | correlation coefficient of two lists of numbers |
 | `:poly EXPR` | expand `EXPR` as a polynomial in `x` and print it in canonical form (see Polynomials); assigned variables act as constants |
 | `:roots EXPR` | every root of the polynomial `EXPR` in `x`, complex ones as `a + bi`, comma-separated |
 | `:polydiv A by B` | divide polynomial `A` by `B`; prints the quotient and the remainder |
@@ -1027,4 +1072,24 @@ quotient: x - 1
 remainder: 2
 error: not a polynomial: function 'sin' of 'x'
 error: every number is a root of the zero polynomial
+```
+
+### Fitting data from the REPL
+
+The two lists are separated by `;`, and their entries by commas; entries are expressions, so assigned variables work (also in `--exact` mode, where the fit is still floating point). `:fit` ends with `degree N` for a higher-degree fit. Results are rounded to 12 significant digits and a fitted coefficient smaller than 1e-10 of the largest one prints as zero, so an exact fit of a lower-degree curve prints cleanly. The commands do not change `ans`.
+
+```sh
+$ printf 'k = 2\n:fit 1, 2, 3, 4, 5 ; 3, 5, 7, 9, 11\n:fit 1, 2, 3, 4, 5 ; 1, 4, 9, 16, 25 degree 2\n:fit 1, 2, 3, 4, 5 ; 2.1, 3.9, 6.2, 7.8, 10.1\n:fit 1, 2, 3 ; k, 2*k, 3*k\n:corr 1, 2, 3, 4, 5 ; 1, 3, 2, 5, 4\n:fit 1, 1 ; 1, 2\n:corr 1, 2 ; 1\n' | node tools/r13-e/repl.mjs 2>&1
+k = 2
+y = 2 * x + 1
+R^2 = 1
+y = x ^ 2
+R^2 = 1
+y = 1.99 * x + 0.05
+R^2 = 0.997305328901
+y = 2 * x
+R^2 = 1
+0.8
+error: a degree 1 fit needs at least 2 different x values, got 1
+error: xs has 2 values but ys has 1
 ```

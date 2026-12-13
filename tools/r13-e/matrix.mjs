@@ -38,7 +38,7 @@ const copy = (m) => m.map((row) => row.slice());
 const scaleOf = (m) => Math.max(...m.flat().map(Math.abs));
 
 // Splits on `separator` outside parentheses.
-function splitTopLevel(text, separator) {
+export function splitTopLevel(text, separator) {
   const parts = [];
   let depth = 0;
   let start = 0;

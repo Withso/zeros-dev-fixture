@@ -13,6 +13,7 @@
 //   plot.mjs       plot (ASCII graphs of expressions)
 //   units.mjs      convert, convertQuantity, dimensions, ... (unit conversion)
 //   numtheory.mjs  gcd, lcm, factorial, isPrime, primeFactors, ... (exact integers)
+//   regression.mjs covariance, correlation, linearRegression, polyFit (least-squares fits)
 //   polynomial.mjs toPolynomial, polyMultiply, polyDivide, polyRoots, ... (polynomials as coefficient arrays)
 //   bases.mjs      toBase, fromBase, parseInteger, bitAnd, ... (number bases and bitwise operations)
 //   matrix.mjs     parseMatrix, determinant, inverse, solveLinear, ... (matrices)
@@ -24,7 +25,7 @@ import { differentiate } from './calculus.mjs';
 import { toLatex } from './latex.mjs';
 import { DifferentiationError } from './errors.mjs';
 
-export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError, UnitError, MatrixError, NumberTheoryError, BaseError, PolynomialError } from './errors.mjs';
+export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError, UnitError, MatrixError, NumberTheoryError, BaseError, PolynomialError, RegressionError } from './errors.mjs';
 export { tokenize } from './lexer.mjs';
 export { parse } from './parser.mjs';
 export { evaluate, BUILTIN_FUNCTIONS } from './evaluator.mjs';
@@ -35,6 +36,7 @@ export { toLatex } from './latex.mjs';
 export { integrate, findRoot, findRoots } from './numeric.mjs';
 export { plot } from './plot.mjs';
 export { parseMatrix, formatMatrix, identityMatrix, transpose, matrixAdd, matrixMultiply, determinant, inverse, solveLinear, rank } from './matrix.mjs';
+export { covariance, correlation, linearRegression, polyFit, rSquared } from './regression.mjs';
 export { toPolynomial, polyToString, polyEvaluate, polyAdd, polySubtract, polyMultiply, polyDivide, polyDerivative, polyIntegral, polyRoots } from './polynomial.mjs';
 export { toBase, fromBase, parseInteger, toUnsigned, toSigned, bitAnd, bitOr, bitXor, bitNot, shiftLeft, shiftRight, popcount, bitLength } from './bases.mjs';
 export { gcd, lcm, factorial, binomial, fibonacci, modPow, modInverse, isPrime, nextPrime, primeFactors, eulerPhi, primesUpTo } from './numtheory.mjs';
