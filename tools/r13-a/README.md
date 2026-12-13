@@ -1,0 +1,275 @@
+# r13-a
+
+Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
+
+| File | What it is |
+| --- | --- |
+| `calc.mjs` | Expression calculator library: tokenizer, parser, evaluator, user-defined functions |
+| `repl.mjs` | Interactive REPL over `calc.mjs` |
+| `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `histogram`, `range`, `iqr` |
+| `cli.mjs` | Prints all statistics for the numbers given as arguments, as JSON |
+| `*.test.mjs` | `node:test` tests for each of the above |
+
+Run every test with:
+
+```
+node --test tools/r13-a/*.test.mjs
+```
+
+(`node --test tools/r13-a` does not work on Node 24, which treats the folder as a file.)
+
+## Calculator (`calc.mjs`)
+
+### Grammar
+
+```
+statement  = definition | expr
+definition = IDENT "(" [ IDENT { "," IDENT } ] ")" "=" expr
+expr       = term    { ("+" | "-") term }
+term       = unary   { ("*" | "/") unary }
+unary      = ("-" | "+") unary | power
+power      = primary [ "^" unary ]
+primary    = NUMBER | IDENT | call | "(" expr ")"
+call       = IDENT "(" [ expr { "," expr } ] ")"
+```
+
+Tokens:
+
+- `NUMBER`: `42`, `3.14`, `.5`, `5.`, and exponents such as `1e3` or `2.5E-2`.
+- `IDENT`: `[A-Za-z_][A-Za-z0-9_]*`. An identifier directly followed by `(` (whitespace allowed) is a function call; otherwise it is a variable.
+- Operators and punctuation: `+ - * / ^ ( ) , =`. Whitespace is ignored. Anything else is an error.
+
+Precedence, from loosest to tightest: `+ -`, then `* /`, then unary `- +`, then `^`.
+
+- `+ - * /` are left-associative: `10 - 4 - 3` is `(10 - 4) - 3`.
+- `^` is right-associative: `2 ^ 3 ^ 2` is `2 ^ (3 ^ 2)`.
+- Unary minus binds looser than `^`, so `-2 ^ 2` is `-(2 ^ 2)`. A unary operator is still allowed in an exponent: `2 ^ -1`.
+- There is no implicit multiplication: `2x` and `(1)(2)` are errors.
+- `=` is only valid in a function definition. `parse` accepts expressions only; use `parseStatement` or `Calculator#run` for definitions.
+
+```js
+import { calc, parse, tokenize } from './calc.mjs';
+
+calc('1 + 2 * 3');                    // => 7
+calc('(1 + 2) * 3');                  // => 9
+calc('10 - 4 - 3');                   // => 3
+calc('2 ^ 3 ^ 2');                    // => 512
+calc('-2 ^ 2');                       // => -4
+calc('(-2) ^ 2');                     // => 4
+calc('2 ^ -1');                       // => 0.5
+calc('1e3 + .5');                     // => 1000.5
+calc('x * 2 + y', { x: 4, y: 1 });    // => 9
+
+tokenize('2*x').map((t) => `${t.type}:${t.value}`);   // => ['number:2', 'op:*', 'ident:x', 'eof:']
+parse('1 + 2 * 3');   // => { type: 'binary', op: '+', left: { type: 'num', value: 1 }, right: { type: 'binary', op: '*', left: { type: 'num', value: 2 }, right: { type: 'num', value: 3 } } }
+```
+
+### Built-in functions
+
+| Function | Arguments | Result |
+| --- | --- | --- |
+| `sin(x)` | exactly 1 | sine, `x` in radians |
+| `cos(x)` | exactly 1 | cosine, `x` in radians |
+| `sqrt(x)` | exactly 1 | square root |
+| `min(a, b, ...)` | 1 or more | smallest argument |
+| `max(a, b, ...)` | 1 or more | largest argument |
+
+There are no built-in constants, so pass `pi` yourself as a variable if you need it.
+
+```js
+import { calc } from './calc.mjs';
+
+calc('sqrt(16)');                          // => 4
+calc('cos(0)');                            // => 1
+calc('sin(0)');                            // => 0
+calc('max(3, 1, 2)');                      // => 3
+calc('min(8)');                            // => 8
+calc('sqrt(max(9, 16))');                  // => 4
+calc('sin(x)', { x: Math.PI / 2 });        // => 1
+calc('max(a, b, -a)', { a: 3, b: 1 });     // => 3
+```
+
+### User-defined functions
+
+A `Calculator` keeps variables and function definitions between statements. `run` returns the value of an expression, or `undefined` for a definition.
+
+```js
+import { Calculator } from './calc.mjs';
+
+const c = new Calculator({ rate: 0.5 });
+c.run('area(w, h) = w * h');           // => undefined
+c.run('area(3, 4)');                   // => 12
+c.run('hyp(a, b) = sqrt(a^2 + b^2)');  // => undefined
+c.run('hyp(3, 4)');                    // => 5
+c.run('answer() = 42');                // => undefined
+c.run('answer() + 1');                 // => 43
+c.run('scaled(x) = x * rate');         // => undefined
+c.run('scaled(10)');                   // => 5
+```
+
+Rules:
+
+- A function body sees its own parameters plus the caller's variables. Parameters shadow variables of the same name and do not leak out of the call.
+- Arguments are evaluated in the caller's scope, left to right.
+- Functions are looked up when called, so a function may refer to one defined later. Defining a name again replaces the old definition.
+- Built-in names cannot be redefined and parameter names must be unique.
+- Argument counts are checked exactly for user functions.
+- The language has no conditionals, so recursion cannot terminate; calls nested deeper than 100 raise an error instead of overflowing the stack.
+- Functions and variables are separate namespaces: `f + 1` is an undefined variable even if `f` is a function.
+
+```js
+import { Calculator, parseStatement } from './calc.mjs';
+
+parseStatement('f(x) = x*2');   // => { type: 'define', name: 'f', params: ['x'], body: { type: 'binary', op: '*', left: { type: 'var', name: 'x' }, right: { type: 'num', value: 2 } } }
+
+const c = new Calculator({ x: 100 });
+c.run('f(x) = x + 1');       // => undefined
+c.run('f(1)');               // => 2
+c.run('x');                  // => 100
+c.run('f(x) = x * 10');      // => undefined
+c.run('f(1)');               // => 10
+c.run('outer(n) = later(n) + 1');   // => undefined
+c.run('later(n) = n * 2');          // => undefined
+c.run('outer(5)');                  // => 11
+```
+
+You can also pass functions straight to `evaluate` and `calc` as a table of `{ params, body }` (body is a parsed AST):
+
+```js
+import { calc, parse } from './calc.mjs';
+
+calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } });   // => 9
+```
+
+### API
+
+| Export | Description |
+| --- | --- |
+| `tokenize(src)` | Returns tokens `{ type, value, pos }`, ending with an `eof` token. Types: `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `assign`, `eof`. |
+| `parse(src)` | Parses an expression into an AST: `num`, `var`, `unary`, `binary` or `call` nodes. |
+| `parseStatement(src)` | Like `parse`, but also accepts `f(x) = ...` and returns a `define` node. |
+| `evaluate(ast, vars = {}, funcs = {})` | Evaluates an AST. `vars` maps names to numbers; `funcs` maps names to `{ params, body }`. |
+| `calc(src, vars = {}, funcs = {})` | `parse` then `evaluate`. |
+| `new Calculator(vars = {})` | Holds `vars` and user functions; methods `run(src)` and `define(name, params, body)`. |
+| `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
+| `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
+
+Passing a non-string to `tokenize`, `parse` or `calc`, or a non-object for `vars` or `funcs`, throws a `TypeError`.
+
+### Errors
+
+Every calculator error is a `CalcError`. Messages:
+
+```js
+import { Calculator, calc, parse, tokenize } from './calc.mjs';
+
+calc('3 $ 4');          // throws: Unexpected character "$" at position 2
+calc('1 +');            // throws: Unexpected end of input
+calc('2x');             // throws: Unexpected token "x" at position 1
+calc('(1 + 2');         // throws: Missing closing parenthesis for "(" at position 0
+calc('max(1,)');        // throws: Unexpected token ")" at position 6
+calc('1 = 2');          // throws: Unexpected token "=" at position 2
+calc('1 / 0');          // throws: Division by zero
+calc('x + 1');          // throws: Undefined variable "x"
+calc('foo(1)');         // throws: Undefined function "foo"
+calc('sin(1, 2)');      // throws: Function "sin" expects 1 argument but got 2
+calc('min()');          // throws: Function "min" expects at least 1 argument but got 0
+calc('sqrt(-1)');       // throws: "sqrt(-1)" does not produce a finite number
+calc('10 ^ 1000');      // throws: does not produce a finite number
+calc('x', { x: '5' });  // throws: Variable "x" is not a number
+
+const c = new Calculator();
+c.run('sin(x) = 1');            // throws: Cannot redefine built-in function "sin"
+c.run('f(x, x) = x');           // throws: Duplicate parameter "x" in function "f"
+c.run('f(1) = 2');              // throws: Invalid function definition
+c.run('inc(x) = x + 1');
+c.run('inc(1, 2)');             // throws: Function "inc" expects 1 argument but got 2
+c.run('loop(x) = loop(x)');
+c.run('loop(1)');               // throws: Maximum call depth (100) exceeded in "loop"
+```
+
+Results that are not finite (overflow, `(-8) ^ 0.5`, `sqrt(-1)`, `0 ^ -1`) are errors rather than `NaN` or `Infinity`.
+
+## REPL (`repl.mjs`)
+
+```
+node tools/r13-a/repl.mjs
+```
+
+| Input | Effect |
+| --- | --- |
+| `1 + 2 * 3` | Evaluates and prints the result |
+| `x = 5` | Assigns a variable (REPL only) and prints `x = 5` |
+| `f(x) = x * 2` | Defines a function and prints `defined f(x)` |
+| `ans` | A variable that always holds the last result; it cannot be assigned to |
+| `!!` | Re-runs the previous history entry |
+| `!n` | Re-runs history entry number `n` |
+| `:vars` | Lists variables (sorted, including `ans`), then functions, or `(none)` |
+| `:history` | Lists previous inputs, numbered from 1; commands are not recorded |
+| `:help` | Prints a summary of all of this |
+| `:quit` | Exits (also `:q` and `:exit`; end of input exits too) |
+
+A re-run with `!!` or `!n` prints `[n] <entry>` first and is added to the history as a new entry. Results are displayed with 12 significant digits, so `0.1 + 0.2` shows `0.3`, while `ans` keeps the exact value. Errors are printed as `error: <message>` and the session carries on.
+
+A session (lines starting with `> ` are what you type):
+
+```repl
+> 1 + 2 * 3
+7
+> x = 5
+x = 5
+> x * 2
+10
+> ans + 1
+11
+> f(x) = x ^ 2
+defined f(x)
+> f(4)
+16
+> max(1, f(3), 4)
+9
+> 0.1 + 0.2
+0.3
+> 1 / 0
+error: Division by zero
+> ans = 1
+error: "ans" is read-only
+> :vars
+ans = 0.3
+x = 5
+f(x)
+> :nope
+error: unknown command ":nope" (try :help)
+```
+
+History:
+
+```repl
+> 2 + 3
+5
+> x = 4
+x = 4
+> !!
+[2] x = 4
+x = 4
+> !1
+[1] 2 + 3
+5
+> :history
+1: 2 + 3
+2: x = 4
+3: x = 4
+4: 2 + 3
+> !9
+error: no history entry 9
+```
+
+Results go to stdout and errors to stderr. The `> ` prompt and the banner are only printed when stdin is a terminal, so the REPL can be scripted with piped input:
+
+```
+$ printf 'x = 3\nx * x\n:quit\n' | node tools/r13-a/repl.mjs
+x = 3
+9
+```
+
+Once `:quit` is read, any remaining lines are ignored. The exit code is always 0.
