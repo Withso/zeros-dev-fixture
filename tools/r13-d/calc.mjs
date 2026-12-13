@@ -7,6 +7,7 @@
 //   evaluator.mjs  evaluate(ast, vars, funcs) -> number (or undefined for a definition)
 //   format.mjs     format(astOrSource)       -> source text with minimal parentheses
 //   derivative.mjs derivative(astOrSource, v) -> AST of d/dv, simplified
+//   numeric.mjs    findRoot(expr, opts), integrate(expr, v, a, b) -> number
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -16,6 +17,7 @@ export { CalcError } from "./errors.mjs";
 export { Rational } from "./rational.mjs";
 export { format } from "./format.mjs";
 export { derivative } from "./derivative.mjs";
+export { findRoot, integrate } from "./numeric.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";

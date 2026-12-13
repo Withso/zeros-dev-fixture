@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -18,6 +18,9 @@ Commands:
   :set NAME EXPR   set a variable to the value of an expression
   :fmt EXPR        print an expression with minimal parentheses
   :diff NAME EXPR  print the derivative of an expression with respect to NAME
+  :solve NAME GUESS EXPR    find a root of EXPR near GUESS (Newton's method)
+  :solve NAME [A, B] EXPR   find a root of EXPR between A and B (bisection)
+  :int NAME [A, B] EXPR     integrate EXPR over NAME from A to B
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -25,6 +28,22 @@ Commands:
 Predefined variables: pi, e, and ans (the last result).
 With --exact, arithmetic is done on exact fractions (1/3 + 1/6 is 1/2); pi and e are
 not defined, exponents must be integers, sqrt must be exact, and sin/cos are unavailable.`;
+
+// Splits "a, b" at the first comma outside parentheses; null when there is none.
+function splitBounds(text) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    else if (text[i] === "," && depth === 0) return [text.slice(0, i), text.slice(i + 1)];
+  }
+  return null;
+}
+
+const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
+const NUMERIC_COMMAND = new RegExp(
+  String.raw`^:(solve|int)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:\[(.*)\]|(${NUMBER}))\s+(.+)$`,
+);
 
 export function formatNumber(n) {
   if (!Number.isFinite(n)) return String(n);
@@ -157,6 +176,43 @@ export function createSession({ exact = false } = {}) {
         }
         try {
           out.push(format(derivative(parse(m[2], { exact }), m[1])));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":solve":
+      case ":int": {
+        const m = NUMERIC_COMMAND.exec(line);
+        const bounds = m?.[3] === undefined ? null : splitBounds(m[3]);
+        if (!m || (m[3] !== undefined && !bounds) || (name === ":int" && m[3] === undefined)) {
+          err.push(
+            name === ":solve" ? "error: usage: :solve NAME GUESS|[A, B] EXPR" : "error: usage: :int NAME [A, B] EXPR",
+          );
+          break;
+        }
+        try {
+          // Numeric commands always work in floating point, even in exact mode.
+          const vars = Object.fromEntries(
+            Object.entries(calculator.vars).map(([k, v]) => [k, v instanceof Rational ? v.toNumber() : v]),
+          );
+          const funcs = calculator.funcs;
+          const bound = (text) => {
+            const value = evaluate(parse(text), vars, funcs);
+            if (typeof value !== "number") throw new Error("bounds must be numbers");
+            return value;
+          };
+          const expr = m[5];
+          let result;
+          if (name === ":int") {
+            result = integrate(expr, m[2], bound(bounds[0]), bound(bounds[1]), { vars, funcs });
+          } else if (bounds) {
+            result = findRoot(expr, { variable: m[2], bracket: [bound(bounds[0]), bound(bounds[1])], vars, funcs });
+          } else {
+            result = findRoot(expr, { variable: m[2], guess: Number(m[4]), vars, funcs });
+          }
+          out.push(formatNumber(result));
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);

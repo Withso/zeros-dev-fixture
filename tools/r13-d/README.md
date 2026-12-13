@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
 | `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
+| `numeric.mjs` | `findRoot` and `integrate`: root finding and definite integrals of expressions |
 | `format.mjs` | `format`: pretty-printer from AST (or source) back to text with minimal parentheses |
 | `rational.mjs` | `Rational`: exact fractions with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, shared by the three modules above |
@@ -156,6 +157,7 @@ calc(42)                   // throws TypeError
 - `Calculator`: keeps `vars` and `funcs` between `run(src)` calls; `new Calculator({ exact: true })` runs in exact mode.
 - `format(astOrSource, { spaces = true } = {})`: source text with the fewest parentheses (see below).
 - `derivative(astOrSource, variable = "x")`: the symbolic derivative as an AST (see below).
+- `findRoot(astOrSource, options)` and `integrate(astOrSource, variable, a, b, options)`: numeric root finding and integration (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -169,6 +171,85 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## Roots and integrals
+
+`numeric.mjs` works on expressions with one unknown. Both functions evaluate in floating point (even next to
+exact mode), accept source text or an AST, and take `vars` and `funcs` like `calc` does.
+
+### `findRoot(expr, options)`
+
+Give exactly one of `guess` or `bracket`:
+
+- **`guess`** starts Newton's method, using the symbolic derivative (or a finite difference for expressions that
+  cannot be differentiated, such as ones using `min` or `max`).
+- **`bracket: [a, b]`** runs bisection; the expression must change sign between the ends.
+
+Other options: `variable` (default `"x"`), `vars`, `funcs`, `tolerance` (relative; default 1e-12 for Newton and
+1e-15 for bisection) and `maxIterations` (default 100).
+
+```js
+findRoot("x^3 - x - 2", { bracket: [1, 2] }).toFixed(10)   // => "1.5213797068"
+findRoot("cos(x) - x", { guess: 1 }).toFixed(10)           // => "0.7390851332"
+findRoot("x^2 - c", { guess: 1, vars: { c: 9 } }).toFixed(10)   // => "3.0000000000"
+findRoot("t^3 - 8", { variable: "t", guess: 1 }).toFixed(10)    // => "2.0000000000"
+findRoot("x - 5", { guess: 5 })                            // => 5
+const funcs = {};
+calc("f(x) = x^2 + 1", {}, funcs);
+findRoot("f(x) - 10", { guess: 1, funcs }).toFixed(10)     // => "3.0000000000"
+```
+
+It throws a `CalcError` when it cannot find a root: a zero derivative, no convergence, a non-finite value, no sign
+change on the bracket, or a sign change that is really a pole (`1/x` on `[-1, 2]`). Bad options throw a `TypeError`.
+
+```js
+findRoot("x^2 + 1", { guess: 0 })               // throws /Derivative is zero at x = 0/
+findRoot("x^2 + 1", { bracket: [-1, 1] })       // throws /does not change sign/
+findRoot("1/x", { bracket: [-1, 2] })           // throws /discontinuity/
+findRoot("x", {})                               // throws TypeError
+```
+
+### `integrate(expr, variable, a, b, options)`
+
+Adaptive Simpson quadrature. Bounds may be in either order (the sign follows). Options: `vars`, `funcs`,
+`tolerance` (default 1e-10) and `maxEvaluations` (default 200000).
+
+```js
+integrate("x^2", "x", 0, 3).toFixed(9)                   // => "9.000000000"
+integrate("sin(x)", "x", 0, Math.PI).toFixed(9)          // => "2.000000000"
+integrate("1/x", "x", 1, Math.E).toFixed(9)              // => "1.000000000"
+integrate("x^2", "x", 3, 0).toFixed(9)                   // => "-9.000000000"
+integrate("a*t^2 + b", "t", 0, 1, { vars: { a: 3, b: 2 } }).toFixed(9)   // => "3.000000000"
+integrate("x^2", "x", 2, 2)                              // => 0
+```
+
+Singularities fail loudly rather than return a wrong number, and improper integrals are not supported:
+
+```js
+integrate("1/x", "x", -1, 1)                                  // throws /Division by zero/
+integrate("ln(x)", "x", 0, 1)                                 // throws /ln of a non-positive number/
+integrate("x^2", "x", 0, 3, { maxEvaluations: 10 })           // throws /did not converge within 10 evaluations/
+```
+
+In the REPL, the bracket form takes bounds that are expressions (`pi`, variables, `max(2, 3)`), and a guess is a
+number literal, so the expression may start with anything:
+
+```repl
+> :solve x 1 x^2-2
+1.41421356237
+> :solve x [0, 3] x^2-2
+1.41421356237
+> :solve x 1 2*x-3
+1.5
+> :int x [0, pi] sin(x)
+2
+> :set k 3
+k = 3
+> :int t [0, k] t
+4.5
+> :solve x [1, 2] x^2+1
+error: The expression does not change sign on the bracket
 ```
 
 ## Differentiation
@@ -326,6 +407,9 @@ Type an expression or a definition per line. Commands:
 | `:set NAME EXPR` | set a variable to the value of an expression |
 | `:fmt EXPR` | print an expression with minimal parentheses, without evaluating it |
 | `:diff NAME EXPR` | print the derivative of an expression with respect to `NAME`, without evaluating it |
+| `:solve NAME GUESS EXPR` | find a root of `EXPR` near `GUESS` (Newton's method) |
+| `:solve NAME [A, B] EXPR` | find a root of `EXPR` between `A` and `B` (bisection) |
+| `:int NAME [A, B] EXPR` | integrate `EXPR` over `NAME` from `A` to `B` |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |
