@@ -138,3 +138,77 @@ test('percentile rejects invalid values and invalid p', () => {
   assert.throws(() => percentile([1, 2], -1), RangeError);
   assert.throws(() => percentile([1, 2], 100.5), RangeError);
 });
+
+// Every exported function, called with a bad `values` argument.
+const allFunctions = {
+  mean: (v) => mean(v),
+  median: (v) => median(v),
+  mode: (v) => mode(v),
+  variance: (v) => variance(v),
+  sampleVariance: (v) => variance(v, { sample: true }),
+  stddev: (v) => stddev(v),
+  sampleStddev: (v) => stddev(v, { sample: true }),
+  percentile: (v) => percentile(v, 50),
+};
+
+test('every function throws TypeError for non-array arguments', () => {
+  const notArrays = [
+    undefined,
+    null,
+    42,
+    '1,2,3',
+    true,
+    {},
+    { length: 2, 0: 1, 1: 2 },
+    new Set([1, 2]),
+    new Float64Array([1, 2]),
+    () => [1, 2],
+  ];
+  for (const [name, fn] of Object.entries(allFunctions)) {
+    for (const bad of notArrays) {
+      assert.throws(() => fn(bad), TypeError, `${name}(${String(bad)})`);
+    }
+  }
+});
+
+test('every function throws TypeError for arrays containing non-numbers', () => {
+  const badElements = [
+    undefined,
+    null,
+    '2',
+    true,
+    {},
+    [2],
+    10n,
+    Symbol('x'),
+    new Number(2),
+    NaN,
+    Infinity,
+    -Infinity,
+  ];
+  for (const [name, fn] of Object.entries(allFunctions)) {
+    for (const bad of badElements) {
+      assert.throws(() => fn([1, bad, 3]), TypeError, `${name} with ${String(bad)}`);
+      assert.throws(() => fn([bad]), TypeError, `${name} with only ${String(bad)}`);
+    }
+  }
+});
+
+test('every function throws TypeError for empty and sparse arrays', () => {
+  for (const [name, fn] of Object.entries(allFunctions)) {
+    assert.throws(() => fn([]), TypeError, `${name}([])`);
+    assert.throws(() => fn([1, , 3]), TypeError, `${name} sparse`);
+    assert.throws(() => fn(new Array(3)), TypeError, `${name} new Array(3)`);
+  }
+});
+
+test('percentile throws TypeError for a non-number p', () => {
+  for (const bad of [undefined, null, '50', true, {}, [50], 50n, NaN, Infinity]) {
+    assert.throws(() => percentile([1, 2, 3], bad), TypeError, `p = ${String(bad)}`);
+  }
+});
+
+test('valid arrays still work after the validation checks', () => {
+  assert.equal(mean([1, 2, 3]), 2);
+  assert.equal(percentile([1, 2, 3], 50), 2);
+});
