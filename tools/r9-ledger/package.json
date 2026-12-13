@@ -1,0 +1,16 @@
+{
+  "name": "r9-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "r9-ledger": "./src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "r9-ledger": "node src/cli.ts",
+    "test": "node --test tests/*.test.ts"
+  }
+}

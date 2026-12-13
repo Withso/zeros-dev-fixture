@@ -1,0 +1,11 @@
+{
+  "name": "inventory-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "inventory": "node src/cli.ts",
+    "test": "node --test tests/*.test.ts test/*.test.ts"
+  }
+}

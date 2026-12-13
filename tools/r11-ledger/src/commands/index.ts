@@ -1,0 +1,33 @@
+import { accountCommand } from "./account.ts";
+import { addCommand } from "./add.ts";
+import { balanceCommand } from "./balance.ts";
+import { budgetCommand } from "./budget.ts";
+import { closePeriodCommand } from "./close-period.ts";
+import { exportCommand } from "./export.ts";
+import { findCommand } from "./find.ts";
+import { importCommand } from "./import.ts";
+import { reconcileCommand } from "./reconcile.ts";
+import { recurringCommand } from "./recurring.ts";
+import { reportCommand } from "./report.ts";
+import { reverseCommand } from "./reverse.ts";
+import { statsCommand } from "./stats.ts";
+import { trialBalanceCommand } from "./trial-balance.ts";
+
+export const ledgerCommands = {
+  account: accountCommand,
+  add: addCommand,
+  balance: balanceCommand,
+  budget: budgetCommand,
+  "close-period": closePeriodCommand,
+  report: reportCommand,
+  reconcile: reconcileCommand,
+  export: exportCommand,
+  find: findCommand,
+  import: importCommand,
+  reverse: reverseCommand,
+  stats: statsCommand,
+  "trial-balance": trialBalanceCommand,
+  recurring: recurringCommand,
+} as const;
+
+export type LedgerCommandName = keyof typeof ledgerCommands;
