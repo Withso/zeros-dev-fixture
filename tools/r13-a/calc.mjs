@@ -9,6 +9,7 @@
 //   plot.mjs       sample, table, plot (ASCII graphs)
 //   calculus.mjs   integrate, taylor, taylorSeries
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
+//   units.mjs      Quantity, convert: exact unit conversion
 //   exact.mjs      exact rational arithmetic for the evaluator (options.exact)
 //   fraction.mjs   the Fraction class (BigInt numerator and denominator)
 //   errors.mjs     CalcError, shared by the stages
@@ -26,8 +27,9 @@ import { bisect, compile, findRoots, newton, variables } from './solve.mjs';
 import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
+import { Quantity, convert, describeUnit, formatValue } from './units.mjs';
 
-export { CalcError, Fraction, Matrix, tokenize, parse, parseStatement, evaluate, unparse, prettify, simplify, differentiate, derivative, variables, compile, bisect, newton, findRoots, sample, table, plot, integrate, taylor, taylorSeries, BUILTIN_FUNCTIONS };
+export { CalcError, Fraction, Matrix, Quantity, convert, describeUnit, formatValue, tokenize, parse, parseStatement, evaluate, unparse, prettify, simplify, differentiate, derivative, variables, compile, bisect, newton, findRoots, sample, table, plot, integrate, taylor, taylorSeries, BUILTIN_FUNCTIONS };
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

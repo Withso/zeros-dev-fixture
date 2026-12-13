@@ -259,3 +259,38 @@ test(':help lists :int and :taylor, and they stay out of the history', () => {
   assert.ok(text.includes(':int') && text.includes(':taylor') && text.includes('float'));
   assert.deepEqual(repl(['1 + 1', ':int x ; in 0 1', ':taylor x', ':history']).out, ['2', '0.5', 'x', '1: 1 + 1']);
 });
+
+// ---------------------------------------------------------------- :convert
+
+test(':convert prints exact values, written out when they terminate', () => {
+  const { out, err } = repl([
+    ':convert 5 km to m', ':convert 1 mile to km', ':convert 60 mph to km/h', ':convert 1 atm to kPa', ':convert 1/3 h to min',
+  ]);
+  assert.deepEqual(out, ['5000 m', '1.609344 km', '96.56064 km/h', '101.325 kPa', '20 min']);
+  assert.deepEqual(err, []);
+});
+
+test(':convert handles temperatures, compound units and non-terminating results', () => {
+  const { out } = repl([
+    ':convert 100 C to F', ':convert -40 F to C', ':convert 0 C to K', ':convert 5 km/h to m/s', ':convert 1 min to h', ':convert 1 N*m to J',
+  ]);
+  assert.deepEqual(out, ['212 F', '-40 C', '273.15 K', '25/18 ≈ 1.38888888889 m/s', '1/60 ≈ 0.0166666666667 h', '1 J']);
+});
+
+test(':convert errors: bad syntax, unknown units and incompatible dimensions', () => {
+  const { out, err } = repl([':convert 5', ':convert 3 xyz to m', ':convert 5 m to s', ':convert m to cm', ':convert 5 C/s to K', ':convert 5 m to m']);
+  assert.deepEqual(out, ['5 m']);
+  assert.deepEqual(err, [
+    'error: Expected "<value> <unit> to <unit>"',
+    'error: Unknown unit "xyz"',
+    'error: Cannot convert 5 m to s: dimensions m and s differ',
+    'error: Expected a number at the start of "m"',
+    'error: Temperature scales C and F cannot be combined with other units: "C/s"',
+  ]);
+});
+
+test(':convert takes no clauses, is listed in :help and stays out of the history', () => {
+  assert.deepEqual(repl([':convert 1 m to cm ; wrt x']).err, ['error: Unknown clause "wrt" for :convert (accepted: none)']);
+  assert.ok(repl([':help']).out.join('\n').includes(':convert'));
+  assert.deepEqual(repl(['2 + 2', ':convert 1 km to m', ':history', 'ans']).out, ['4', '1000 m', '1: 2 + 2', '4']);
+});

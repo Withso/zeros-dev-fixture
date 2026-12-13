@@ -1,4 +1,4 @@
-// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int and :taylor.
+// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int, :taylor and :convert.
 //
 // Syntax: the expression comes first, then ";"-separated clauses (a semicolon keeps
 // the clause words from clashing with variable names):
@@ -10,6 +10,7 @@
 //   :plot  <expr> [; in <from> <to>] [; size <w> <h>] [; y <min> <max>] [; wrt <var>]
 //   :int   <expr> ; in <from> <to> [; wrt <var>]
 //   :taylor <expr> [; order <n>] [; at <point>] [; float] [; wrt <var>]
+//   :convert <number> <unit> to <unit>        exact unit conversion (no clauses)
 //
 // Numeric commands use floating point, with the REPL's variables and functions in scope;
 // :taylor computes exact coefficients unless given the "float" clause.
@@ -21,6 +22,7 @@ import { derivative } from './derivative.mjs';
 import { findRoots, newton } from './solve.mjs';
 import { plot, table } from './plot.mjs';
 import { integrate, taylor } from './calculus.mjs';
+import { Quantity, formatValue } from './units.mjs';
 
 const CLAUSE_ARITY = { in: 2, near: 1, size: 2, wrt: 1, steps: 1, y: 2, order: 1, at: 1, float: 0 };
 const ALLOWED = {
@@ -31,6 +33,7 @@ const ALLOWED = {
   plot: ['in', 'size', 'y', 'wrt'],
   int: ['in', 'wrt'],
   taylor: ['order', 'at', 'float', 'wrt'],
+  convert: [],
 };
 
 export const TOOL_COMMANDS = Object.keys(ALLOWED);
@@ -81,6 +84,12 @@ export function runTool(command, rest, { vars, functions }) {
   const [expression, ...parts] = rest.split(';').map((part) => part.trim());
   const clauses = parseClauses(command, parts);
   if (command === 'fmt') return [prettify(expression)];
+  if (command === 'convert') {
+    const match = /^(.*?)\s+to\s+(.+)$/s.exec(expression);
+    if (match === null) throw new CalcError('Expected "<value> <unit> to <unit>"');
+    const target = match[2].trim();
+    return [formatValue(Quantity.parse(match[1]).to(target), target)];
+  }
 
   const variable = clauses.get('wrt')?.[0] ?? 'x';
   if (command === 'd') return [derivative(expression, variable)];

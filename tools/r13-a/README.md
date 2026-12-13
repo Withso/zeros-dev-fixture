@@ -9,9 +9,10 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
-| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`) |
+| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:convert`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
@@ -166,6 +167,9 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `new Calculator(vars = {}, options = {})` | Holds `vars` and user functions; methods `run(src)` and `define(name, params, body)`. |
 | `Fraction` | Exact rational number, see [Exact mode](#exact-mode). |
 | `Matrix` | Exact matrix with Fraction entries, see [Matrices](#matrices). |
+| `convert(value, from, to)` | Exact unit conversion, returns a Fraction, see [Units](#units). |
+| `Quantity` | A value with dimensions; `Quantity.parse('5 km/h')`, arithmetic and `to(unit)`. |
+| `describeUnit(text)` / `formatValue(fraction, unit)` | Dimensions, SI factor and offset of a unit expression; exact text formatting of a converted value. |
 | `unparse(ast, options = {})` | Prints an AST (from `parse` or `parseStatement`) as source text, see [Pretty-printer](#pretty-printer). |
 | `prettify(src, options = {})` | `parseStatement` then `unparse`: normalizes spacing and parentheses. |
 | `differentiate(ast, variable = 'x')` | Symbolic derivative of an AST, as a simplified AST, see [Derivatives](#derivatives). |
@@ -607,6 +611,113 @@ Matrix.parse('1 2; 3 4').add(Matrix.parse('1 2 3'));  // throws: Cannot add a 2x
 Matrix.parse('1 2; 3 4').get(2, 0);                   // throws: Index (2, 0) is outside a 2x2 matrix
 ```
 
+## Units
+
+`convert(value, from, to)` converts between units exactly and returns a `Fraction`. `value` may be a Fraction, BigInt, finite number (read as its shortest decimal, so `0.1` is 1/10) or string. A `Quantity` carries a value together with its dimensions and supports arithmetic.
+
+```js
+import { convert } from './calc.mjs';
+
+convert(1, 'km', 'm').toString();                 // => '1000'
+convert(1, 'in', 'm').toString();                 // => '127/5000'
+convert(1, 'mi', 'km').toString();                // => '25146/15625'
+convert('1/3', 'h', 'min').toString();            // => '20'
+convert(0.1, 'm', 'cm').toString();               // => '10'
+convert(5, 'km/h', 'm/s').toString();             // => '25/18'
+convert(60, 'mph', 'km/h').toString();            // => '301752/3125'
+convert(1, 'kWh', 'J').toString();                // => '3600000'
+convert(1, 'atm', 'kPa').toString();              // => '4053/40'
+convert(1, 'm^3', 'L').toString();                // => '1000'
+convert(1, 'N', 'kg*m/s^2').toString();           // => '1'
+convert(1, '1/s', 'Hz').toString();               // => '1'
+```
+
+### Unit expressions
+
+- **Products and quotients:** `km/h`, `m/s^2`, `kg*m/s^2`, `N m` (a space multiplies). A `/` applies to the *next factor only*, so `kg/m/s` is `kg * m^-1 * s^-1`. Exponents are integers: `m^3`, `s^-1`. A leading `1` is allowed for reciprocals: `1/s`.
+- **SI prefixes** work on metric units: `k`, `M`, `G`, `T`, `P`, `E`, `Z`, `Y`, `h`, `da`, `d`, `c`, `m`, `µ` (or `μ`, `u`), `n`, `p`, `f`. An exact unit name always wins over a prefix reading, so `min` is the minute (not milli-inch), `mi` the mile, `d` the day and `h` the hour; `dm`, `hm` and `dam` are decimetre, hectometre and decametre. Prefixes on non-metric units (`kft`, `mmin`) are errors.
+- **Temperature:** `K`, `C` and `F` convert exactly (`100 C` is `212 F`). `C` and `F` have an offset, so they can only stand alone: `C/s` or `C^2` is an error. A `Quantity` holds the absolute temperature in kelvin.
+
+| Dimension | Units |
+| --- | --- |
+| length | `m` `in` `ft` `yd` `mi` `nmi` |
+| mass | `g` `lb` `oz` `t` |
+| time | `s` `min` `h` `d` `wk` |
+| temperature | `K` `C` `F` |
+| electrical | `A` `V` `ohm` |
+| derived | `L` `N` `J` `W` `Pa` `Hz` `bar` `atm` `Wh` `cal` `mph` `kn` `rad` |
+
+Long names and aliases such as `meters`, `feet`, `inches`, `hours`, `pound`, `liter`, `celsius`, `degC` and `°C` are accepted too. Unit symbols are case-sensitive (`M` is mega, `m` milli or metre).
+
+```js
+import { convert } from './calc.mjs';
+
+convert(100, 'C', 'F').toString();        // => '212'
+convert(-40, 'C', 'F').toString();        // => '-40'
+convert(0, 'C', 'K').toString();          // => '5463/20'
+convert(98.6, 'F', 'C').toString();       // => '37'
+convert(1, 'min', 's').toString();        // => '60'
+convert(1, 'dam', 'm').toString();        // => '10'
+convert(1, 'µm', 'm').toString();         // => '1/1000000'
+convert(1, 'GHz', 'Hz').toString();       // => '1000000000'
+convert(1, 'feet', 'inches').toString();  // => '12'
+convert(1, 'kg m^2 s^-2', 'J').toString();   // => '1'
+```
+
+### Quantities
+
+`Quantity.parse(text)` reads `"<number> <unit>"` (the number may be a fraction, decimal or use an exponent). `Quantity.of(value, unit)` builds one from a value. Internally the value is stored in SI base units (m, kg, s, K, A) along with the exponent of each, so adding needs matching dimensions while multiplying and dividing combine them.
+
+```js
+import { Quantity } from './calc.mjs';
+
+const q = Quantity.parse;
+q('5 km/h').toString();                              // => '25/18 m s^-1'
+q('5 m').add(q('30 cm')).toString();                 // => '53/10 m'
+q('5 m').sub(q('30 cm')).toString('cm');             // => '470 cm'
+q('3 m').mul(q('4 m')).toString();                   // => '12 m^2'
+q('100 m').div(q('10 s')).toString();                // => '10 m s^-1'
+q('3 m').mul(2).toString();                          // => '6 m'
+q('3 m').pow(2).toString();                          // => '9 m^2'
+q('2 kg').mul(q('3 m/s^2')).to('N').toString();      // => '6'
+q('1 N').mul(q('1 m')).to('J').toString();           // => '1'
+q('100 m').div(q('9.58 s')).to('km/h').toString();   // => '18000/479'
+q('20 C').toString();                                // => '5863/20 K'
+q('1 km').equals(q('1000 m'));                       // => true
+q('5 km').dimension;                                 // => 'm'
+Quantity.of('1/2', 'h').to('min').toString();        // => '30'
+```
+
+Methods: `add`, `sub`, `mul` and `div` (by a Quantity or a scalar), `pow(n)`, `neg()`, `equals(q)`, `to(unit)` (the value in that unit, as a Fraction), `toString()` (SI base units) and `toString(unit)`.
+
+`describeUnit(text)` returns a unit's `dimensions` as text, its SI `factor` and its `offset`, and `formatValue(fraction, unit)` writes a result for people: whole numbers and terminating decimals in full, anything else as a fraction with an approximation.
+
+```js
+import { convert, describeUnit, formatValue } from './calc.mjs';
+
+describeUnit('N').dimensions;                        // => 'm kg s^-2'
+describeUnit('kg/m/s').dimensions;                   // => 'm^-1 kg s^-1'
+describeUnit('km/h').factor.toString();              // => '5/18'
+describeUnit('').dimensions;                         // => 'dimensionless'
+formatValue(convert(1, 'mi', 'km'), 'km');           // => '1.609344 km'
+formatValue(convert('1/3', 'h', 's'), 's');          // => '1200 s'
+formatValue(convert(1, 'min', 'h'), 'h');            // => '1/60 ≈ 0.0166666666667 h'
+```
+
+Errors are typed: `SyntaxError` for text that is not a quantity or unit, `RangeError` for incompatible dimensions, `TypeError` for wrong argument types.
+
+```js
+import { Quantity, convert } from './calc.mjs';
+
+convert(1, 'm', 's');                  // throws: Cannot convert 1 m to s: dimensions m and s differ
+convert(1, 'N', 'J');                  // throws: dimensions m kg s^-2 and m^2 kg s^-2 differ
+convert(1, 'xyz', 'm');                // throws: Unknown unit "xyz"
+convert(1, 'mmin', 'm');               // throws: Unknown unit "mmin"
+convert(1, 'C/s', 'K');                // throws: Temperature scales C and F cannot be combined
+Quantity.parse('km');                  // throws: Expected a number at the start of "km"
+Quantity.parse('5 m').add(Quantity.parse('3 s'));   // throws: Cannot add quantities with dimensions m and s
+```
+
 ## Exact mode
 
 By default arithmetic uses JavaScript numbers, so `0.1 + 0.2` is `0.30000000000000004`. Pass `{ exact: true }` to `calc`, `evaluate` or `new Calculator` to compute with exact rational numbers instead. Every result is then a `Fraction`: an immutable value with a BigInt `numerator` and `denominator`, always in lowest terms with a positive denominator.
@@ -692,6 +803,7 @@ The REPL also exposes the pretty-printer, derivatives, solver, tables and plots.
 | `:plot <expr>` | `in <from> <to>`, `size <w> <h>`, `y <min> <max>`, `wrt <var>` | an ASCII graph; defaults are `-10` to `10`, 60 x 20 |
 | `:int <expr>` | `in <from> <to>` (required), `wrt <var>` | the definite integral |
 | `:taylor <expr>` | `order <n>` (5), `at <point>` (0), `float`, `wrt <var>` | the Taylor polynomial; exact fractions unless `float` is given |
+| `:convert <number> <unit> to <unit>` | none | the exact converted value, see [Units](#units) |
 
 These commands are not recorded in the history and do not change `ans`. Clause errors are reported as `error: ...` like any other (an unknown clause, a missing or non-numeric value, a clause given twice, `near` together with `in`).
 
@@ -736,6 +848,16 @@ x - x ^ 3 / 6 + x ^ 5 / 120
 1 + 2 * (x - 1) + (x - 1) ^ 2
 > :taylor sin(x) ; at 1 ; order 1 ; float
 0.841470984808 + 0.540302305868 * (x - 1)
+> :convert 5 km to m
+5000 m
+> :convert 1 mile to km
+1.609344 km
+> :convert 100 C to F
+212 F
+> :convert 5 km/h to m/s
+25/18 ≈ 1.38888888889 m/s
+> :convert 5 m to s
+error: Cannot convert 5 m to s: dimensions m and s differ
 > :int x
 error: Expected "in <from> <to>"
 > :d x ; wrt
