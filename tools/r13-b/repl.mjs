@@ -19,7 +19,7 @@
 //           :simplify <expr>  :diff <expr> [wrt <var>]
 //           :table <expr> from <a> to <b> [step <s>]  :integrate <expr> from <a> to <b>
 //           :solve <expr or equation> between <a> and <b>  |  near <guess>
-//           :convert <number> <unit> to <unit>
+//           :convert <number> <unit> to <unit>  :expand <polynomial expression>
 //           :quit (or :q, :exit)
 //
 // The numeric commands (:table, :integrate, :solve) use floating point even with
@@ -37,6 +37,7 @@ import {
   Calculator,
   EvaluationError,
   Fraction,
+  Polynomial,
   convertQuantity,
   derivative,
   evaluate,
@@ -72,6 +73,7 @@ export const HELP = [
   '  :solve <expr> between <a> and <b>          root in an interval (bisection); an equation',
   '  :solve <expr> near <guess>                 such as cos(x) = x works too (Newton)',
   '  :convert <number> <unit> to <unit>         unit conversion, e.g. :convert 36 km/h to m/s',
+  '  :expand <expr>      expand a polynomial expression, e.g. :expand (x+1)^3 gives x^3 + 3x^2 + 3x + 1',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
   'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
 ];
@@ -247,6 +249,12 @@ export function createSession({ exact = false } = {}) {
         if (!m) throw new ReplError('Usage: :convert <number> <unit> to <unit>, e.g. :convert 5 km to mi');
         const result = convertQuantity(m[1], m[2].trim(), { exact });
         out.push(exact ? formatFraction(result) : formatNumber(result));
+        return false;
+      }
+      case 'expand': {
+        if (argument === '') throw new ReplError('Usage: :expand <polynomial expression>');
+        const polynomial = Polynomial.fromExpression(argument);
+        out.push(polynomial.toString(Polynomial.variableOf(argument)));
         return false;
       }
       case 'quit':

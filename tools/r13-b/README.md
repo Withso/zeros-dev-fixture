@@ -13,6 +13,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
 | `numeric.mjs` | Numeric analysis: `compile`, `integrate`, `bisect`, `newton`, `solve`, `table`, `freeVariables`, `NumericError` |
 | `matrix.mjs` | Exact matrix arithmetic: `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` |
+| `polynomial.mjs` | Exact polynomials: `Polynomial`, `PolynomialError`, `MAX_POLYNOMIAL_DEGREE` |
 | `complex.mjs` | Complex numbers: `Complex`, `ComplexError`, `quadraticRoots` |
 | `units.mjs` | Exact unit conversion: `convert`, `convertExact`, `convertQuantity`, `parseUnit`, `UnitError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -766,6 +767,79 @@ quadraticRoots(0, 1, 1) // throws ComplexError
 
 Floating-point rounding applies, except for integer powers and the field operations on small integer parts: `Complex.polar(1, Math.PI)` is `-1+1.2246467991473532e-16i`, which `format()` shows as `-1`.
 
+## Polynomials
+
+`Polynomial` (in `polynomial.mjs`, also exported from `calc.mjs`) is an immutable polynomial in one variable whose coefficients are exact `Fraction`s, so arithmetic, division, GCDs and root finding have no rounding error. Degrees are limited to `MAX_POLYNOMIAL_DEGREE` (200).
+
+| Member | Result |
+| --- | --- |
+| `new Polynomial(coefficients)` | coefficients (Fraction, BigInt, number or string) with the constant term first; trailing zeros are dropped |
+| `Polynomial.parse(text, variable = 'x')` | from `'x^2 - 3x + 2'`, `'1/2*x^2'`, `'.5x'`, `'-x'`, `'4'`; no exponent notation; terms with the same power add up |
+| `Polynomial.fromExpression(source, variable)` | expands a calculator expression: `+ - *`, unary minus, `^` with a non-negative integer exponent, division by a non-zero number, parentheses and number literals (read exactly) |
+| `Polynomial.variableOf(source)` | the variable `fromExpression` infers: the only name used, or `x` if there is none |
+| `Polynomial.fromRoots(roots)`, `Polynomial.constant(c)` | the monic polynomial with those roots (repeat a root for multiplicity); a constant |
+| `degree`, `leading`, `coefficient(k)`, `isZero()`, `toArray()` | the degree (`-Infinity` for the zero polynomial), the leading coefficient, the coefficient of `x^k` |
+| `add`, `sub`, `mul`, `neg`, `pow(n)` | arithmetic; operands may be a `Polynomial` or a constant |
+| `divmod(divisor)` | `{ quotient, remainder }` with `this = quotient * divisor + remainder` and a smaller remainder degree |
+| `gcd(other)` | the monic greatest common divisor (`gcd(0, 0)` is 0) |
+| `compose(other)`, `evaluate(x)` | `this(other(x))`; the exact value, a `Fraction`, at a point |
+| `derivative()`, `integral()`, `integrate(a, b)` | the derivative, the antiderivative with constant term 0, the exact definite integral |
+| `rationalRoots()` | the distinct rational roots, ascending (rational root theorem) |
+| `equals(other)`, `toString(variable = 'x')` | comparison; `'3x^2 - 2x + 1/2'` (highest power first), which `parse` reads back |
+
+An expression that is not a polynomial (a function call, a second variable, `1/x`, `x^0.5`, a power above the limit), division by the zero polynomial, and a root search that is too big (an integer constant or leading coefficient above 10^12, or more than 50,000 candidates `p/q`) are a `PolynomialError` (a `CalcError`). Every number is a root of the zero polynomial, so asking for its roots is also a `PolynomialError`. The wrong JavaScript type is a `TypeError`, text that is not a polynomial a `SyntaxError`.
+
+```js
+import { Fraction, Polynomial, PolynomialError } from './calc.mjs'
+
+const p = Polynomial.parse('x^2 - 3x + 2')
+String(p) // => 'x^2 - 3x + 2'
+p.degree // => 2
+String(p.evaluate(5)) // => '12'
+String(p.evaluate('1/2')) // => '3/4'
+p.rationalRoots().map(String) // => ['1', '2']
+Polynomial.parse('2x^2 - 3x + 1').rationalRoots().map(String) // => ['1/2', '1']
+Polynomial.parse('x^2 - 2').rationalRoots().length // => 0
+String(Polynomial.fromRoots([1, 2, 3])) // => 'x^3 - 6x^2 + 11x - 6'
+String(p.mul(Polynomial.parse('x + 1'))) // => 'x^3 - 2x^2 - x + 2'
+String(Polynomial.parse('x + 1').pow(3)) // => 'x^3 + 3x^2 + 3x + 1'
+String(p.compose(Polynomial.parse('x + 1'))) // => 'x^2 - x'
+String(p.add(1).sub('1/2')) // => 'x^2 - 3x + 5/2'
+String(p.derivative()) // => '2x - 3'
+String(Polynomial.parse('x^3').integral()) // => '1/4*x^4'
+String(Polynomial.parse('x^2').integrate(0, 3)) // => '9'
+const { quotient, remainder } = Polynomial.parse('x^3 + 2x + 5').divmod(Polynomial.parse('x^2 + 1'))
+String(quotient) // => 'x'
+String(remainder) // => 'x + 5'
+String(Polynomial.parse('x^2 - 1').gcd(Polynomial.parse('x^2 + 2x + 1'))) // => 'x + 1'
+String(Polynomial.fromExpression('(x+1)^3 - x')) // => 'x^3 + 3x^2 + 2x + 1'
+String(Polynomial.fromExpression('(x-1)*(x+1)')) // => 'x^2 - 1'
+String(Polynomial.fromExpression('x/2 + 1/3')) // => '1/2*x + 1/3'
+Polynomial.fromExpression('(t+1)^2').toString('t') // => 't^2 + 2t + 1'
+Polynomial.variableOf('(a+1)^2') // => 'a'
+Polynomial.parse('x - x').degree // => -Infinity
+Polynomial.parse('x^2 - 3x + 2').equals(new Polynomial([2, -3, 1])) // => true
+Polynomial.fromExpression('sin(x)') // throws PolynomialError
+Polynomial.fromExpression('1/x') // throws PolynomialError
+Polynomial.parse('x').divmod(0) // throws PolynomialError
+Polynomial.parse('x^2 y') // throws SyntaxError
+```
+
+In the REPL, `:expand` expands an expression and prints it in the expression's variable; session variables are ignored:
+
+```repl
+> :expand (x+1)^3 - x
+x^3 + 3x^2 + 2x + 1
+> :expand (a-1)*(a+1)
+a^2 - 1
+> :expand x/2 + 1/3
+1/2*x + 1/3
+> :expand (x+y)^2
+Error: Not a polynomial in one variable: it uses x, y
+> :expand sin(x)
+Error: Not a polynomial: it calls sin()
+```
+
 ## Library API
 
 `calc.mjs` exports:
@@ -782,6 +856,7 @@ Floating-point rounding applies, except for integer powers and the field operati
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
 | `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` | exact matrices (see "Matrices") |
+| `Polynomial`, `PolynomialError`, `MAX_POLYNOMIAL_DEGREE` | exact polynomials (see "Polynomials") |
 | `Complex`, `ComplexError`, `quadraticRoots` | complex numbers (see "Complex numbers") |
 | `convert`, `convertExact`, `convertQuantity`, `parseQuantity`, `parseUnit`, `dimensionOf`, `listUnits`, `UNIT_PREFIXES`, `UnitError` | unit conversion (see "Units") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
@@ -909,6 +984,7 @@ Numbers are printed with at most 12 significant digits, so `0.1 + 0.2` prints `0
 | `:integrate <expression> from <a> to <b>` | definite integral |
 | `:solve <expression or equation> between <a> and <b>` | a root in the interval (bisection) |
 | `:solve <expression or equation> near <guess>` | a root near the guess (Newton) |
+| `:expand <expression>` | expand a polynomial expression in one variable, e.g. `(x+1)^3` (see "Polynomials") |
 | `:convert <number> <unit> to <unit>` | unit conversion (see "Units"); the value is a plain number such as `5`, `1/3` or `1e3` |
 | `:quit` | leave the REPL (also `:q`, `:exit`, or end of input); later input is ignored |
 
