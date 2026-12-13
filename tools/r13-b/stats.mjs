@@ -73,3 +73,24 @@ export function variance(values, { sample = false } = {}) {
 export function stddev(values, options) {
   return Math.sqrt(variance(values, options));
 }
+
+/**
+ * p-th percentile (0 <= p <= 100) using linear interpolation between the
+ * closest ranks (the "inclusive" method; percentile(v, 50) equals median(v)).
+ * Throws a TypeError if p is not a finite number and a RangeError if it is
+ * outside 0..100.
+ */
+export function percentile(values, p) {
+  validate(values);
+  if (typeof p !== 'number' || !Number.isFinite(p)) {
+    throw new TypeError(`p must be a finite number, got ${String(p)}`);
+  }
+  if (p < 0 || p > 100) {
+    throw new RangeError(`p must be between 0 and 100, got ${p}`);
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = (p / 100) * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
+}
