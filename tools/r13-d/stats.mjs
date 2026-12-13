@@ -6,8 +6,8 @@ function check(values) {
     throw new RangeError("expected a non-empty array");
   }
   for (const v of values) {
-    if (typeof v !== "number") {
-      throw new TypeError(`expected a number, got ${typeof v}`);
+    if (typeof v !== "number" || Number.isNaN(v)) {
+      throw new TypeError(`expected a number, got ${Number.isNaN(v) ? "NaN" : typeof v}`);
     }
   }
 }

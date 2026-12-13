@@ -131,3 +131,42 @@ test("percentile rejects invalid values and p", () => {
   assert.throws(() => percentile([1, 2], "50"), TypeError);
   assert.throws(() => percentile([1, 2], NaN), TypeError);
 });
+
+const allFunctions = {
+  mean,
+  median,
+  mode,
+  variance,
+  stddev,
+  percentile: (values) => percentile(values, 50),
+};
+
+const nonArrays = [
+  undefined,
+  null,
+  42,
+  "123",
+  true,
+  {},
+  { length: 2, 0: 1, 1: 2 },
+  new Set([1, 2]),
+  new Float64Array([1, 2]),
+];
+
+const badElements = [undefined, null, "1", true, 1n, {}, [1], NaN];
+
+for (const [name, fn] of Object.entries(allFunctions)) {
+  test(`${name} throws TypeError for non-array input`, () => {
+    for (const bad of nonArrays) {
+      assert.throws(() => fn(bad), TypeError, `${name}(${String(bad)})`);
+    }
+  });
+
+  test(`${name} throws TypeError for non-number elements`, () => {
+    for (const bad of badElements) {
+      assert.throws(() => fn([1, bad, 3]), TypeError, `${name}([1, ${String(bad)}, 3])`);
+    }
+    // sparse array holes read as undefined
+    assert.throws(() => fn([1, , 3]), TypeError);
+  });
+}
