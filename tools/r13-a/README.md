@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `strings.mjs` | Edit distance and scripts, LCS, KMP search, Z function, palindromes, fuzzy matching |
 | `markov.mjs` | `MarkovChain`: exact stationary distributions, absorption probabilities, hitting and return times |
 | `logic.mjs` | Boolean logic: parsing, truth tables, equivalence, canonical forms, minimal sums of products (Quine-McCluskey) |
 | `interval.mjs` | Exact `Interval` arithmetic, rigorous `enclosure` of expressions, certified `refineRoot` and `isolateRoots` |
@@ -844,6 +845,89 @@ remaining factor without rational roots: x ^ 2 - 2
 roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
+## String algorithms
+
+Classic string algorithms, all plain JavaScript with no dependencies. The edit-distance and subsequence functions compare strings by code point (an emoji counts as one character) and also accept arrays, whose items are compared with `===`; the search functions work on strings and report ordinary string indices. A wrong argument type throws `TypeError`.
+
+### Edit distance
+
+`levenshtein(a, b)` is the minimum number of single-character insertions, deletions and replacements that turn `a` into `b`. With `{ maxDistance }` it returns `Infinity` instead of a distance above the limit. `hamming(a, b)` counts the differing positions of two equal-length strings, and `similarity(a, b)` is `1 - levenshtein / longer length` as an exact `Fraction`.
+
+```js
+import { levenshtein, hamming, similarity } from './calc.mjs';
+
+levenshtein('kitten', 'sitting');                      // => 3
+levenshtein('flaw', 'lawn');                           // => 2
+levenshtein('', 'abc');                                // => 3
+levenshtein('😀a', '😀b');                              // => 1
+levenshtein([1, 2, 3], [1, 3]);                        // => 1
+levenshtein('kitten', 'sitting', { maxDistance: 2 });  // => Infinity
+hamming('karolin', 'kathrin');                         // => 3
+similarity('kitten', 'sitting').toString();            // => '4/7'
+hamming('ab', 'abc');                                  // throws: equal lengths, got 2 and 3
+levenshtein(5, 'b');                                   // throws: Expected the first argument to be a string or an array
+```
+
+`editScript(a, b)` lists the actual edits, one per item: `{ op: 'match', value }`, `{ op: 'replace', from, to }`, `{ op: 'delete', value }` or `{ op: 'insert', value }`; the non-`match` edits number exactly `levenshtein(a, b)`. `applyEdits(source, ops)` replays a script, and throws `RangeError` if it does not fit the source. The table behind a script is limited to 4 million cells.
+
+```js
+import { editScript, applyEdits } from './calc.mjs';
+
+editScript('kitten', 'sitting').map((e) => (e.op === 'replace' ? `${e.from}->${e.to}` : e.op === 'insert' ? `+${e.value}` : e.op === 'delete' ? `-${e.value}` : e.value));   // => ['k->s', 'i', 't', 't', 'e->i', 'n', '+g']
+applyEdits('kitten', editScript('kitten', 'sitting'));                  // => 'sitting'
+applyEdits('xyz', editScript('kitten', 'sitting'));                     // throws: does not match the source
+```
+
+### Common subsequences and substrings
+
+`lcs(a, b)` is a longest common subsequence (items in order but not necessarily adjacent), and `longestCommonSubstring(a, b)` a longest run that appears contiguously in both (the first one by position in `a`). Both return a string for string input and an array for array input.
+
+```js
+import { lcs, longestCommonSubstring } from './calc.mjs';
+
+lcs('AGGTAB', 'GXTXAYB');                              // => 'GTAB'
+lcs('abcdef', 'acf');                                  // => 'acf'
+lcs([1, 2, 3, 4], [2, 4, 5]);                          // => [2, 4]
+lcs('abc', 'xyz');                                     // => ''
+longestCommonSubstring('xabcdy', 'zabcdw');            // => 'abcd'
+longestCommonSubstring('banana', 'ananas');            // => 'anana'
+longestCommonSubstring([1, 2, 3, 4], [9, 2, 3, 8]);    // => [2, 3]
+```
+
+### Searching
+
+`findAll(text, pattern)` returns the start index of every occurrence using the Knuth-Morris-Pratt algorithm, in time proportional to the text length. Occurrences may overlap unless you pass `{ overlap: false }`; an empty pattern throws `RangeError`. `prefixFunction(s)` is KMP's failure function (for each position, the length of the longest proper prefix that is also a suffix) and `zFunction(s)` gives, for each position, how long the string and its suffix from there agree (with `z[0]` the whole length).
+
+```js
+import { findAll, prefixFunction, zFunction } from './calc.mjs';
+
+findAll('abababa', 'aba');                             // => [0, 2, 4]
+findAll('abababa', 'aba', { overlap: false });         // => [0, 4]
+findAll('hello', 'xyz');                               // => []
+prefixFunction('abacaba');                             // => [0, 0, 1, 0, 1, 2, 3]
+zFunction('aabxaab');                                  // => [7, 1, 0, 0, 3, 1, 0]
+findAll('abc', '');                                    // throws: must not be empty
+```
+
+### Palindromes, anagrams and fuzzy matching
+
+`longestPalindrome(s)` finds the longest palindromic substring in linear time (Manacher's algorithm; the leftmost one on ties, and any characters, including `#` and `$`, are handled). `isAnagram(a, b)` compares multisets of items and `isRotation(a, b)` checks whether `b` is a rotation of `a`. `closestMatches(word, candidates, options)` ranks candidate strings by edit distance, nearest first, keeping the input order on ties; `{ limit }` keeps the first few and `{ maxDistance }` drops anything farther.
+
+```js
+import { longestPalindrome, isAnagram, isRotation, closestMatches } from './calc.mjs';
+
+longestPalindrome('forgeeksskeegfor');                 // => 'geeksskeeg'
+longestPalindrome('babad');                            // => 'bab'
+longestPalindrome('x#^$^#x');                          // => 'x#^$^#x'
+isAnagram('listen', 'silent');                         // => true
+isAnagram([1, 2, 2], [2, 1, 2]);                       // => true
+isRotation('abcde', 'cdeab');                          // => true
+isRotation('abcde', 'abced');                          // => false
+closestMatches('helo', ['hello', 'help', 'world', 'hero', 'yellow']).map((m) => `${m.value}:${m.distance}`);   // => ['hello:1', 'help:1', 'hero:1', 'yellow:3', 'world:4']
+closestMatches('helo', ['hello', 'help', 'world', 'hero'], { limit: 2 }).map((m) => m.value);                   // => ['hello', 'help']
+closestMatches('helo', ['hello', 'help', 'world', 'hero'], { maxDistance: 1 }).map((m) => m.value);             // => ['hello', 'help', 'hero']
 ```
 
 ## Markov chains

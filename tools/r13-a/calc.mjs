@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   strings.mjs    edit distance, LCS, KMP search, Z function, palindromes, fuzzy matching
 //   markov.mjs     MarkovChain: exact stationary distributions, absorption, hitting times
 //   logic.mjs      Boolean logic: parseLogic, truthTable, equivalent, simplifyLogic (Quine-McCluskey)
 //   interval.mjs   exact Interval arithmetic, enclosure, refineRoot, isolateRoots
@@ -41,6 +42,10 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import {
+  applyEdits, closestMatches, editScript, findAll, hamming, isAnagram, isRotation, lcs, levenshtein, longestCommonSubstring,
+  longestPalindrome, prefixFunction, similarity, zFunction,
+} from './strings.mjs';
 import { MarkovChain } from './markov.mjs';
 import {
   equivalent, evalLogic, isContradiction, isSatisfiable, isTautology, logicVariables, minterms, parseLogic, simplifyLogic, toCNF, toDNF,
@@ -75,6 +80,10 @@ export {
   binomial, chineseRemainder, continuedFraction, convergents, divisors, eulerPhi, extendedGcd, factorial, factorize,
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
+};
+export {
+  applyEdits, closestMatches, editScript, findAll, hamming, isAnagram, isRotation, lcs, levenshtein, longestCommonSubstring,
+  longestPalindrome, prefixFunction, similarity, zFunction,
 };
 export { MarkovChain };
 export {
