@@ -15,7 +15,7 @@
 // Because unary sits above power, -2^2 is -(2^2) = -4, and 2^-2 is 2^(-2) = 0.25.
 
 import { ParseError } from './errors.mjs';
-import { tokenize } from './lexer.mjs';
+import { tokenize, numberTextAt } from './lexer.mjs';
 
 const MAX_DEPTH = 200; // parser nesting limit
 
@@ -30,7 +30,9 @@ function describe(token) {
 //   { type: 'binary', op, left, right }
 //   { type: 'call', name, args }
 //   { type: 'def', name, params, body }      (top level only)
-export function parse(input) {
+// With { exact: true } and string input, `num` nodes also carry the literal's source `text`
+// so the evaluator can read it exactly (see evaluator.mjs).
+export function parse(input, { exact = false } = {}) {
   const tokens = typeof input === 'string' ? tokenize(input) : input;
   if (!Array.isArray(tokens) || tokens.length === 0 || tokens[tokens.length - 1]?.type !== 'eof') {
     throw new TypeError('parse expects a string or a token array ending in an eof token');
@@ -147,6 +149,9 @@ export function parse(input) {
     const token = next();
     switch (token.type) {
       case 'number':
+        if (exact && typeof input === 'string') {
+          return { type: 'num', value: token.value, text: numberTextAt(input, token.pos) ?? String(token.value) };
+        }
         return { type: 'num', value: token.value };
       case 'ident':
         return peek().type === 'lparen' ? parseCall(token.value) : { type: 'var', name: token.value };

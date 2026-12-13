@@ -8,8 +8,9 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` shared by the modules |
-| `repl.mjs` | Interactive REPL over `calc.mjs` |
+| `repl.mjs` | Interactive REPL over `calc.mjs` (`--exact` for fraction arithmetic) |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` for arrays of numbers |
 | `*.test.mjs` | `node:test` suites for each of the above |
 
@@ -133,6 +134,63 @@ Rules:
 - Argument counts are checked exactly.
 - The language has no conditionals, so recursion never terminates. Calls nested more than 100 deep throw an `EvaluationError` instead of overflowing the stack.
 
+### Exact mode
+
+Pass `{ exact: true }` as the fourth argument of `calculate` (or as the last argument of `parse` and `evaluate`) to compute with exact fractions instead of floating-point numbers. The result is a `Fraction`: a BigInt numerator and denominator in lowest terms, with `toString()` giving `3/10`, or just `7` for whole numbers.
+
+```js
+import { calculate } from './calc.mjs';
+
+const exact = { exact: true };
+calculate('0.1 + 0.2')                              // => 0.30000000000000004
+String(calculate('0.1 + 0.2', {}, undefined, exact))   // => '3/10'
+String(calculate('1/3 + 1/6', {}, undefined, exact))   // => '1/2'
+String(calculate('7 / 2 * 2', {}, undefined, exact))   // => '7'
+String(calculate('12345678901234567890 + 1', {}, undefined, exact))   // => '12345678901234567891'
+String(calculate('0.1234567890123456789 * 10 ^ 19', {}, undefined, exact))   // => '1234567890123456789'
+String(calculate('2.5e-2', {}, undefined, exact))   // => '1/40'
+String(calculate('2 ^ 100', {}, undefined, exact))   // => '1267650600228229401496703205376'
+String(calculate('2 ^ -2', {}, undefined, exact))   // => '1/4'
+String(calculate('(2/3) ^ 3', {}, undefined, exact))   // => '8/27'
+```
+
+Operators, precedence, variables, calls and user-defined functions behave as in float mode, with these differences:
+
+- Number literals are read from their source text, so every digit counts. (A tree produced by a non-exact `parse` has no source text, so exact evaluation falls back to the number's shortest decimal form.)
+- Variable values may be a `Fraction`, a `BigInt` or a finite number; a number is converted through its shortest decimal form, so `0.1` means `1/10`. Anything else, including strings and `NaN`, is an error.
+- `^` takes an integer exponent, or a fractional one only when the result is exact: `4 ^ 0.5` is `2` and `8 ^ (2/3)` is `4`, but `2 ^ 0.5` is an error. Exponents above 10000 in size, and results larger than about a million bits, are rejected.
+- `sqrt` works only for perfect squares (of integers and fractions alike); `min` and `max` compare exactly.
+- `sin` and `cos` are not available.
+- Anything with no exact answer throws an `EvaluationError` instead of rounding.
+
+```js
+import { calculate, parse, Fraction } from './calc.mjs';
+
+const exact = { exact: true };
+String(calculate('sqrt(9/4)', {}, undefined, exact))   // => '3/2'
+String(calculate('max(1/3, 1/4)', {}, undefined, exact))   // => '1/3'
+String(calculate('x + y', { x: 0.1, y: 3n }, undefined, exact))   // => '31/10'
+calculate('2 ^ 0.5', {}, undefined, exact)   // throws EvaluationError: 2 ^ (1/2) is not a rational number
+calculate('sqrt(2)', {}, undefined, exact)   // throws EvaluationError: sqrt(2) is not a rational number
+calculate('sin(1)', {}, undefined, exact)   // throws EvaluationError: sin is not available in exact mode
+calculate('1 / (1/2 - 1/2)', {}, undefined, exact)   // throws EvaluationError: division by zero
+parse('0.5', exact)   // => { type: 'num', value: 0.5, text: '0.5' }
+```
+
+`Fraction` is exported too and can be used on its own. Its methods are `add`, `sub`, `mul`, `div`, `neg`, `pow`, `sqrt`, `cmp`, `equals`, `isInteger`, `toNumber` and `toString`, plus `Fraction.from(value)` for BigInts, finite numbers and strings such as `'3/4'`, `'-0.25'` and `'1e3'`. Instances are immutable. Operations with no exact answer throw `FractionError` (a `RangeError`); `Fraction.from` throws a `TypeError` for values it cannot read.
+
+```js
+import { Fraction } from './calc.mjs';
+
+Fraction.from('1/3').add('1/6').toString()   // => '1/2'
+Fraction.from(0.1).toString()   // => '1/10'
+new Fraction(6n, -8n).toString()   // => '-3/4'
+Fraction.from('4/9').pow('1/2').toString()   // => '2/3'
+Fraction.from('1/3').toNumber()   // => 0.3333333333333333
+Fraction.from('1/3').cmp('1/2')   // => -1
+Fraction.from('1/0')   // throws FractionError: denominator must not be zero
+```
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -179,7 +237,8 @@ calculate('sin(x) = 2')          // throws EvaluationError: cannot redefine buil
 ## The REPL
 
 ```sh
-node tools/r13-e/repl.mjs
+node tools/r13-e/repl.mjs            # floating-point arithmetic
+node tools/r13-e/repl.mjs --exact    # exact fractions (see Exact mode above)
 ```
 
 Type an expression and press Enter. Variables, functions and history last for the session.
@@ -197,7 +256,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `!!` | re-run the previous entry |
 | `:quit`, `:q`, `:exit` | leave the REPL (Ctrl-D also works) |
 
-Results are rounded to 12 significant digits, so `0.1 + 0.2` prints `0.3`. In a terminal the arrow keys also recall earlier lines.
+Results are rounded to 12 significant digits, so `0.1 + 0.2` prints `0.3`. With `--exact` nothing is rounded: results print as fractions and `0.1 + 0.2` is `3/10`. Variables, `ans`, `:vars` and functions all use exact values in that mode, and `sin`, `cos` and inexact roots report an error. An unrecognised argument prints a usage line to stderr and exits with status 2. In a terminal the arrow keys also recall earlier lines.
 
 A terminal session (prompts and banner appear only when stdin is a terminal):
 
@@ -283,4 +342,35 @@ error: no history entry !9
 ```sh
 $ printf '1 + 1\n:quit\n2 + 2\n' | node tools/r13-e/repl.mjs
 2
+```
+
+### Exact mode from the command line
+
+```sh
+$ printf '1/3 + 1/6\n0.1 + 0.2\nx = 2/3\nx * 3\nans / 4\n2^100\n' | node tools/r13-e/repl.mjs --exact
+1/2
+3/10
+x = 2/3
+2
+1/2
+1267650600228229401496703205376
+```
+
+```sh
+$ printf 'f(a) = a^2\nf(2/3)\nsqrt(9/4)\nsqrt(2)\nsin(1)\n1/0\n:vars\n' | node tools/r13-e/repl.mjs --exact 2>&1
+defined f(a)
+4/9
+3/2
+error: sqrt(2) is not a rational number
+error: sin is not available in exact mode
+error: division by zero
+ans = 3/2
+f(a) = a^2
+```
+
+```sh
+$ node tools/r13-e/repl.mjs --bogus 2>&1; echo "exit status $?"
+unknown argument '--bogus'
+usage: node repl.mjs [--exact]
+exit status 2
 ```

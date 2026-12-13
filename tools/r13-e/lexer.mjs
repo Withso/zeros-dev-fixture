@@ -56,3 +56,9 @@ export function tokenize(src) {
   tokens.push({ type: 'eof', value: null, pos: src.length });
   return tokens;
 }
+
+// The source text of the number literal starting at `pos`, or null if there is none.
+export function numberTextAt(src, pos) {
+  NUMBER.lastIndex = pos;
+  return NUMBER.exec(src)?.[0] ?? null;
+}

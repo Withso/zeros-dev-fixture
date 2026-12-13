@@ -1,6 +1,7 @@
 // Interactive REPL over calc.mjs.
 //
-//   node tools/r13-e/repl.mjs
+//   node tools/r13-e/repl.mjs            floating-point arithmetic
+//   node tools/r13-e/repl.mjs --exact    exact rational arithmetic (results print as fractions)
 //
 // Results go to stdout, errors to stderr. When stdin is not a terminal (piped input) no
 // banner or prompt is printed, so the output is just results. Errors never end the
@@ -14,12 +15,13 @@ import { parse, evaluate, CalcError, BUILTIN_FUNCTIONS } from './calc.mjs';
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$/;
 const RECALL = /^!(!|\d+)$/;
 
-const HELP = [
+const helpLines = (exact) => [
+  exact ? 'Exact mode: arithmetic uses fractions, e.g. 1/3 + 1/6 prints 1/2' : 'Run with --exact for exact fraction arithmetic.',
   'Enter an expression to evaluate it, e.g. 1 + 2 * 3',
   '  x = 5            assign a variable',
   '  f(x) = x * 2     define a function',
   '  ans              the previous result',
-  `Built-in functions: ${BUILTIN_FUNCTIONS.join(', ')}`,
+  `Built-in functions: ${BUILTIN_FUNCTIONS.join(', ')}${exact ? ' (sin and cos are unavailable in exact mode)' : ''}`,
   'Commands:',
   '  :help            show this help',
   '  :vars            list variables and user-defined functions',
@@ -32,7 +34,9 @@ const format = (n) => String(Number(n.toPrecision(12)));
 
 // A session holds the variables, functions and history; handle() runs one line of input
 // and returns { out, err, quit } without touching any streams.
-export function createSession() {
+export function createSession({ exact = false } = {}) {
+  const options = { exact };
+  const show = exact ? (value) => value.toString() : format;
   const vars = Object.create(null);
   const functions = new Map();
   const definitions = new Map(); // function name -> display text
@@ -45,29 +49,29 @@ export function createSession() {
       out.push('(nothing defined)');
       return;
     }
-    for (const name of names) out.push(`${name} = ${format(vars[name])}`);
+    for (const name of names) out.push(`${name} = ${show(vars[name])}`);
     for (const name of fnNames) out.push(definitions.get(name));
   }
 
   function evaluateLine(line, out) {
     const assignment = ASSIGNMENT.exec(line);
     const source = assignment ? assignment[2] : line;
-    const ast = parse(source);
+    const ast = parse(source, options);
     if (ast.type === 'def') {
       if (assignment) throw new CalcError('cannot assign a function definition to a variable');
-      evaluate(ast, vars, functions);
+      evaluate(ast, vars, functions, options);
       const text = `${ast.name}(${ast.params.join(', ')})`;
       definitions.set(ast.name, `${text} = ${line.slice(line.indexOf('=') + 1).trim()}`);
       out.push(`defined ${text}`);
       return;
     }
-    const value = evaluate(ast, vars, functions);
+    const value = evaluate(ast, vars, functions, options);
     vars.ans = value;
     if (assignment) {
       vars[assignment[1]] = value;
-      out.push(`${assignment[1]} = ${format(value)}`);
+      out.push(`${assignment[1]} = ${show(value)}`);
     } else {
-      out.push(format(value));
+      out.push(show(value));
     }
   }
 
@@ -94,7 +98,7 @@ export function createSession() {
       const command = line.split(/\s+/)[0];
       switch (command) {
         case ':help':
-          out.push(...HELP);
+          out.push(...helpLines(exact));
           break;
         case ':vars':
           listVars(out);
@@ -124,13 +128,13 @@ export function createSession() {
   return { handle };
 }
 
-export async function startRepl({ input = process.stdin, output = process.stdout, errorOutput = process.stderr } = {}) {
+export async function startRepl({ input = process.stdin, output = process.stdout, errorOutput = process.stderr, exact = false } = {}) {
   const interactive = Boolean(input.isTTY);
   const rl = createInterface({ input, output, terminal: interactive, prompt: '> ' });
-  const session = createSession();
+  const session = createSession({ exact });
 
   if (interactive) {
-    output.write('calc REPL. Type :help for commands, :quit to exit.\n');
+    output.write(`calc REPL${exact ? ' (exact mode)' : ''}. Type :help for commands, :quit to exit.\n`);
     rl.prompt();
   }
   for await (const line of rl) {
@@ -144,5 +148,12 @@ export async function startRepl({ input = process.stdin, output = process.stdout
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  await startRepl();
+  const args = process.argv.slice(2);
+  const unknown = args.filter((arg) => arg !== '--exact');
+  if (unknown.length > 0) {
+    process.stderr.write(`unknown argument '${unknown[0]}'\nusage: node repl.mjs [--exact]\n`);
+    process.exitCode = 2;
+  } else {
+    await startRepl({ exact: args.includes('--exact') });
+  }
 }
