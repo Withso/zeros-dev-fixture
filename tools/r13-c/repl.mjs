@@ -10,7 +10,8 @@
 //   :plot <expr>[; <expr> ...] [from <a> to <b>]
 //   :matrix <op> <matrix> [<matrix|number>]
 //   :convert <number> <unit> to <unit>
-//   :factor <n> :gcd <a> <b> ... :lcm <a> <b> ... :help :quit
+//   :factor <n> :gcd <a> <b> ... :lcm <a> <b> ...
+//   :poly <op> <polynomial>[; <polynomial>] :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -32,6 +33,7 @@ import {
   Matrix,
   Quantity,
   numtheory,
+  Polynomial,
 } from './calc.mjs';
 
 const HELP = [
@@ -51,6 +53,7 @@ const HELP = [
   '  :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]',
   '  :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)',
   '  :factor n                  prime factorization of an integer (any size)',
+  '  :poly op p                 exact polynomials: expand factor roots diff int eval gcd div',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -78,6 +81,41 @@ const MATRIX_OPS = {
     },
   ],
 };
+
+// Exact polynomial operations for `:poly <op> <polynomial>[; <polynomial>]`.
+function runPoly(op, arg) {
+  const P = (text) => Polynomial.parse(text);
+  const pair = () => {
+    const parts = arg.split(';');
+    if (parts.length !== 2) throw new Error(`"${op}" needs two polynomials separated by ";"`);
+    return parts.map(P);
+  };
+  if (!['expand', 'factor', 'roots', 'diff', 'int', 'eval', 'gcd', 'div'].includes(op)) {
+    throw new Error(`unknown polynomial operation "${op}" (expand, factor, roots, diff, int, eval, gcd, div)`);
+  }
+  if (arg === '') throw new Error(`usage: :poly ${op} <polynomial>`);
+  switch (op) {
+    case 'expand': return [P(arg).toString()];
+    case 'factor': return [P(arg).toFactoredString()];
+    case 'diff': return [P(arg).derivative().toString()];
+    case 'int': return [P(arg).integral().toString()];
+    case 'roots': {
+      const roots = P(arg).rationalRoots();
+      return [roots.length === 0 ? '(no rational roots)' : roots.map(({ root, multiplicity }) => (multiplicity > 1 ? `${root} (x${multiplicity})` : `${root}`)).join(', ')];
+    }
+    case 'eval': {
+      const m = /^(.*)\s+at\s+(\S+)$/s.exec(arg);
+      if (!m) throw new Error('usage: :poly eval <polynomial> at <value>');
+      return [P(m[1]).evaluate(m[2]).toString()];
+    }
+    case 'gcd': return [pair().reduce((a, b) => a.gcd(b)).toString()];
+    default: {
+      const [a, b] = pair();
+      const { quotient, remainder } = a.divmod(b);
+      return [`quotient: ${quotient}`, `remainder: ${remainder}`];
+    }
+  }
+}
 
 function runMatrix(op, operands) {
   const spec = Object.hasOwn(MATRIX_OPS, op) ? MATRIX_OPS[op] : undefined;
@@ -272,6 +310,19 @@ export function createSession({ exact = false } = {}) {
                 ? numtheory.formatFactorization(args[0])
                 : String((command === ':gcd' ? numtheory.gcd : numtheory.lcm)(...args)),
             );
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':poly': {
+          const m = /^(\S+)\s*(.*)$/s.exec(line.slice(':poly'.length).trim());
+          if (!m) {
+            err.push('error: usage: :poly <op> <polynomial>[; <polynomial>]');
+            break;
+          }
+          try {
+            out.push(...runPoly(m[1], m[2].trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

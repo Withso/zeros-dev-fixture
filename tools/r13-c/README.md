@@ -15,6 +15,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `matrix.mjs` | `Matrix`: exact (fraction) matrices with determinant, inverse, rank, solve, pow |
 | `units.mjs` | Exact unit conversion and dimensional analysis (`convert`, `Unit`, `Quantity`) |
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
+| `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -524,6 +525,60 @@ factorize(2n ** 128n + 1n, { maxSteps: 2000 });  // throws RangeError: 340282366
 numtheory.toBigInt(2 ** 60);                     // throws RangeError: value is too large for a number; pass a BigInt or a string
 ```
 
+## Polynomials
+
+```js
+import { Polynomial } from './calc.mjs';
+```
+
+`Polynomial` has exact rational coefficients (`Fraction`s) and is immutable.
+`Polynomial.parse(text, variable = 'x')` expands an expression built from numbers, the
+variable, `+ - * ^`, unary signs and division by a constant (`(x - 1)*(x + 2)^2`);
+`Polynomial.from([c0, c1, ...])` takes coefficients from the constant term up (text is
+parsed as an expression), and `Polynomial.fromRoots(roots)` builds the monic polynomial
+with those roots. `toString()` prints calculator syntax (`3*x^2 - (1/2)*x + 1`), which
+`parse` reads back.
+
+Methods: `add`, `sub`, `mul`, `neg`, `pow(n)`, `divmod(d)` (`{ quotient, remainder }`),
+`mod`, `gcd` (monic), `compose`, `evaluate(x)` (exact), `derivative`, `integral`
+(constant term 0), `monic`, `equals`, `degree` (-1 for zero), `leading` and
+`coefficient(i)`.
+
+- `rationalRoots()` returns every rational root with its multiplicity, ascending, using
+  the rational root theorem (so it needs to factor the constant and leading
+  coefficients; fine for ordinary sizes).
+- `factor()` returns `{ content, factors: [{ poly, multiplicity }] }`: all linear
+  factors with rational roots, plus one monic cofactor with no rational roots (it can
+  still split into higher-degree pieces, e.g. `x^4 + 4`). `toFactoredString()` prints it.
+
+```js
+const p = Polynomial.parse('(x - 1)*(x + 2)^2');
+p.toString();                                          // => "x^3 + 3*x^2 - 4"
+p.degree;                                              // => 3
+p.evaluate(3).toString();                              // => "50"
+p.derivative().toString();                             // => "3*x^2 + 6*x"
+p.integral().toString();                               // => "(1/4)*x^4 + x^3 - 4*x"
+p.rationalRoots().map(({ root, multiplicity }) => `${root}${multiplicity > 1 ? ` x${multiplicity}` : ''}`); // => ["-2 x2","1"]
+p.toFactoredString();                                  // => "(x + 2)^2*(x - 1)"
+Polynomial.parse('x^4 - 1').toFactoredString();        // => "(x + 1)*(x - 1)*(x^2 + 1)"
+Polynomial.parse('x^3 - 1').divmod('x - 1').quotient.toString(); // => "x^2 + x + 1"
+Polynomial.parse('(x-1)*(x-2)').gcd('(x-2)*(x-3)').toString();   // => "x - 2"
+Polynomial.parse('x^2 + 1').compose('x + 1').toString();         // => "x^2 + 2*x + 2"
+Polynomial.fromRoots([1, 2, '1/2']).toString();        // => "x^3 - (7/2)*x^2 + (7/2)*x - 1"
+```
+
+Anything that is not a polynomial is a `PolynomialError` (syntax errors stay
+`CalcSyntaxError`; shape problems like dividing by the zero polynomial are `RangeError`):
+
+```js
+Polynomial.parse('sin(x)');                // throws PolynomialError: Function "sin" is not allowed in a polynomial
+Polynomial.parse('1/x');                   // throws PolynomialError: A polynomial can only be divided by a nonzero constant
+Polynomial.parse('x^-1');                  // throws PolynomialError: The exponent must be a non-negative integer constant
+Polynomial.parse('x + y');                 // throws PolynomialError: Unknown variable "y" (the polynomial variable is "x")
+new Polynomial().rationalRoots();          // throws PolynomialError: The zero polynomial has every number as a root
+p.divmod(new Polynomial());                // throws RangeError: Division by the zero polynomial
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -552,6 +607,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:convert quantity to unit` | Convert units, e.g. `:convert 5 km/h to m/s` (prints 10 significant digits, or the exact fraction with `--exact`) |
 | `:factor n` | Prime factorization of an integer of any size (`360 = 2^3 * 3^2 * 5`, `97 is prime`) |
 | `:gcd a b ...` / `:lcm a b ...` | Greatest common divisor / least common multiple of two or more integers |
+| `:poly op p` | Exact polynomial operation: `expand`, `factor`, `roots`, `diff`, `int` take a polynomial; `eval p at x`; `gcd` and `div` take two separated by `;` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -750,6 +806,30 @@ EOF
 error: n must be at least 1
 ```
 
+Polynomials with `:poly`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:poly expand (x-1)*(x+2)^2
+:poly factor x^4 - 1
+:poly roots 6*x^3 - 7*x^2 + 1
+:poly roots x^2 - 2
+:poly eval x^2 - 3*x + 2 at 5
+:poly div x^3 - 1; x - 1
+:poly gcd (x-1)*(x-2); (x-2)*(x-3)
+:poly expand 1/x
+EOF
+x^3 + 3*x^2 - 4
+(x + 1)*(x - 1)*(x^2 + 1)
+-1/3, 1/2, 1
+(no rational roots)
+12
+quotient: x^2 + x + 1
+remainder: 0
+x - 2
+error: A polynomial can only be divided by a nonzero constant
+```
+
 Exact mode:
 
 ```
@@ -809,6 +889,7 @@ Commands:
   :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]
   :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)
   :factor n                  prime factorization of an integer (any size)
+  :poly op p                 exact polynomials: expand factor roots diff int eval gcd div
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit
