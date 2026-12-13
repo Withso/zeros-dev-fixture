@@ -19,6 +19,7 @@
 //           :simplify <expr>  :diff <expr> [wrt <var>]
 //           :table <expr> from <a> to <b> [step <s>]  :integrate <expr> from <a> to <b>
 //           :solve <expr or equation> between <a> and <b>  |  near <guess>
+//           :convert <number> <unit> to <unit>
 //           :quit (or :q, :exit)
 //
 // The numeric commands (:table, :integrate, :solve) use floating point even with
@@ -36,6 +37,7 @@ import {
   Calculator,
   EvaluationError,
   Fraction,
+  convertQuantity,
   derivative,
   evaluate,
   integrate,
@@ -69,6 +71,7 @@ export const HELP = [
   '  :integrate <expr> from <a> to <b>          definite integral (Simpson rule)',
   '  :solve <expr> between <a> and <b>          root in an interval (bisection); an equation',
   '  :solve <expr> near <guess>                 such as cos(x) = x works too (Newton)',
+  '  :convert <number> <unit> to <unit>         unit conversion, e.g. :convert 36 km/h to m/s',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
   'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
 ];
@@ -237,6 +240,13 @@ export function createSession({ exact = false } = {}) {
           throw new ReplError('Usage: :solve <expression or equation> between <a> and <b>, or ... near <guess>');
         }
         out.push(formatNumber(solve((interval ?? near)[1], options)));
+        return false;
+      }
+      case 'convert': {
+        const m = /^(.+?)\s+to\s+(.+)$/s.exec(argument);
+        if (!m) throw new ReplError('Usage: :convert <number> <unit> to <unit>, e.g. :convert 5 km to mi');
+        const result = convertQuantity(m[1], m[2].trim(), { exact });
+        out.push(exact ? formatFraction(result) : formatNumber(result));
         return false;
       }
       case 'quit':

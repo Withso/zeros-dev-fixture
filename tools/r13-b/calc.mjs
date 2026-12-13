@@ -8,6 +8,7 @@
 //   derive.mjs     simplify / differentiate  AST    -> AST
 //   numeric.mjs    compile / integrate / solve / table  numeric analysis
 //   matrix.mjs     Matrix: exact matrix arithmetic, determinant, inverse, solve
+//   units.mjs      convert / convertExact / parseUnit: exact unit conversion
 //
 // plus `calculate` (all three in one call) and `Calculator` (state: variables
 // and user-defined functions) defined here. See README.md for the grammar,
@@ -33,6 +34,17 @@ export {
 } from './evaluator.mjs';
 export { Fraction } from './fraction.mjs';
 export { MAX_MATRIX_SIZE, Matrix, MatrixError } from './matrix.mjs';
+export {
+  UNIT_PREFIXES,
+  UnitError,
+  convert,
+  convertExact,
+  convertQuantity,
+  dimensionOf,
+  listUnits,
+  parseQuantity,
+  parseUnit,
+} from './units.mjs';
 export { prettyPrint, unparse } from './printer.mjs';
 export { DifferentiationError, derivative, differentiate, simplify } from './derive.mjs';
 export {

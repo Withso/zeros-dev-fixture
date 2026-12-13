@@ -13,6 +13,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
 | `numeric.mjs` | Numeric analysis: `compile`, `integrate`, `bisect`, `newton`, `solve`, `table`, `freeVariables`, `NumericError` |
 | `matrix.mjs` | Exact matrix arithmetic: `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` |
+| `units.mjs` | Exact unit conversion: `convert`, `convertExact`, `convertQuantity`, `parseUnit`, `UnitError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -630,6 +631,86 @@ Matrix.parse('1 2; 3') // throws SyntaxError
 
 Matrices are never changed by the operations; each returns a new one. Because the arithmetic is exact, laws such as `A * A.inverse() = I` and `det(AB) = det(A) det(B)` hold exactly, even for badly conditioned matrices such as the Hilbert matrix.
 
+## Units
+
+`units.mjs` (also exported from `calc.mjs`) converts between units with exact `Fraction` factors, so `convertExact(1, 'ft', 'in')` is exactly `12` and `0.1` inch is exactly `127/50000` metres.
+
+A *unit expression* is unit names joined with `*` and `/` (left to right, so `kg/m*s` means `(kg/m)*s`), `^` with an integer exponent (at most 12), parentheses, and the number `1` (`1/s`). A name is a unit or an SI prefix plus a unit that takes prefixes. An exact name always wins over a prefix reading: `min` is the minute, `mi` the mile, `h` the hour and `d` the day (`hm` is hectometres, `dm` decimetres).
+
+| Quantity | Units (those marked * take prefixes) |
+| --- | --- |
+| length | `m`*, `in`, `ft`, `yd`, `mi`, `nmi` |
+| mass | `g`*, `lb`, `oz` |
+| time | `s`*, `min`, `h`, `d`, `wk` |
+| temperature | `K`*, `degC`/`°C`, `degF`/`°F` |
+| volume | `L`* (or `l`), `pt`, `qt`, `gal` (US) |
+| force, energy, power | `N`*, `J`*, `cal`*, `Wh`*, `W`* |
+| pressure, frequency | `Pa`*, `bar`*, `atm`, `psi`, `Hz`* |
+
+Prefixes: `n` `u` (or `µ`) `m` `c` `d` `h` `k` `M` `G` `T` (listed with their factors in `UNIT_PREFIXES`). Names are case-sensitive (`Km` is an error; `mm` is millimetres and `Mm` megametres). `K` combines with other units (`J/K`), but `degC` and `degF` have an offset and can only be used on their own.
+
+| Function | Result |
+| --- | --- |
+| `convert(value, from, to)` | the converted number |
+| `convertExact(value, from, to)` | the converted `Fraction`; `value` is a number (read as the decimal it prints as), string, BigInt or `Fraction` |
+| `convertQuantity(text, to, { exact })` | converts a quantity text such as `'5 km'`; a `Fraction` with `exact: true` |
+| `parseQuantity(text)` | `{ value, unit }`; the value is a decimal, `1e3` or `a/b` |
+| `parseUnit(text)` | `{ factor, dims, offset, affine }`: the factor to SI base units (metre, kilogram, second, kelvin) and the exponents of [length, mass, time, temperature] |
+| `dimensionOf(unit)` | `'length'`, `'speed'`, `'force'`, ... or a spelled-out form such as `'length^2*time^-1'` |
+| `listUnits()` | the sorted unit names, without prefixes |
+
+Converting between different dimensions, an unknown unit or a malformed unit or quantity is a `UnitError` (a `CalcError`); the wrong JavaScript type is a `TypeError`.
+
+```js
+import { UnitError, convert, convertExact, convertQuantity, dimensionOf, listUnits, parseQuantity } from './calc.mjs'
+
+convert(1, 'ft', 'in') // => 12
+convert(36, 'km/h', 'm/s') // => 10
+convert(100, 'degC', 'degF') // => 212
+convert(-40, 'degF', 'degC') // => -40
+convert(0, 'K', 'degC') // => -273.15
+convert(60, 'mi/h', 'ft/s') // => 88
+convert(1, 'kWh', 'J') // => 3600000
+convert(1, 'g/cm^3', 'kg/m^3') // => 1000
+convert(1, 'atm', 'hPa') // => 1013.25
+String(convertExact(0.1, 'in', 'm')) // => '127/50000'
+String(convertExact('1/3', 'ft', 'in')) // => '4'
+String(convertExact(1, 'mi', 'km')) // => '25146/15625'
+convertQuantity('5 km', 'm') // => 5000
+String(convertQuantity('5 km', 'mi', { exact: true })) // => '78125/25146'
+parseQuantity('-2.5e1 m').unit // => 'm'
+String(parseQuantity('3/4 ft').value) // => '3/4'
+dimensionOf('kg*m/s^2') // => 'force'
+dimensionOf('m^2/s') // => 'length^2*time^-1'
+listUnits().includes('psi') // => true
+convert(1, 'm', 's') // throws UnitError
+convert(1, 'furlong', 'm') // throws UnitError
+convert(1, 'degC/s', 'K/s') // throws UnitError
+convertQuantity('5', 'm') // throws UnitError
+```
+
+The REPL has `:convert <number> <unit> to <unit>`. It prints the number to 12 significant digits, or with `--exact` the exact fraction followed by its decimal approximation:
+
+```repl
+> :convert 36 km/h to m/s
+10
+> :convert 5 km to mi
+3.10685596119
+> :convert 100 degC to degF
+212
+> :convert 1/3 ft to in
+4
+> :convert 1 m to s
+Error: Cannot convert 'm' to 's' (length vs time)
+```
+
+```repl --exact
+> :convert 5 km to mi
+78125/25146 ≈ 3.10685596119
+> :convert 1 ft to in
+12
+```
+
 ## Library API
 
 `calc.mjs` exports:
@@ -646,6 +727,7 @@ Matrices are never changed by the operations; each returns a new one. Because th
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
 | `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` | exact matrices (see "Matrices") |
+| `convert`, `convertExact`, `convertQuantity`, `parseQuantity`, `parseUnit`, `dimensionOf`, `listUnits`, `UNIT_PREFIXES`, `UnitError` | unit conversion (see "Units") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `CONSTANTS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 
@@ -771,6 +853,7 @@ Numbers are printed with at most 12 significant digits, so `0.1 + 0.2` prints `0
 | `:integrate <expression> from <a> to <b>` | definite integral |
 | `:solve <expression or equation> between <a> and <b>` | a root in the interval (bisection) |
 | `:solve <expression or equation> near <guess>` | a root near the guess (Newton) |
+| `:convert <number> <unit> to <unit>` | unit conversion (see "Units"); the value is a plain number such as `5`, `1/3` or `1e3` |
 | `:quit` | leave the REPL (also `:q`, `:exit`, or end of input); later input is ignored |
 
 An unknown command is an error. In a terminal, the up and down arrow keys also recall earlier lines.
