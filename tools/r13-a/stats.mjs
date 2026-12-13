@@ -82,3 +82,36 @@ export function percentile(values, p) {
   const hi = Math.ceil(rank);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
 }
+
+/**
+ * Equal-width histogram over [min, max]. Returns `bins` entries of
+ * { start, end, count }; every bin is [start, end) except the last, which
+ * also includes max. If all values are equal, every bin has start = end = min
+ * and all values are counted in the first bin.
+ */
+export function histogram(values, bins) {
+  validate(values);
+  if (typeof bins !== 'number' || Number.isNaN(bins)) {
+    throw new TypeError('Expected bins to be a number');
+  }
+  if (!Number.isInteger(bins) || bins < 1) {
+    throw new RangeError('Expected bins to be a positive integer');
+  }
+  let min = values[0];
+  let max = values[0];
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const width = (max - min) / bins;
+  const result = Array.from({ length: bins }, (_, i) => ({
+    start: min + i * width,
+    end: i === bins - 1 ? max : min + (i + 1) * width,
+    count: 0,
+  }));
+  for (const v of values) {
+    const i = width === 0 ? 0 : Math.min(Math.floor((v - min) / width), bins - 1);
+    result[i].count++;
+  }
+  return result;
+}

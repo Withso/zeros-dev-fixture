@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mean, median, mode, variance, stddev, percentile } from './stats.mjs';
+import { mean, median, mode, variance, stddev, percentile, histogram } from './stats.mjs';
 
 test('mean', () => {
   assert.equal(mean([1, 2, 3, 4]), 2.5);
@@ -163,4 +163,40 @@ for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
 test('sample option does not bypass type checks', () => {
   assert.throws(() => variance('abc', { sample: true }), TypeError);
   assert.throws(() => stddev([1, '2'], { sample: true }), TypeError);
+});
+
+test('histogram splits the range into equal-width bins', () => {
+  assert.deepEqual(histogram([1, 2, 3, 4, 5, 6, 7, 8], 4), [
+    { start: 1, end: 2.75, count: 2 },
+    { start: 2.75, end: 4.5, count: 2 },
+    { start: 4.5, end: 6.25, count: 2 },
+    { start: 6.25, end: 8, count: 2 },
+  ]);
+});
+
+test('histogram includes max in the last bin and counts every value', () => {
+  const h = histogram([0, 5, 5, 10, 10], 2);
+  assert.deepEqual(h.map((b) => b.count), [1, 4]);
+  assert.equal(h[1].end, 10);
+  assert.equal(h.reduce((s, b) => s + b.count, 0), 5);
+});
+
+test('histogram handles identical values and a single bin', () => {
+  assert.deepEqual(histogram([3, 3, 3], 2), [
+    { start: 3, end: 3, count: 3 },
+    { start: 3, end: 3, count: 0 },
+  ]);
+  assert.deepEqual(histogram([1, 2, 9], 1), [{ start: 1, end: 9, count: 3 }]);
+});
+
+test('histogram validates values and bins, and does not mutate input', () => {
+  assert.throws(() => histogram([], 3), RangeError);
+  assert.throws(() => histogram([1, '2'], 3), TypeError);
+  assert.throws(() => histogram([1, 2], '3'), TypeError);
+  assert.throws(() => histogram([1, 2], NaN), TypeError);
+  assert.throws(() => histogram([1, 2], 0), RangeError);
+  assert.throws(() => histogram([1, 2], 2.5), RangeError);
+  const input = [3, 1, 2];
+  histogram(input, 2);
+  assert.deepEqual(input, [3, 1, 2]);
 });
