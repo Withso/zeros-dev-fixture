@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   geometry.mjs   exact plane geometry: Point, areas, convex hull, intersections, circumcircle
 //   formatting.mjs toRadix/fromRadix (repeating digits), toRoman/fromRoman, toWords, toOrdinal
 //   probability.mjs exact distributions (binomial, hypergeometric, Distribution) and the normal distribution
 //   complex.mjs    Complex: exact complex numbers, quadraticRoots, evaluateAt
@@ -34,6 +35,10 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import {
+  Point, centroid, circumcircle, convexHull, cross, distance, distance2, isConvex, lineIntersection, orientation, perimeter,
+  pointInPolygon, polygonArea, segmentIntersection, signedArea,
+} from './geometry.mjs';
 import { fromRadix, fromRoman, toOrdinal, toRadix, toRoman, toWords } from './formatting.mjs';
 import {
   Distribution, binomialCdf, binomialPmf, geometricCdf, geometricPmf, hypergeometricPmf, normalCdf, normalPdf, normalQuantile,
@@ -51,6 +56,10 @@ export {
   binomial, chineseRemainder, continuedFraction, convergents, divisors, eulerPhi, extendedGcd, factorial, factorize,
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
+};
+export {
+  Point, centroid, circumcircle, convexHull, cross, distance, distance2, isConvex, lineIntersection, orientation, perimeter,
+  pointInPolygon, polygonArea, segmentIntersection, signedArea,
 };
 export { fromRadix, fromRoman, toOrdinal, toRadix, toRoman, toWords };
 export {

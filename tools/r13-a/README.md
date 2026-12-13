@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `geometry.mjs` | Exact plane geometry: `Point`, polygon area and centroid, convex hull, point in polygon, intersections, circumcircle |
 | `formatting.mjs` | Exact radix expansions with repeating digits, Roman numerals, English words and ordinals |
 | `probability.mjs` | Exact binomial, hypergeometric and geometric probabilities, finite `Distribution`s, the normal distribution |
 | `complex.mjs` | `Complex`: exact complex numbers, `quadraticRoots`, `evaluateAt` |
@@ -838,6 +839,89 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Geometry
+
+Exact plane geometry with rational coordinates. A point is a `Point` (immutable, with `Fraction` coordinates `x` and `y`), and every function also accepts an `[x, y]` pair or an `{ x, y }` object whose coordinates may be numbers, strings such as `'1/2'`, or `Fractions`. A polygon is an array of points in order around its boundary; the last point connects back to the first.
+
+```js
+import { Point, orientation, cross, distance2, distance } from './calc.mjs';
+
+new Point('1/2', 2).toString();                        // => '(1/2, 2)'
+Point.from([1, 2]).add([3, 4]).toString();             // => '(4, 6)'
+Point.from({ x: 1, y: 2 }).scale('1/2').toString();    // => '(1/2, 1)'
+orientation([0, 0], [1, 0], [1, 1]);                   // => 1
+orientation([0, 0], [1, 0], [1, -1]);                  // => -1
+orientation([0, 0], [1, 1], [3, 3]);                   // => 0
+cross([0, 0], [1, 0], [0, 1]).toString();              // => '1'
+distance2([0, 0], [3, 4]).toString();                  // => '25'
+distance([0, 0], [3, 4]);                              // => 5
+Point.from([1]);                                       // throws: Expected a Point
+```
+
+`orientation(a, b, c)` is `+1` when `a -> b -> c` turns left (counter-clockwise), `-1` for a right turn and `0` when the points are collinear. `cross(o, a, b)` is the exact cross product behind it, twice the signed area of the triangle. `distance2` is the exact squared distance and `distance` its floating-point square root.
+
+### Polygons
+
+```js
+import { signedArea, polygonArea, perimeter, centroid, isConvex, pointInPolygon } from './calc.mjs';
+
+const square = [[0, 0], [4, 0], [4, 4], [0, 4]];
+const ell = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]];
+signedArea(square).toString();                         // => '16'
+signedArea([...square].reverse()).toString();          // => '-16'
+polygonArea(ell).toString();                           // => '12'
+perimeter(square);                                     // => 16
+centroid(square).toString();                           // => '(2, 2)'
+centroid(ell).toString();                              // => '(5/3, 5/3)'
+isConvex(square);                                      // => true
+isConvex(ell);                                         // => false
+pointInPolygon([2, 2], square);                        // => 'inside'
+pointInPolygon([4, 2], square);                        // => 'boundary'
+pointInPolygon([5, 2], square);                        // => 'outside'
+pointInPolygon([3, 3], ell);                           // => 'outside'
+centroid([[0, 0], [1, 1], [2, 2]]);                    // throws: zero area
+```
+
+- `signedArea` is positive for counter-clockwise vertices and negative for clockwise ones (shoelace formula); `polygonArea` is its absolute value. Both are exact `Fraction`s. `perimeter` is floating point.
+- `centroid` is the exact center of mass of a simple polygon and throws `RangeError` when the area is zero.
+- `isConvex` is true when every turn goes the same way; collinear vertices are allowed, and an all-collinear polygon is not convex.
+- `pointInPolygon` is exact, so a point on an edge or vertex reports `'boundary'`, never a rounding-dependent answer. It works for concave polygons too.
+
+Every polygon function needs at least three points (`RangeError` otherwise) and a `TypeError` for non-arrays.
+
+### Convex hull
+
+`convexHull(points)` returns the hull counter-clockwise starting from the lowest-leftmost point, with duplicates and collinear points removed (Andrew's monotone chain). Fewer than three distinct points, or all-collinear input, give the distinct points or the two extremes.
+
+```js
+import { convexHull } from './calc.mjs';
+
+convexHull([[0, 0], [2, 0], [1, 1], [4, 0], [4, 4], [0, 4], [2, 2], [4, 2]]).map(String);   // => ['(0, 0)', '(4, 0)', '(4, 4)', '(0, 4)']
+convexHull([[0, 0], [1, 1], [2, 2], [3, 3]]).map(String);                                    // => ['(0, 0)', '(3, 3)']
+convexHull([[1, 1], [1, 1]]).map(String);                                                    // => ['(1, 1)']
+convexHull([]);                                                                              // => []
+```
+
+### Intersections and circles
+
+```js
+import { segmentIntersection, lineIntersection, circumcircle } from './calc.mjs';
+
+String(segmentIntersection([0, 0], [4, 4], [0, 4], [4, 0]).point);       // => '(2, 2)'
+segmentIntersection([0, 0], [1, 1], [3, 0], [3, 5]).type;                // => 'none'
+segmentIntersection([0, 0], [4, 0], [2, 0], [6, 0]).type;                // => 'overlap'
+String(segmentIntersection([0, 0], [4, 0], [2, 0], [6, 0]).from);        // => '(2, 0)'
+String(lineIntersection([0, 0], [3, 1], [0, 1], [3, 0]));                // => '(3/2, 1/2)'
+lineIntersection([0, 0], [1, 1], [0, 1], [1, 2]);                        // => null
+String(circumcircle([0, 0], [4, 0], [0, 3]).center);                     // => '(2, 3/2)'
+circumcircle([0, 0], [4, 0], [0, 3]).radius2.toString();                 // => '25/4'
+circumcircle([0, 0], [1, 1], [2, 2]);                                    // throws: collinear
+```
+
+- `segmentIntersection(a, b, c, d)` returns `{ type: 'point', point }` where the segments meet (touching at an endpoint counts), `{ type: 'overlap', from, to }` for collinear segments that share a stretch, or `{ type: 'none' }`. Single-point segments are handled.
+- `lineIntersection(a, b, c, d)` intersects the infinite lines through the two pairs. It returns `null` for parallel or identical lines and throws `RangeError` if either pair is a single point.
+- `circumcircle(a, b, c)` gives `{ center, radius2 }`, with the exact squared radius; collinear points throw `RangeError`.
 
 ## Number formatting
 
