@@ -10,7 +10,7 @@
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, evaluate, CalcError, BUILTIN_FUNCTIONS } from './calc.mjs';
+import { parse, evaluate, format as formatSource, CalcError, BUILTIN_FUNCTIONS } from './calc.mjs';
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$/;
 const RECALL = /^!(!|\d+)$/;
@@ -26,6 +26,7 @@ const helpLines = (exact) => [
   '  :help            show this help',
   '  :vars            list variables and user-defined functions',
   '  :history         list previous lines; re-run one with !N, or the last with !!',
+  '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
   '  :quit            exit (also :q, :exit, or Ctrl-D)',
 ];
 
@@ -103,6 +104,19 @@ export function createSession({ exact = false } = {}) {
         case ':vars':
           listVars(out);
           break;
+        case ':fmt': {
+          const source = line.slice(command.length).trim();
+          if (source === '') {
+            err.push('error: usage: :fmt <expression>');
+            break;
+          }
+          try {
+            out.push(formatSource(source));
+          } catch (e) {
+            err.push(e instanceof CalcError ? `error: ${e.message}` : `internal error: ${e.message}`);
+          }
+          break;
+        }
         case ':history':
           history.forEach((entry, i) => out.push(`${String(i + 1).padStart(3)}  ${entry}`));
           break;

@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `printer.mjs` | Pretty-printer: `unparse` turns a syntax tree back into canonical source text |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` shared by the modules |
 | `repl.mjs` | Interactive REPL over `calc.mjs` (`--exact` for fraction arithmetic) |
@@ -191,6 +192,34 @@ Fraction.from('1/3').cmp('1/2')   // => -1
 Fraction.from('1/0')   // throws FractionError: denominator must not be zero
 ```
 
+### Pretty-printer
+
+`format(src, options)` parses an expression or function definition and prints it back in canonical form: single spaces around operators, and only the parentheses that change the meaning. `unparse(tree, options)` does the same for a syntax tree you already have.
+
+```js
+import { format, unparse, parse } from './calc.mjs';
+
+format('  1+2   *3 ')               // => '1 + 2 * 3'
+format('((1+2))*(3)')               // => '(1 + 2) * 3'
+format('(1-2)-3')                   // => '1 - 2 - 3'
+format('1-(2-3)')                   // => '1 - (2 - 3)'
+format('2^(3^2)')                   // => '2 ^ 3 ^ 2'
+format('(2^3)^2')                   // => '(2 ^ 3) ^ 2'
+format('-(2^2)')                    // => '-2 ^ 2'
+format('(-2)^2')                    // => '(-2) ^ 2'
+format('2*(-3)')                    // => '2 * -3'
+format('- -3')                      // => '-(-3)'
+format('max((1+2),(3*4))')          // => 'max(1 + 2, 3 * 4)'
+format('f( x ,y )=(x*y)+1')         // => 'f(x, y) = x * y + 1'
+format('1 + 2 * 3', { spaces: false })           // => '1+2*3'
+format('f(x, y) = (x + y) * 2', { spaces: false })   // => 'f(x,y)=(x+y)*2'
+format('2.50 + 1e3')                // => '2.5 + 1000'
+format('2.50 + 1e3', { exact: true })   // => '2.50 + 1e3'
+unparse(parse('(1+2)*3'))           // => '(1 + 2) * 3'
+```
+
+The output always parses back to the same tree, and formatting twice changes nothing. Numbers are printed in their shortest form, so `2.50` becomes `2.5`; pass `{ exact: true }` to keep each literal's original text. A unary sign applied directly to another is parenthesized for readability (`-(-3)`). Bad input throws the same `TokenizeError` and `ParseError` as `parse`, and `unparse` throws a `TypeError` for a malformed tree.
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -251,6 +280,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `ans` | the previous result (updated after every successful expression or assignment) |
 | `:help` | show usage |
 | `:vars` | list variables (sorted) and user-defined functions |
+| `:fmt EXPR` | print `EXPR` in canonical form (see Pretty-printer) without evaluating it or changing any state |
 | `:history` | list the lines entered, numbered from 1 |
 | `!N` | re-run history entry `N` (printed as `> <line>`) |
 | `!!` | re-run the previous entry |
@@ -373,4 +403,15 @@ $ node tools/r13-e/repl.mjs --bogus 2>&1; echo "exit status $?"
 unknown argument '--bogus'
 usage: node repl.mjs [--exact]
 exit status 2
+```
+
+### Formatting from the REPL
+
+```sh
+$ printf ':fmt ((1+2))*(3)\n:fmt f( x )=(x*2)\n:fmt 2^(3^2)\n:fmt -(2^2)\n:fmt 1 +\n' | node tools/r13-e/repl.mjs 2>&1
+(1 + 2) * 3
+f(x) = x * 2
+2 ^ 3 ^ 2
+-2 ^ 2
+error: unexpected end of input at position 3
 ```
