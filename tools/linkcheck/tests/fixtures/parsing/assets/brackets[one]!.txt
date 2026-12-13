@@ -1,0 +1,1 @@
+Escaped punctuation in a link destination.
