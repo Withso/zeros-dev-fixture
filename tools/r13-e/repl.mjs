@@ -1,0 +1,148 @@
+// Interactive REPL over calc.mjs.
+//
+//   node tools/r13-e/repl.mjs
+//
+// Results go to stdout, errors to stderr. When stdin is not a terminal (piped input) no
+// banner or prompt is printed, so the output is just results. Errors never end the
+// session: the process exits 0 on :quit or end of input.
+
+import { createInterface } from 'node:readline';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse, evaluate, CalcError, BUILTIN_FUNCTIONS } from './calc.mjs';
+
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$/;
+const RECALL = /^!(!|\d+)$/;
+
+const HELP = [
+  'Enter an expression to evaluate it, e.g. 1 + 2 * 3',
+  '  x = 5            assign a variable',
+  '  f(x) = x * 2     define a function',
+  '  ans              the previous result',
+  `Built-in functions: ${BUILTIN_FUNCTIONS.join(', ')}`,
+  'Commands:',
+  '  :help            show this help',
+  '  :vars            list variables and user-defined functions',
+  '  :history         list previous lines; re-run one with !N, or the last with !!',
+  '  :quit            exit (also :q, :exit, or Ctrl-D)',
+];
+
+// Round away floating-point noise (0.1 + 0.2 prints as 0.3).
+const format = (n) => String(Number(n.toPrecision(12)));
+
+// A session holds the variables, functions and history; handle() runs one line of input
+// and returns { out, err, quit } without touching any streams.
+export function createSession() {
+  const vars = Object.create(null);
+  const functions = new Map();
+  const definitions = new Map(); // function name -> display text
+  const history = [];
+
+  function listVars(out) {
+    const names = Object.keys(vars).sort();
+    const fnNames = [...definitions.keys()].sort();
+    if (names.length === 0 && fnNames.length === 0) {
+      out.push('(nothing defined)');
+      return;
+    }
+    for (const name of names) out.push(`${name} = ${format(vars[name])}`);
+    for (const name of fnNames) out.push(definitions.get(name));
+  }
+
+  function evaluateLine(line, out) {
+    const assignment = ASSIGNMENT.exec(line);
+    const source = assignment ? assignment[2] : line;
+    const ast = parse(source);
+    if (ast.type === 'def') {
+      if (assignment) throw new CalcError('cannot assign a function definition to a variable');
+      evaluate(ast, vars, functions);
+      const text = `${ast.name}(${ast.params.join(', ')})`;
+      definitions.set(ast.name, `${text} = ${line.slice(line.indexOf('=') + 1).trim()}`);
+      out.push(`defined ${text}`);
+      return;
+    }
+    const value = evaluate(ast, vars, functions);
+    vars.ans = value;
+    if (assignment) {
+      vars[assignment[1]] = value;
+      out.push(`${assignment[1]} = ${format(value)}`);
+    } else {
+      out.push(format(value));
+    }
+  }
+
+  function handle(rawLine) {
+    const out = [];
+    const err = [];
+    let quit = false;
+    let line = rawLine.trim();
+    if (line === '') return { out, err, quit };
+
+    const recall = RECALL.exec(line);
+    if (recall) {
+      const index = recall[1] === '!' ? history.length : Number(recall[1]);
+      if (index < 1 || index > history.length) {
+        err.push(`error: no history entry ${recall[0]}`);
+        return { out, err, quit };
+      }
+      line = history[index - 1];
+      out.push(`> ${line}`);
+    }
+    history.push(line);
+
+    if (line.startsWith(':')) {
+      const command = line.split(/\s+/)[0];
+      switch (command) {
+        case ':help':
+          out.push(...HELP);
+          break;
+        case ':vars':
+          listVars(out);
+          break;
+        case ':history':
+          history.forEach((entry, i) => out.push(`${String(i + 1).padStart(3)}  ${entry}`));
+          break;
+        case ':quit':
+        case ':q':
+        case ':exit':
+          quit = true;
+          break;
+        default:
+          err.push(`error: unknown command '${command}' (try :help)`);
+      }
+      return { out, err, quit };
+    }
+
+    try {
+      evaluateLine(line, out);
+    } catch (e) {
+      err.push(e instanceof CalcError ? `error: ${e.message}` : `internal error: ${e.message}`);
+    }
+    return { out, err, quit };
+  }
+
+  return { handle };
+}
+
+export async function startRepl({ input = process.stdin, output = process.stdout, errorOutput = process.stderr } = {}) {
+  const interactive = Boolean(input.isTTY);
+  const rl = createInterface({ input, output, terminal: interactive, prompt: '> ' });
+  const session = createSession();
+
+  if (interactive) {
+    output.write('calc REPL. Type :help for commands, :quit to exit.\n');
+    rl.prompt();
+  }
+  for await (const line of rl) {
+    const { out, err, quit } = session.handle(line);
+    for (const text of out) output.write(`${text}\n`);
+    for (const text of err) errorOutput.write(`${text}\n`);
+    if (quit) break;
+    if (interactive) rl.prompt();
+  }
+  rl.close();
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  await startRepl();
+}
