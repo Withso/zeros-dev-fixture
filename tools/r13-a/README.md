@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `interval.mjs` | Exact `Interval` arithmetic, rigorous `enclosure` of expressions, certified `refineRoot` and `isolateRoots` |
 | `linprog.mjs` | Exact linear programming: two-phase simplex over `Fraction`s (Bland's rule, no cycling) |
 | `combinatorics.mjs` | Lazy permutations, combinations and partitions; exact Stirling, Bell, Catalan numbers; permutation ranking |
 | `graph.mjs` | `Graph`: exact-weight shortest paths, spanning trees, components, topological order |
@@ -841,6 +842,76 @@ remaining factor without rational roots: x ^ 2 - 2
 roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
+## Interval arithmetic
+
+`Interval` is a closed interval `[lo, hi]` with exact `Fraction` endpoints. Every operation returns an interval that contains the result for every choice of numbers inside the operands, so the answers are rigorous bounds, not estimates. `Interval.from(value)` accepts an `Interval`, a number or `Fraction` (a point), a `[lo, hi]` pair, or a string such as `'[1/2, 3]'`; `lo` greater than `hi` throws `RangeError`.
+
+```js
+import { Interval } from './calc.mjs';
+
+const a = new Interval(1, 2);
+a.toString();                                      // => '[1, 2]'
+Interval.parse('[0.5, 2]').toString();             // => '[1/2, 2]'
+a.add([10, 20]).toString();                        // => '[11, 22]'
+a.sub([10, 20]).toString();                        // => '[-19, -8]'
+a.mul([-3, 4]).toString();                         // => '[-6, 8]'
+new Interval(2, 4).div([1, 2]).toString();         // => '[1, 4]'
+new Interval(-2, 3).pow(2).toString();             // => '[0, 9]'
+new Interval(-2, 3).pow(3).toString();             // => '[-8, 27]'
+new Interval(2, 3).pow(-2).toString();             // => '[1/9, 1/4]'
+new Interval(-3, 2).abs().toString();              // => '[0, 3]'
+new Interval(4, 9).sqrt().toString();              // => '[2, 3]'
+new Interval(2, 2).sqrt(6).toString();             // => '[1414213/1000000, 707107/500000]'
+a.sub(a).toString();                               // => '[-1, 1]'
+new Interval(1, 2).div([-1, 1]);                   // throws: containing zero
+new Interval(2, 1);                                // throws: Invalid interval
+```
+
+- `add`, `sub`, `mul`, `neg`, `abs` and `pow(n)` (any integer, negative allowed up to a magnitude of 1000) are exact. `pow` is tighter than repeated `mul` for even powers: `[-2, 3]^2` is `[0, 9]`, while `[-2, 3] * [-2, 3]` is `[-6, 9]`.
+- `div` and `inverse` throw `RangeError` when the divisor contains zero.
+- `sqrt(digits = 12)` needs a non-negative interval. An endpoint with a rational root is exact; otherwise it is rounded outward to `digits` decimal places, so the root is always inside.
+- `contains(x)`, `overlaps(other)`, `intersect(other)` (`null` if disjoint), `hull(other)`, `equals`, `width()`, `midpoint()` and `isPoint()` do what they say.
+
+Intervals do not remember that two occurrences of a variable are the same number, so `a.sub(a)` is `[-1, 1]` and not `[0, 0]`. This is the *dependency problem*: bounds stay correct but can be wider than the true range.
+
+### Enclosing expressions
+
+`enclosure(expression, vars)` evaluates an expression over intervals (the variables may be numbers, `Fraction`s, `[lo, hi]` pairs or `Interval`s) and returns an `Interval` guaranteed to contain its value for every choice of the variables in their ranges. It supports `+ - * /`, `^` with a constant integer exponent, unary minus, `sqrt`, `min` and `max`; `sin` and `cos` are not supported. A variable with no value, a division by an interval containing zero, an interval or non-integer exponent, and the square root of a negative range all throw `CalcError`.
+
+```js
+import { enclosure } from './calc.mjs';
+
+enclosure('x + 1', { x: [1, 2] }).toString();                          // => '[2, 3]'
+enclosure('x * y', { x: [1, 2], y: [-1, 3] }).toString();              // => '[-2, 6]'
+enclosure('1 / x', { x: [2, 4] }).toString();                          // => '[1/4, 1/2]'
+enclosure('0.1 + 0.2').toString();                                     // => '[3/10, 3/10]'
+enclosure('sqrt(x) + max(x, 1)', { x: [4, 9] }).toString();            // => '[6, 12]'
+enclosure('x^2 - 2*x', { x: [0, 3] }).toString();                      // => '[-6, 9]'
+enclosure('(x - 1)^2 - 1', { x: [0, 3] }).toString();                  // => '[-1, 3]'
+enclosure('1 / x', { x: [-1, 1] });                                    // throws: containing zero
+enclosure('x + y', { x: 1 });                                          // throws: Undefined variable "y"
+enclosure('sin(x)', { x: 1 });                                         // throws: only sqrt, min and max
+```
+
+The two `x^2 - 2*x` forms above show the dependency problem: both compute the same function on `[0, 3]` (whose true range is `[-1, 3]`), but writing it with one occurrence of `x` gives the exact range. Rewriting an expression so each variable appears once, or using `^` for squares, gives tighter bounds.
+
+### Certified roots
+
+`refineRoot(expression, variable, bracket, options)` bisects a bracket whose endpoints have opposite signs until its width is at most `tolerance` (default `1e-9`, any value `Fraction` accepts). The arithmetic is exact, so for a continuous expression the intermediate value theorem guarantees a root inside the returned interval. It throws `RangeError` when the signs at the ends agree, and returns a point interval if a midpoint or endpoint is exactly a root. `isolateRoots(expression, variable, range, options)` subdivides the range and keeps the pieces whose enclosure contains zero (merging neighbours): every real root lies in one of the returned intervals, though an interval may hold none when the enclosure is pessimistic. Both take `{ vars }` for other variables; `isolateRoots` also takes `{ depth }` (halvings, default 20, at most 60).
+
+```js
+import { refineRoot, isolateRoots } from './calc.mjs';
+
+const root = refineRoot('x^2 - 2', 'x', [1, 2], { tolerance: '1/1000000' });
+root.contains(1.41421356);                         // => true
+root.width().compare('1/1000000') <= 0;            // => true
+refineRoot('x - 3', 'x', [3, 10]).toString();      // => '[3, 3]'
+refineRoot('x^2 - c', 'x', [0, 6], { vars: { c: 9 } }).toString();   // => '[3, 3]'
+isolateRoots('x^2 - 2', 'x', [-3, 3], { depth: 10 }).map(String);    // => ['[-363/256, -723/512]', '[723/512, 363/256]']
+isolateRoots('x^2 + 1', 'x', [-3, 3]);             // => []
+refineRoot('x^2 + 1', 'x', [-1, 1]);               // throws: same sign at both ends
 ```
 
 ## Linear programming

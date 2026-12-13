@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   interval.mjs   exact Interval arithmetic, enclosure, refineRoot, isolateRoots
 //   linprog.mjs    exact linear programming (two-phase simplex)
 //   combinatorics.mjs permutations, combinations, partitions; Stirling, Bell, Catalan numbers; ranking
 //   graph.mjs      Graph: shortest paths, spanning trees, components, topological order
@@ -38,6 +39,7 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import { Interval, enclosure, isolateRoots, refineRoot } from './interval.mjs';
 import { linprog } from './linprog.mjs';
 import {
   bell, cartesianProduct, catalan, combinations, combinationsWithReplacement, derangements, integerPartitions, multinomial,
@@ -67,6 +69,7 @@ export {
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
 };
+export { Interval, enclosure, isolateRoots, refineRoot };
 export { linprog };
 export {
   bell, cartesianProduct, catalan, combinations, combinationsWithReplacement, derangements, integerPartitions, multinomial,
