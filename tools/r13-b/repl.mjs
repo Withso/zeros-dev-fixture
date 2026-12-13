@@ -16,7 +16,7 @@
 //   !!   !<n>          re-run the previous / n-th history entry
 //
 // Commands: :help  :vars  :funcs  :history  :fmt <expr>  :parens <expr>
-//           :quit (or :q, :exit)
+//           :simplify <expr>  :diff <expr> [wrt <var>]  :quit (or :q, :exit)
 //
 // With --exact every value is a fraction (BigInt numerator and denominator):
 // 0.1 + 0.2 is exactly 3/10, 1/3 stays 1/3. Non-integer results are shown with
@@ -25,7 +25,16 @@
 import { realpathSync } from 'node:fs';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { Calculator, EvaluationError, evaluate, parse, prettyPrint } from './calc.mjs';
+import {
+  Calculator,
+  EvaluationError,
+  derivative,
+  evaluate,
+  parse,
+  prettyPrint,
+  simplify,
+  unparse,
+} from './calc.mjs';
 
 export const HELP = [
   'Statements:',
@@ -42,6 +51,8 @@ export const HELP = [
   '  :history            list previous inputs',
   '  :fmt <expr>         pretty-print an expression with minimal parentheses (does not evaluate it)',
   '  :parens <expr>      show how an expression groups, with every operand parenthesised',
+  '  :simplify <expr>    simplify an expression algebraically, e.g. 2*(3*x)+0 gives 6 * x',
+  '  :diff <expr>        differentiate with respect to x; :diff <expr> wrt <var> picks the variable',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
   'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
 ];
@@ -151,6 +162,16 @@ export function createSession({ exact = false } = {}) {
         if (argument === '') throw new ReplError(`Usage: :${name} <expression>`);
         out.push(prettyPrint(argument, name === 'parens' ? { style: 'full' } : {}));
         return false;
+      case 'simplify':
+        if (argument === '') throw new ReplError('Usage: :simplify <expression>');
+        out.push(unparse(simplify(parse(argument))));
+        return false;
+      case 'diff': {
+        if (argument === '') throw new ReplError('Usage: :diff <expression> [wrt <variable>]');
+        const withVariable = /^(.*\S)\s+wrt\s+([A-Za-z_][A-Za-z0-9_]*)$/s.exec(argument);
+        out.push(withVariable ? derivative(withVariable[1], withVariable[2]) : derivative(argument));
+        return false;
+      }
       case 'quit':
       case 'q':
       case 'exit':

@@ -10,6 +10,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `evaluator.mjs` | Stage 3: `evaluate` (floating point or exact), built-in functions, `EvaluationError`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator |
 | `printer.mjs` | Pretty-printer: `unparse` (AST to source) and `prettyPrint` (source to normalised source) |
+| `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -342,6 +343,81 @@ unparse({ type: 'mystery' }) // throws TypeError
 unparse({ type: 'num', value: 1 }, { style: 'weird' }) // throws TypeError
 ```
 
+## Simplification and differentiation
+
+`simplify(ast)` returns an equivalent, smaller AST. `differentiate(ast, variable = 'x', options)` returns the AST of the derivative, and `derivative(source, variable = 'x', options)` does it all from source text to source text (printed with the pretty-printer).
+
+### Simplification
+
+Simplification is exact: it folds integers only, so `0.1 + 0.2` is left alone instead of becoming `0.30000000000000004`, and a quotient that does not divide evenly stays as a fraction in lowest terms.
+
+| Rule | Examples |
+| --- | --- |
+| integer folding (`+ - *`, `^` with a non-negative exponent, `/` when it reduces) | `1+2*3` is `7`, `10/4` is `5 / 2`, `2^10` is `1024` |
+| identities | `x+0`, `x*1`, `x/1`, `x^1` are `x`; `x*0`, `0/x` are `0`; `x^0` is `1`; `x-x` is `0` |
+| cancellation | `y+x-x` is `y`, `x-y+y` is `x` |
+| signs | `--x` is `x`; `a+-b` is `a - b`; `-a+b` is `b - a`; `(-a)*b` is `-(a * b)` |
+| constant factors | `x*2` is `2 * x`; `2*(3*x)` is `6 * x` |
+| calls | `sqrt(16)` is `4`, `sin(0)` is `0`, `cos(0)` is `1`; arguments are simplified |
+
+Like any algebra system it treats `x*0` as `0` even if `x` would have been an error. A division by zero is never folded (`1/0` stays `1 / 0`). The result is always something the parser would produce, so it parses back to itself, simplifying twice changes nothing, and the input AST is not modified.
+
+```js
+import { parse, simplify, unparse } from './calc.mjs'
+
+const simp = (source) => unparse(simplify(parse(source)))
+
+simp('1+2*3') // => '7'
+simp('10/4') // => '5 / 2'
+simp('0.1+0.2') // => '0.1 + 0.2'
+simp('x*1 + 0*y') // => 'x'
+simp('x-x') // => '0'
+simp('--x') // => 'x'
+simp('a+-b') // => 'a - b'
+simp('x*2') // => '2 * x'
+simp('2*(3*x)') // => '6 * x'
+simp('y+x-x') // => 'y'
+simp('sqrt(16)') // => '4'
+simp('sqrt(15)') // => 'sqrt(15)'
+simp('x/0') // => 'x / 0'
+simp('f(x) = x*1') // => 'f(x) = x'
+```
+
+### Differentiation
+
+Supported: numbers, variables, `+ - * /`, unary minus, powers whose exponent does not involve the variable (`x^n`, `(x+1)^3`, `x^-1`), and `sin`, `cos` and `sqrt`, using the product, quotient and chain rules. Every variable other than the chosen one is a constant, so partial derivatives work. Not supported, with a `DifferentiationError`: an exponent that depends on the variable (`x^x`, `2^x`; there is no `ln`), `min`, `max` and user-defined functions. A call that does not involve the variable has derivative `0` whatever it is.
+
+Options: `simplify: false` returns the raw result of the rules instead of the simplified one; `style` and `spaces` are passed to the printer by `derivative`.
+
+```js
+import { DifferentiationError, derivative, differentiate, evaluate, parse, unparse } from './calc.mjs'
+
+derivative('x^3') // => '3 * x ^ 2'
+derivative('3*x^2 + 2*x + 1') // => '6 * x + 2'
+derivative('x*sin(x)') // => 'sin(x) + x * cos(x)'
+derivative('sin(x)/x') // => '(cos(x) * x - sin(x)) / x ^ 2'
+derivative('1/x') // => '-1 / x ^ 2'
+derivative('x/(x+1)') // => '1 / (x + 1) ^ 2'
+derivative('sqrt(x)') // => '1 / (2 * sqrt(x))'
+derivative('cos(x)') // => '-sin(x)'
+derivative('sin(2*x)') // => '2 * cos(2 * x)'
+derivative('x^n') // => 'n * x ^ (n - 1)'
+derivative('x*y', 'y') // => 'x'
+derivative('a*t^2 + b*t', 't') // => 'a * (2 * t) + b'
+derivative('x^3', 'x', { spaces: false }) // => '3*x^2'
+derivative('x^3', 'x', { style: 'full' }) // => '3 * (x ^ 2)'
+derivative('x^3', 'x', { simplify: false }) // => '3 * x ^ (3 - 1) * 1'
+unparse(differentiate(differentiate(parse('x^3')))) // => '6 * x'
+evaluate(differentiate(parse('x^3')), { x: 2 }) // => 12
+derivative('x^x') // throws DifferentiationError
+derivative('2^x') // throws DifferentiationError
+derivative('max(x, 1)') // throws DifferentiationError
+derivative('f(y)') // => '0'
+derivative('x +') // throws Error
+```
+
+`DifferentiationError` extends `CalcError`. An invalid variable name or a malformed AST is a `TypeError`; a syntax error in the source is the parser's `ParseError`.
+
 ## Library API
 
 `calc.mjs` exports:
@@ -355,6 +431,7 @@ unparse({ type: 'num', value: 1 }, { style: 'weird' }) // throws TypeError
 | `Calculator` | `new Calculator(vars = {}, { exact = false } = {})`: state (`vars` object, `functions` Map), `run(source)`, `define(name, params, body)` |
 | `Fraction` | exact rational numbers (see below) |
 | `unparse(ast, options)`, `prettyPrint(source, options)` | the pretty-printer (see "Pretty-printer") |
+| `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 
@@ -474,6 +551,8 @@ Numbers are printed with at most 12 significant digits, so `0.1 + 0.2` prints `0
 | `:history` | list previous inputs, numbered |
 | `:fmt <expression>` | pretty-print an expression or definition with minimal parentheses; it is not evaluated or recorded |
 | `:parens <expression>` | the same with every operand parenthesised, to show how it groups |
+| `:simplify <expression>` | simplify an expression algebraically; it is not evaluated |
+| `:diff <expression> [wrt <variable>]` | differentiate (with respect to `x` unless `wrt <variable>` is given) and print the simplified derivative |
 | `:quit` | leave the REPL (also `:q`, `:exit`, or end of input); later input is ignored |
 
 An unknown command is an error. In a terminal, the up and down arrow keys also recall earlier lines.
@@ -569,6 +648,23 @@ f(x) = x * 2
 0.50 * 1 / 0
 > :vars
 (no variables)
+```
+
+`:simplify` and `:diff` work on the expression symbolically and, like `:fmt`, do not evaluate, define or record anything (variables you assigned are not substituted):
+
+```repl
+> :simplify 2*(3*x)+0
+6 * x
+> :diff x^3 + 2*x
+3 * x ^ 2 + 2
+> :diff sin(x)/x
+(cos(x) * x - sin(x)) / x ^ 2
+> :diff x^2*y wrt y
+x ^ 2
+> :diff x^x
+Error: Cannot differentiate a power whose exponent depends on 'x' (only constant exponents are supported)
+> :diff
+Error: Usage: :diff <expression> [wrt <variable>]
 ```
 
 `:quit` ends the session; anything after it is ignored:
