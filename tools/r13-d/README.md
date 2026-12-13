@@ -193,6 +193,7 @@ calc(42)                   // throws TypeError
 - `convert(value, from, to, { exact })` and `units`: unit conversion (see below).
 - `toBase(value, base, options)`, `fromBase(text, base, options)`, `convertBase(text, from, to)` and `bases`: number bases 2 to 36 (see below).
 - `numtheory`: primes, factoring and modular arithmetic on BigInt (see below).
+- `Polynomial`: exact polynomial algebra with rational coefficients (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -471,6 +472,71 @@ numtheory.factorize(0)                         // throws /factorize expects a po
 numtheory.modInverse(2, 4)                     // throws /2 has no inverse modulo 4/
 numtheory.crt([1, 2], [4, 6])                  // throws /No solution/
 numtheory.primesUpTo(10n ** 13n)               // throws /above 1000000000000/
+```
+
+## Polynomials
+
+`Polynomial` (from `polynomial.mjs`) holds a polynomial in one variable with exact `Rational` coefficients. It is immutable.
+`Polynomial.parse(source, variable = "x")` reads calculator syntax (numbers, the variable, `+ - *`, unary minus, division by a
+non-zero constant and whole-number powers) and expands it; `new Polynomial([c0, c1, ...])` takes the coefficients from the
+constant term up. `toString(variable)` writes it back in calculator syntax, highest power first, so the text can be fed to
+`calc`. The zero polynomial has degree `-Infinity`.
+
+```js
+Polynomial.parse("(x + 1)^3").toString()           // => "x^3 + 3*x^2 + 3*x + 1"
+Polynomial.parse("(x - 1)*(x + 2)^2").toString()   // => "x^3 + 3*x^2 - 4"
+Polynomial.parse("x/2 + 0.1").toString()           // => "1/2*x + 1/10"
+Polynomial.parse("t^2 - 1", "t").toString("t")     // => "t^2 - 1"
+new Polynomial([1, 0, 2]).toString()               // => "2*x^2 + 1"
+Polynomial.parse("x - x").degree                   // => -Infinity
+Polynomial.parse("x^4 - 1").degree                 // => 4
+```
+
+Arithmetic: `add`, `sub`, `mul`, `neg`, `scale(c)`, `pow(n)`, `compose(q)` (this after substituting `q`), `derivative()`,
+`integral()` (constant term 0), `evaluate(x)` (an exact `Rational`) and `equals(q)`. `divmod(d)` is long division and
+`gcd(q)` returns the monic greatest common divisor.
+
+```js
+const p = Polynomial.parse("x^3 - 1");
+p.divmod(Polynomial.parse("x - 1")).quotient.toString()    // => "x^2 + x + 1"
+p.divmod(Polynomial.parse("x^2 + 1")).remainder.toString() // => "-x - 1"
+p.gcd(Polynomial.parse("x^2 - 1")).toString()              // => "x - 1"
+p.compose(Polynomial.parse("x + 1")).toString()            // => "x^3 + 3*x^2 + 3*x"
+p.derivative().toString()                                  // => "3*x^2"
+p.integral().toString()                                    // => "1/4*x^4 - x"
+String(p.evaluate(2))                                      // => "7"
+String(Polynomial.parse("x^2").evaluate(new Rational(1n, 3n)))  // => "1/9"
+```
+
+Roots:
+
+- `rationalRoots()` lists the rational roots exactly, with multiplicities, by the rational root theorem (it throws when the
+  coefficients have too many divisors to search).
+- `realRoots()` returns every distinct real root as a number, in increasing order. The roots of the derivative separate those
+  of the polynomial, and each gap is bisected on exact integers to about 24 digits, so it is fast and never misses a sign change.
+  Two roots closer together than about 24 digits can be missed.
+- `roots()` combines the two: `[{ value, exact, multiplicity }]`, where rational roots are exact `Rational`s and the others are
+  numbers with their multiplicity, found with `squareFreeDecomposition()`. `squareFree()` removes repeated roots.
+
+```js
+const q = Polynomial.parse("(x - 1)*(x + 2)^2");
+q.rationalRoots().map((r) => `${r.root} x${r.multiplicity}`)   // => ["-2 x2", "1 x1"]
+Polynomial.parse("x^2 - 2").realRoots().map((x) => x.toFixed(6))  // => ["-1.414214", "1.414214"]
+Polynomial.parse("x^3 - x").realRoots()                        // => [-1, 0, 1]
+Polynomial.parse("x^2 + 1").realRoots()                        // => []
+Polynomial.parse("(x^2 - 2)^2*(2*x + 1)").roots().map((r) => [r.exact, r.multiplicity])  // => [[false, 2], [true, 1], [false, 2]]
+Polynomial.parse("(x - 1)^3*(x + 2)").squareFree().toString()  // => "x^2 + x - 2"
+```
+
+Anything that is not a polynomial is a `CalcError`: another variable, a function call, division by the variable, a negative or
+fractional power, or a degree above 2000.
+
+```js
+Polynomial.parse("y + 1")             // throws /Expected a polynomial in x but found "y"/
+Polynomial.parse("sin(x)")            // throws /call to "sin" is not allowed/
+Polynomial.parse("1/x")               // throws /Cannot divide by an expression containing the variable/
+Polynomial.parse("x^-1")              // throws /non-negative whole numbers/
+Polynomial.parse("x").divmod(new Polynomial())  // throws /Division by zero/
 ```
 
 ## LaTeX output
@@ -861,6 +927,9 @@ Type an expression or a definition per line. Commands:
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
 | `:units` | list the known units by kind |
+| `:expand NAME EXPR` | expand a polynomial in `NAME` into a sum of powers, e.g. `:expand x (x + 1)^3` |
+| `:roots NAME EXPR` | list the real roots of a polynomial; rational roots are exact fractions in `--exact` mode |
+| `:polydiv NAME A, B`, `:polygcd NAME A, B` | quotient and remainder of `A / B`, and their monic gcd |
 | `:factor N`, `:isprime N`, `:nextprime N`, `:prevprime N`, `:totient N`, `:divisors N` | whole-number arithmetic on an expression, e.g. `:factor 360` |
 | `:primes N`, `:primes A, B` | list the primes up to `N`, or from `A` to `B` |
 | `:modpow B, E, M`, `:modinv A, M` | `B^E mod M`, and the inverse of `A` mod `M` |
@@ -1006,6 +1075,35 @@ Number bases (the value may be any expression):
 255.5
 > :base 1 5
 error: Base must be an integer from 2 to 36 but got 1
+```
+
+Polynomials:
+
+```repl
+> :expand x (x - 1)*(x + 2)^2
+x^3 + 3*x^2 - 4
+> :roots x x^3 + 3*x^2 - 4
+-2 (multiplicity 2)
+1
+> :roots x x^2 - 2
+-1.41421356237
+1.41421356237
+> :roots x x^2 + 1
+no real roots
+> :polydiv x x^3 - 1, x - 1
+quotient: x^2 + x + 1, remainder: 0
+> :polygcd x x^3 - 1, x^2 - 1
+x - 1
+> :expand x sin(x)
+error: Not a polynomial: the call to "sin" is not allowed
+```
+
+```repl-exact
+> :roots x 6*x^2 - x - 1
+-1/3
+1/2
+> :expand x 0.5*x + 1/3
+1/2*x + 1/3
 ```
 
 Number theory. In the float REPL a number above 2^53 is already rounded, so use `--exact` for big values:

@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory, Polynomial } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -35,6 +35,9 @@ Commands:
   :hex EXPR  :bin EXPR  :oct EXPR   write a value in base 16, 2 or 8 with a 0x, 0b or 0o prefix
   :frombase BASE TEXT   read TEXT in a base, e.g. :frombase 16 ff, :frombase 2 0.(01)
   :factor N  :isprime N  :nextprime N  :prevprime N  :totient N  :divisors N   whole-number arithmetic, e.g. :factor 360
+  :expand NAME EXPR   write a polynomial in NAME as a sum of powers, e.g. :expand x (x + 1)^3
+  :roots NAME EXPR    list the real roots of a polynomial (exact fractions in --exact mode)
+  :polydiv NAME A, B  divide polynomial A by B (quotient and remainder);  :polygcd NAME A, B  their gcd
   :primes A, B     list the primes from A to B (or :primes N for 2 to N)
   :modpow B, E, M  B^E mod M     :modinv A, M  the inverse of A mod M
   :history         list previous inputs
@@ -110,6 +113,8 @@ const NUMTHEORY_COMMANDS = {
   ":modpow": { usage: "BASE, EXPONENT, MODULUS", min: 3, max: 3, run: ([b, e, m]) => [String(numtheory.modPow(b, e, m))] },
   ":modinv": { usage: "A, MODULUS", min: 2, max: 2, run: ([a, m]) => [String(numtheory.modInverse(a, m))] },
 };
+
+const POLY_COMMAND = /^:(expand|roots|polydiv|polygcd)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$/;
 
 const TAYLOR_COMMAND = new RegExp(String.raw`^:taylor\s+([A-Za-z_][A-Za-z0-9_]*)\s+(${NUMBER})\s+(\d+)\s+(.+)$`);
 
@@ -353,6 +358,41 @@ export function createSession({ exact = false } = {}) {
         }
         try {
           out.push(formatValue(fromBase(m[2], Number(m[1]), { exact })));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":expand":
+      case ":roots":
+      case ":polydiv":
+      case ":polygcd": {
+        const m = POLY_COMMAND.exec(line);
+        const parts = m ? splitArgs(m[3]) : [];
+        const wanted = name === ":polydiv" || name === ":polygcd" ? 2 : 1;
+        if (!m || parts.length !== wanted || parts.includes("")) {
+          err.push(wanted === 2 ? `error: usage: ${name} NAME A, B` : `error: usage: ${name} NAME EXPR`);
+          break;
+        }
+        try {
+          const variable = m[2];
+          const polys = parts.map((part) => Polynomial.parse(part, variable));
+          if (name === ":expand") {
+            out.push(polys[0].toString(variable));
+          } else if (name === ":polygcd") {
+            out.push(polys[0].gcd(polys[1]).toString(variable));
+          } else if (name === ":polydiv") {
+            const { quotient, remainder } = polys[0].divmod(polys[1]);
+            out.push(`quotient: ${quotient.toString(variable)}, remainder: ${remainder.toString(variable)}`);
+          } else {
+            const roots = polys[0].roots();
+            if (roots.length === 0) out.push("no real roots");
+            for (const { value, multiplicity } of roots) {
+              const text = exact || !(value instanceof Rational) ? formatValue(value) : formatNumber(value.toNumber());
+              out.push(multiplicity > 1 ? `${text} (multiplicity ${multiplicity})` : text);
+            }
+          }
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);
