@@ -23,6 +23,14 @@ import {
   findRoots,
   plot,
   convertQuantity,
+  parseMatrix,
+  formatMatrix,
+  transpose,
+  matrixMultiply,
+  determinant,
+  inverse,
+  solveLinear,
+  rank,
   unitCatalog,
   calculate,
   CalcError,
@@ -47,6 +55,8 @@ const helpLines = (exact) => [
   '  :latex EXPR      print EXPR as LaTeX math',
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
+  '  :det M | :inv M | :transpose M | :rank M   matrix operations, e.g. :det [1, 2; 3, 4]',
+  '  :mul A * B       multiply matrices; :linsolve A = b solves A x = b, e.g. :linsolve [2, 1; 1, 3] = [3; 5]',
   '  :plot EXPR [; EXPR2 ...] [from A to B]   ASCII graph in x (default -10 to 10); assigned variables act as constants',
   '  :integrate EXPR from A to B   numeric definite integral over x; variables you assigned act as constants',
   '  :solve EQ [near G | from A to B]   numeric root(s) in x: one root by Newton from G (default 0), or all roots in [A, B]',
@@ -87,6 +97,27 @@ function unitLines() {
   return lines;
 }
 
+// Matrix commands: entries are expressions and assigned variables act as constants.
+function matrixCommands(numericVars, functions) {
+  const read = (text) => parseMatrix(text, { vars: numericVars(), functions });
+  const pair = (source, operator) => {
+    const m = new RegExp(`^(\\[[^\\]]*\\])\\s*\\${operator}\\s*(\\[[^\\]]*\\])$`).exec(source);
+    if (!m) throw new CalcError(`expected two matrices separated by ${operator}, for example "[1, 2; 3, 4] ${operator} [5; 6]"`);
+    return [read(m[1]), read(m[2])];
+  };
+  return {
+    det: (source) => format(determinant(read(source))),
+    rank: (source) => String(rank(read(source))),
+    inv: (source) => formatMatrix(inverse(read(source))),
+    transpose: (source) => formatMatrix(transpose(read(source))),
+    mul: (source) => formatMatrix(matrixMultiply(...pair(source, '*'))),
+    linsolve: (source) => {
+      const [a, b] = pair(source, '=');
+      return formatMatrix(solveLinear(a, b).map((x) => [x]));
+    },
+  };
+}
+
 function simplifyText(source) {
   const tree = parse(source);
   if (tree.type === 'def') throw new CalcError('cannot simplify a function definition');
@@ -112,6 +143,7 @@ export function createSession({ exact = false } = {}) {
   // are passed as plain numbers.
   const numericVars = () => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, typeof value === 'number' ? value : value.toNumber()]));
   const bound = (text) => calculate(text, numericVars(), functions);
+  const matrix = matrixCommands(numericVars, functions);
   const RANGE = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/;
 
   // Bad bounds or options are the user's mistake, not an internal error.
@@ -231,6 +263,24 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':units':
           out.push(...unitLines());
+          break;
+        case ':det':
+          textCommand(command, line, ':det <matrix>', matrix.det, out, err);
+          break;
+        case ':rank':
+          textCommand(command, line, ':rank <matrix>', matrix.rank, out, err);
+          break;
+        case ':inv':
+          textCommand(command, line, ':inv <matrix>', matrix.inv, out, err);
+          break;
+        case ':transpose':
+          textCommand(command, line, ':transpose <matrix>', matrix.transpose, out, err);
+          break;
+        case ':mul':
+          textCommand(command, line, ':mul <matrix> * <matrix>', matrix.mul, out, err);
+          break;
+        case ':linsolve':
+          textCommand(command, line, ':linsolve <matrix> = <column>', matrix.linsolve, out, err);
           break;
         case ':latex':
           textCommand(command, line, ':latex <expression>', latexSource, out, err);

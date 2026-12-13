@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units, matrixModule] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -718,12 +718,14 @@ describe('module layout', () => {
       import('./numeric.mjs'),
       import('./plot.mjs'),
       import('./units.mjs'),
+      import('./matrix.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
-      'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'NumericError',
-      'ParseError', 'TokenizeError', 'UnitError', 'calculate', 'compatible', 'convert', 'convertQuantity', 'derivative',
-      'differentiate', 'dimensions', 'evaluate', 'findRoot', 'findRoots', 'format', 'integrate', 'latex', 'parse', 'parseUnit',
-      'plot', 'simplify', 'toLatex', 'tokenize', 'unitCatalog', 'unparse',
+      'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'MatrixError',
+      'NumericError', 'ParseError', 'TokenizeError', 'UnitError', 'calculate', 'compatible', 'convert', 'convertQuantity',
+      'derivative', 'determinant', 'differentiate', 'dimensions', 'evaluate', 'findRoot', 'findRoots', 'format', 'formatMatrix',
+      'identityMatrix', 'integrate', 'inverse', 'latex', 'matrixAdd', 'matrixMultiply', 'parse', 'parseMatrix', 'parseUnit',
+      'plot', 'rank', 'simplify', 'solveLinear', 'toLatex', 'tokenize', 'transpose', 'unitCatalog', 'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
     assert.equal(calc.parse, parser.parse);
@@ -748,6 +750,10 @@ describe('module layout', () => {
     assert.equal(calc.compatible, units.compatible);
     assert.equal(calc.unitCatalog, units.unitCatalog);
     assert.equal(calc.UnitError, errors.UnitError);
+    assert.equal(calc.MatrixError, errors.MatrixError);
+    for (const name of ['parseMatrix', 'formatMatrix', 'identityMatrix', 'transpose', 'matrixAdd', 'matrixMultiply', 'determinant', 'inverse', 'solveLinear', 'rank']) {
+      assert.equal(calc[name], matrixModule[name], name);
+    }
     assert.equal(calc.NumericError, errors.NumericError);
     assert.equal(calc.differentiate, calculus.differentiate);
     assert.equal(calc.DifferentiationError, errors.DifferentiationError);

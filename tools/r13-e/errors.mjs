@@ -13,3 +13,4 @@ export class EvaluationError extends CalcError {}
 export class DifferentiationError extends CalcError {}
 export class NumericError extends CalcError {}
 export class UnitError extends CalcError {}
+export class MatrixError extends CalcError {}

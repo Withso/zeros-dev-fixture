@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `matrix.mjs` | `parseMatrix`, `determinant`, `inverse`, `solveLinear`, `rank`, ...: matrices as arrays of rows |
 | `units.mjs` | `convert`, `convertQuantity`, `parseUnit`, `dimensions`, `compatible`, `unitCatalog`: unit conversion with SI and binary prefixes |
 | `plot.mjs` | `plot`: ASCII graphs of one or more expressions |
 | `numeric.mjs` | `integrate`, `findRoot`, `findRoots`: numerical integration and root finding |
@@ -471,6 +472,39 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Matrices
+
+A matrix is an array of rows of finite numbers (`[[1, 2], [3, 4]]`), non-empty and rectangular, at most 200 by 200. `parseMatrix(text)` reads the text form `[1, 2; 3, 4]`: entries are separated by commas and rows by semicolons, and each entry is a calculator expression, so pass `{ vars, functions }` to use variables. `formatMatrix(m)` prints right-aligned columns, one row per line, rounded to 12 significant digits (`{ precision }` changes that); `{ inline: true }` gives the `[1, 2; 3, 4]` form back.
+
+```js
+import { parseMatrix, formatMatrix, determinant, inverse, matrixMultiply, solveLinear, rank, transpose } from './calc.mjs';
+
+parseMatrix('[1, 2; 3, 4]')   // => [ [ 1, 2 ], [ 3, 4 ] ]
+parseMatrix('[x, 2*x; sqrt(16), min(1, 2)]', { vars: { x: 3 } })   // => [ [ 3, 6 ], [ 4, 1 ] ]
+transpose([[1, 2, 3], [4, 5, 6]])   // => [ [ 1, 4 ], [ 2, 5 ], [ 3, 6 ] ]
+matrixMultiply([[1, 2], [3, 4]], [[5, 6], [7, 8]])   // => [ [ 19, 22 ], [ 43, 50 ] ]
+determinant([[1, 2], [3, 4]])   // => -2
+determinant([[6, 1, 1], [4, -2, 5], [2, 8, 7]])   // => -306
+rank([[1, 2, 3], [4, 5, 6], [7, 8, 9]])   // => 2
+formatMatrix(inverse([[1, 2], [3, 4]])).split('\n')   // => [ '|  -2     1 |', '| 1.5  -0.5 |' ]
+formatMatrix([[1, 2], [3, 4]], { inline: true })   // => '[1, 2; 3, 4]'
+solveLinear([[2, 1], [1, 3]], [3, 5])   // => [ 0.8, 1.4 ]
+```
+
+Also available: `identityMatrix(n)` and `matrixAdd(a, b)`. `solveLinear(A, b)` solves `A x = b` for a vector or a one-column matrix and returns an array. `determinant` of an integer matrix is computed exactly (Bareiss, with BigInt) as long as the result is a safe integer; other matrices use elimination with partial pivoting. A matrix is singular when a pivot is smaller than 1e-12 times the largest absolute entry; `inverse` and `solveLinear` then throw, `determinant` returns `0` and `rank` counts only the usable pivots. The functions never modify their arguments.
+
+Shape and singularity problems throw `MatrixError` (a `CalcError`); entries or arguments of the wrong JavaScript type throw `TypeError`, and a bad entry expression throws the usual `ParseError` or `EvaluationError`.
+
+```js
+import { parseMatrix, inverse, determinant, matrixMultiply } from './calc.mjs';
+
+inverse([[1, 2], [2, 4]])   // throws MatrixError: matrix is singular
+determinant([[1, 2, 3], [4, 5, 6]])   // throws MatrixError: matrix must be square, but it is 2x3
+parseMatrix('[1, 2; 3]')   // throws MatrixError: matrix rows must all have the same length
+parseMatrix('1, 2')   // throws MatrixError: expected a matrix such as "[1, 2; 3, 4]", got "1, 2"
+matrixMultiply([[1, 2]], [[1, 2]])   // throws MatrixError: cannot multiply a 1x2 matrix by a 1x2 matrix
+```
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -498,6 +532,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
 | `NumericError` | `integrate` / `findRoot` / `findRoots` could not produce a result: non-finite value, no sign change, no convergence |
 | `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
+| `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -540,6 +575,9 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:det M`, `:rank M`, `:inv M`, `:transpose M` | matrix operations on a literal such as `[1, 2; 3, 4]` (see Matrices) |
+| `:mul A * B` | multiply two matrices |
+| `:linsolve A = b` | solve `A x = b` for a column `b` such as `[3; 5]` |
 | `:latex EXPR` | print `EXPR` as LaTeX (see LaTeX output) |
 | `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
 | `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |
@@ -736,4 +774,26 @@ $ printf ':units\n' | node tools/r13-e/repl.mjs | head -n 3
 length: m*, in, ft, yd, mi, nmi
 area: ha, acre
 volume: L*, gal, qt, pt, cup, floz, tbsp, tsp
+```
+
+### Matrices from the REPL
+
+Matrix literals use the `[1, 2; 3, 4]` form. Entries are expressions, assigned variables act as constants (also in `--exact` mode, where matrix arithmetic is still floating point), and results are rounded to 12 significant digits. The commands do not change `ans`.
+
+```sh
+$ printf ':det [1, 2; 3, 4]\n:inv [1, 2; 3, 4]\nk = 2\n:mul [1, 2; 3, 4] * [k; 1]\n:linsolve [2, 1; 1, 3] = [3; 5]\n:transpose [1, 2, 3; 4, 5, 6]\n:rank [1, 2; 2, 4]\n:inv [1, 2; 2, 4]\n:det [1, 2; 3, 4; 5, 6]\n' | node tools/r13-e/repl.mjs 2>&1
+-2
+|  -2     1 |
+| 1.5  -0.5 |
+k = 2
+|  4 |
+| 10 |
+| 0.8 |
+| 1.4 |
+| 1  4 |
+| 2  5 |
+| 3  6 |
+1
+error: matrix is singular
+error: matrix must be square, but it is 3x2
 ```
