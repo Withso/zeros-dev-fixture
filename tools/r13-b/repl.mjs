@@ -15,7 +15,8 @@
 //   f(x, y) = x * y    define a function
 //   !!   !<n>          re-run the previous / n-th history entry
 //
-// Commands: :help  :vars  :funcs  :history  :quit (or :q, :exit)
+// Commands: :help  :vars  :funcs  :history  :fmt <expr>  :parens <expr>
+//           :quit (or :q, :exit)
 //
 // With --exact every value is a fraction (BigInt numerator and denominator):
 // 0.1 + 0.2 is exactly 3/10, 1/3 stays 1/3. Non-integer results are shown with
@@ -24,7 +25,7 @@
 import { realpathSync } from 'node:fs';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { Calculator, EvaluationError, evaluate, parse } from './calc.mjs';
+import { Calculator, EvaluationError, evaluate, parse, prettyPrint } from './calc.mjs';
 
 export const HELP = [
   'Statements:',
@@ -39,6 +40,8 @@ export const HELP = [
   '  :vars               list variables',
   '  :funcs              list user-defined functions',
   '  :history            list previous inputs',
+  '  :fmt <expr>         pretty-print an expression with minimal parentheses (does not evaluate it)',
+  '  :parens <expr>      show how an expression groups, with every operand parenthesised',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
   'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
 ];
@@ -124,7 +127,8 @@ export function createSession({ exact = false } = {}) {
 
   // Returns true when the command asks to quit.
   function runCommand(line, out) {
-    const name = line.slice(1).split(/\s+/)[0].toLowerCase();
+    const [, commandName, argument] = /^:(\S*)\s*(.*)$/s.exec(line);
+    const name = commandName.toLowerCase();
     switch (name) {
       case 'help':
         out.push(...HELP);
@@ -141,6 +145,11 @@ export function createSession({ exact = false } = {}) {
       }
       case 'history':
         out.push(...(history.length > 0 ? history.map((entry, i) => `${i + 1}: ${entry}`) : ['(no history)']));
+        return false;
+      case 'fmt':
+      case 'parens':
+        if (argument === '') throw new ReplError(`Usage: :${name} <expression>`);
+        out.push(prettyPrint(argument, name === 'parens' ? { style: 'full' } : {}));
         return false;
       case 'quit':
       case 'q':

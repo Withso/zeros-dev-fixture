@@ -9,6 +9,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `parser.mjs` | Stage 2: recursive-descent `parse` (grammar and precedence live here), `ParseError`, `MAX_DEPTH` |
 | `evaluator.mjs` | Stage 3: `evaluate` (floating point or exact), built-in functions, `EvaluationError`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator |
+| `printer.mjs` | Pretty-printer: `unparse` (AST to source) and `prettyPrint` (source to normalised source) |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -289,6 +290,58 @@ Fraction.parse('1/2/3') // throws SyntaxError
 half.pow(0.5) // throws RangeError
 ```
 
+## Pretty-printer
+
+`prettyPrint(source, options)` parses an expression (or a function definition) and prints it again with consistent spacing and only the parentheses the grammar needs. `unparse(ast, options)` does the same for an AST. For any AST produced by `parse`, `parse(unparse(ast))` is the same AST again, with every option below.
+
+| Option | Values | Effect |
+| --- | --- | --- |
+| `style` | `'minimal'` (default) | only the parentheses that are needed |
+| | `'full'` | every operator expression that is an operand gets parentheses, showing exactly how it groups |
+| `spaces` | `true` (default) | spaces around binary operators and `=`, and after commas |
+| | `false` | compact output, such as `f(x,y)=x*y` |
+
+Number literals are kept as written by `prettyPrint` (`0.50` stays `0.50`). `unparse` of an AST without literal text prints the number as JavaScript shows it (`0.5`, `1000`, `1e+21`); an AST from `parse(source, { exact: true })` keeps the text.
+
+```js
+import { parse, prettyPrint, unparse } from './calc.mjs'
+
+prettyPrint('  ( ( 1+2 ) )*  3 ') // => '(1 + 2) * 3'
+prettyPrint('1+(2*3)') // => '1 + 2 * 3'
+prettyPrint('2*(3+4)') // => '2 * (3 + 4)'
+prettyPrint('(1-2)-3') // => '1 - 2 - 3'
+prettyPrint('1-(2-3)') // => '1 - (2 - 3)'
+prettyPrint('2^(3^2)') // => '2 ^ 3 ^ 2'
+prettyPrint('(2^3)^2') // => '(2 ^ 3) ^ 2'
+prettyPrint('-(2^2)') // => '-2 ^ 2'
+prettyPrint('(-2)^2') // => '(-2) ^ 2'
+prettyPrint('-(-x)') // => '--x'
+prettyPrint('2^(-1)') // => '2 ^ -1'
+prettyPrint('max((1+2),3)') // => 'max(1 + 2, 3)'
+prettyPrint('f(x,y)=x*y') // => 'f(x, y) = x * y'
+prettyPrint('0.50 + 1e3') // => '0.50 + 1e3'
+prettyPrint('1 + 2 * 3', { spaces: false }) // => '1+2*3'
+prettyPrint('g (a) = (a+1)*2', { spaces: false }) // => 'g(a)=(a+1)*2'
+prettyPrint('1 + 2 * 3', { style: 'full' }) // => '1 + (2 * 3)'
+prettyPrint('1-2-3', { style: 'full' }) // => '(1 - 2) - 3'
+prettyPrint('2^3^2', { style: 'full' }) // => '2 ^ (3 ^ 2)'
+prettyPrint('-2^2', { style: 'full' }) // => '-(2 ^ 2)'
+unparse(parse('0.50 + 1e3')) // => '0.5 + 1000'
+unparse(parse('0.50 + 1e3', { exact: true })) // => '0.50 + 1e3'
+```
+
+The `'full'` style is a quick way to check how precedence and associativity apply to an expression. Errors: a syntax error in `prettyPrint` is the parser's `TokenizeError` or `ParseError`; a malformed AST, invalid options or a non-string source is a `TypeError`.
+
+```js
+import { ParseError, prettyPrint, unparse } from './calc.mjs'
+
+prettyPrint('1 +') // throws ParseError
+prettyPrint('x = 5') // throws ParseError
+prettyPrint(42) // throws TypeError
+unparse({ type: 'mystery' }) // throws TypeError
+unparse({ type: 'num', value: 1 }, { style: 'weird' }) // throws TypeError
+```
+
 ## Library API
 
 `calc.mjs` exports:
@@ -301,6 +354,7 @@ half.pow(0.5) // throws RangeError
 | `calculate(source, vars = {}, functions = new Map(), options = {})` | `tokenize` + `parse` + `evaluate`; the source must be an expression; `{ exact: true }` for exact arithmetic |
 | `Calculator` | `new Calculator(vars = {}, { exact = false } = {})`: state (`vars` object, `functions` Map), `run(source)`, `define(name, params, body)` |
 | `Fraction` | exact rational numbers (see below) |
+| `unparse(ast, options)`, `prettyPrint(source, options)` | the pretty-printer (see "Pretty-printer") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 
@@ -418,6 +472,8 @@ Numbers are printed with at most 12 significant digits, so `0.1 + 0.2` prints `0
 | `:vars` | list variables (sorted), including `ans` |
 | `:funcs` | list user-defined functions as they were written |
 | `:history` | list previous inputs, numbered |
+| `:fmt <expression>` | pretty-print an expression or definition with minimal parentheses; it is not evaluated or recorded |
+| `:parens <expression>` | the same with every operand parenthesised, to show how it groups |
 | `:quit` | leave the REPL (also `:q`, `:exit`, or end of input); later input is ignored |
 
 An unknown command is an error. In a terminal, the up and down arrow keys also recall earlier lines.
@@ -494,6 +550,25 @@ ans = 20
 x = 2
 > !9
 Error: No history entry 9
+```
+
+`:fmt` and `:parens` only print; they do not evaluate (so `:fmt 1/0` is not an error), define or record anything. Number literals are kept as written:
+
+```repl
+> :fmt  ( ( 1+2 ) )*  3
+(1 + 2) * 3
+> :fmt 2^(3^2)
+2 ^ 3 ^ 2
+> :parens 1-2-3
+(1 - 2) - 3
+> :parens -2^2
+-(2 ^ 2)
+> :fmt f(x)=x*2
+f(x) = x * 2
+> :fmt 0.50 * 1/0
+0.50 * 1 / 0
+> :vars
+(no variables)
 ```
 
 `:quit` ends the session; anything after it is ignored:
