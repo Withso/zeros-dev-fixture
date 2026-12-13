@@ -1,0 +1,6 @@
+{
+  "name": "r13-c",
+  "private": true,
+  "type": "module",
+  "main": "index.test.mjs"
+}

@@ -1,0 +1,22 @@
+{
+  "name": "wu-wc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Count lines, words, and characters in UTF-8 text.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "wu-wc": "./src/cli.ts"
+  },
+  "scripts": {
+    "wu-wc": "node ./src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "test": "tsc -p tsconfig.json --pretty false && node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
