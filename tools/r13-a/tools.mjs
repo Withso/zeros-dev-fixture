@@ -1,4 +1,4 @@
-// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int, :taylor and :convert.
+// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int, :taylor, :convert, :factor, :gcd, :lcm and :prime.
 //
 // Syntax: the expression comes first, then ";"-separated clauses (a semicolon keeps
 // the clause words from clashing with variable names):
@@ -11,6 +11,7 @@
 //   :int   <expr> ; in <from> <to> [; wrt <var>]
 //   :taylor <expr> [; order <n>] [; at <point>] [; float] [; wrt <var>]
 //   :convert <number> <unit> to <unit>        exact unit conversion (no clauses)
+//   :factor <n> | :prime <n> | :gcd <a> <b> ... | :lcm <a> <b> ...   integers of any size (no clauses)
 //
 // Numeric commands use floating point, with the REPL's variables and functions in scope;
 // :taylor computes exact coefficients unless given the "float" clause.
@@ -23,6 +24,7 @@ import { findRoots, newton } from './solve.mjs';
 import { plot, table } from './plot.mjs';
 import { integrate, taylor } from './calculus.mjs';
 import { Quantity, formatValue } from './units.mjs';
+import { factorize, factorString, gcd, isPrime, lcm, nextPrime, toBigInt } from './number-theory.mjs';
 
 const CLAUSE_ARITY = { in: 2, near: 1, size: 2, wrt: 1, steps: 1, y: 2, order: 1, at: 1, float: 0 };
 const ALLOWED = {
@@ -34,6 +36,10 @@ const ALLOWED = {
   int: ['in', 'wrt'],
   taylor: ['order', 'at', 'float', 'wrt'],
   convert: [],
+  factor: [],
+  prime: [],
+  gcd: [],
+  lcm: [],
 };
 
 export const TOOL_COMMANDS = Object.keys(ALLOWED);
@@ -84,6 +90,21 @@ export function runTool(command, rest, { vars, functions }) {
   const [expression, ...parts] = rest.split(';').map((part) => part.trim());
   const clauses = parseClauses(command, parts);
   if (command === 'fmt') return [prettify(expression)];
+  if (command === 'factor' || command === 'prime' || command === 'gcd' || command === 'lcm') {
+    const args = expression.split(/\s+/).filter(Boolean);
+    if (command === 'gcd' || command === 'lcm') {
+      if (args.length < 2) throw new CalcError('Expected at least two integers');
+      return [String((command === 'gcd' ? gcd : lcm)(...args))];
+    }
+    if (args.length !== 1) throw new CalcError('Expected exactly one integer');
+    if (command === 'prime') {
+      const n = toBigInt(args[0], '"n"');
+      return [isPrime(n) ? `${n} is prime` : `${n} is not prime; the next prime is ${nextPrime(n)}`];
+    }
+    const n = toBigInt(args[0], '"n"');
+    const factors = factorize(n);
+    return [`${n} = ${factorString(n)}${factors.length === 1 && factors[0][1] === 1n ? ' (prime)' : ''}`];
+  }
   if (command === 'convert') {
     const match = /^(.*?)\s+to\s+(.+)$/s.exec(expression);
     if (match === null) throw new CalcError('Expected "<value> <unit> to <unit>"');

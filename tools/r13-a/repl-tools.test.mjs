@@ -294,3 +294,49 @@ test(':convert takes no clauses, is listed in :help and stays out of the history
   assert.ok(repl([':help']).out.join('\n').includes(':convert'));
   assert.deepEqual(repl(['2 + 2', ':convert 1 km to m', ':history', 'ans']).out, ['4', '1000 m', '1: 2 + 2', '4']);
 });
+
+// -------------------------------------------- :factor, :prime, :gcd and :lcm
+
+test(':factor prints the prime factorization of integers of any size', () => {
+  const { out, err } = repl([
+    ':factor 360', ':factor 97', ':factor 1', ':factor 1000000007 ', ':factor 1267650600228229401496703205376', ':factor +12',
+  ]);
+  assert.deepEqual(out, [
+    '360 = 2^3 * 3^2 * 5', '97 = 97 (prime)', '1 = 1', '1000000007 = 1000000007 (prime)',
+    '1267650600228229401496703205376 = 2^100', '12 = 2^2 * 3',
+  ]);
+  assert.deepEqual(err, []);
+});
+
+test(':prime tests primality and names the next prime', () => {
+  const { out } = repl([':prime 97', ':prime 100', ':prime 1', ':prime -7', ':prime 2305843009213693951', ':prime 2305843009213693953']);
+  assert.deepEqual(out, [
+    '97 is prime', '100 is not prime; the next prime is 101', '1 is not prime; the next prime is 2',
+    '-7 is not prime; the next prime is 2', '2305843009213693951 is prime',
+    '2305843009213693953 is not prime; the next prime is 2305843009213693967',
+  ]);
+});
+
+test(':gcd and :lcm take two or more integers', () => {
+  const { out } = repl([':gcd 12 18', ':gcd 12 18 27', ':lcm 4 6', ':lcm 4 6 10', ':gcd 0 5', ':gcd 123456789012345678901234567890 987654321098765432109876543210', ':lcm 0 5']);
+  assert.deepEqual(out, ['6', '3', '12', '60', '5', '9000000000900000000090', '0']);
+});
+
+test('number theory command errors; commands stay out of the history and take no clauses', () => {
+  const { out, err } = repl([':gcd 5', ':lcm', ':factor', ':factor 1 2', ':factor 0', ':factor -12', ':factor 1.5', ':prime abc', ':gcd 4 x', ':factor 12 ; wrt x']);
+  assert.deepEqual(out, []);
+  assert.deepEqual(err, [
+    'error: Expected at least two integers',
+    'error: Expected at least two integers',
+    'error: Expected exactly one integer',
+    'error: Expected exactly one integer',
+    'error: Expected a positive integer to factorize',
+    'error: Expected a positive integer to factorize',
+    'error: Expected "n" to be an integer (BigInt, safe integer or digit string)',
+    'error: Expected "n" to be an integer (BigInt, safe integer or digit string)',
+    'error: Expected value to be an integer (BigInt, safe integer or digit string)',
+    'error: Unknown clause "wrt" for :factor (accepted: none)',
+  ]);
+  assert.ok(repl([':help']).out.join('\n').includes(':factor'));
+  assert.deepEqual(repl(['3 + 4', ':factor 12', ':gcd 4 6', ':history', 'ans']).out, ['7', '12 = 2^2 * 3', '2', '1: 3 + 4', '7']);
+});

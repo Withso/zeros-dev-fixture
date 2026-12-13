@@ -6,7 +6,7 @@
 //   f(x) = x * 2     define a function
 //   !! / !n          re-run the previous / n-th history entry
 //   :help :vars :history :quit
-//   :fmt :d :solve :table :plot :int :taylor :convert   (see tools.mjs)
+//   :fmt :d :solve :table :plot :int :taylor :convert :factor :prime :gcd :lcm   (see tools.mjs)
 //
 // Start with --exact for exact rational arithmetic: results are fractions such as
 // 1/3 instead of rounded floating point numbers.
@@ -45,6 +45,8 @@ const HELP = [
   '  :int <expr> ; in <from> <to>          definite integral',
   '  :taylor <expr> [; order n] [; at a] [; float]   Taylor polynomial (exact fractions unless "float")',
   '  :convert <number> <unit> to <unit>    exact unit conversion, e.g. :convert 5 km/h to m/s',
+  '  :factor <n>  :prime <n>               prime factorization / primality of an integer of any size',
+  '  :gcd <a> <b> ...  :lcm <a> <b> ...    greatest common divisor / least common multiple',
   '  clauses may add "; wrt <var>"; your variables and functions are available',
 ];
 
@@ -147,6 +149,10 @@ export class Repl {
       case ':int':
       case ':taylor':
       case ':convert':
+      case ':factor':
+      case ':prime':
+      case ':gcd':
+      case ':lcm':
         try {
           result.out.push(...runTool(name.slice(1), text.slice(name.length).trim(), this.calculator));
         } catch (error) {

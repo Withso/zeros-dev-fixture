@@ -9,10 +9,11 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `number-theory.mjs` | BigInt number theory: gcd/lcm, modular arithmetic, primes, factorization, CRT, binomials, continued fractions |
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
-| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:convert`) |
+| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:convert`, `:factor`, `:prime`, `:gcd`, `:lcm`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
@@ -167,6 +168,8 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `new Calculator(vars = {}, options = {})` | Holds `vars` and user functions; methods `run(src)` and `define(name, params, body)`. |
 | `Fraction` | Exact rational number, see [Exact mode](#exact-mode). |
 | `Matrix` | Exact matrix with Fraction entries, see [Matrices](#matrices). |
+| `gcd`, `lcm`, `extendedGcd`, `modPow`, `modInverse`, `chineseRemainder`, `isPrime`, `nextPrime`, `primesUpTo`, `factorize`, `factorString`, `divisors`, `eulerPhi`, `factorial`, `binomial`, `fibonacci` | Integer number theory on BigInt, see [Number theory](#number-theory). |
+| `continuedFraction`, `fromContinuedFraction`, `convergents`, `limitDenominator` | Continued fractions and best rational approximations of a Fraction. |
 | `convert(value, from, to)` | Exact unit conversion, returns a Fraction, see [Units](#units). |
 | `Quantity` | A value with dimensions; `Quantity.parse('5 km/h')`, arithmetic and `to(unit)`. |
 | `describeUnit(text)` / `formatValue(fraction, unit)` | Dimensions, SI factor and offset of a unit expression; exact text formatting of a converted value. |
@@ -718,6 +721,116 @@ Quantity.parse('km');                  // throws: Expected a number at the start
 Quantity.parse('5 m').add(Quantity.parse('3 s'));   // throws: Cannot add quantities with dimensions m and s
 ```
 
+## Number theory
+
+Exact integer arithmetic on BigInt. Integer arguments may be BigInts, safe-integer numbers or digit strings (`'123456789012345678901234567890'`); results are BigInts, except where noted. A non-integer or unsafe number throws `RangeError` (pass a BigInt instead), other non-integers throw `TypeError`.
+
+```js
+import { gcd, lcm, extendedGcd } from './calc.mjs';
+
+gcd(12, 18);                                  // => 6n
+gcd(12, 18, 27);                              // => 3n
+gcd(0, 5);                                    // => 5n
+gcd(-12, 18);                                 // => 6n
+gcd(2n ** 100n, 6n ** 50n) === 2n ** 50n;     // => true
+gcd('123456789012345678901234567890', '987654321098765432109876543210');   // => 9000000000900000000090n
+lcm(4, 6, 10);                                // => 60n
+lcm(0, 5);                                    // => 0n
+extendedGcd(240, 46);                         // => { gcd: 2n, x: -9n, y: 47n }
+```
+
+`extendedGcd(a, b)` returns the Bézout coefficients: `a*x + b*y = gcd`.
+
+### Modular arithmetic
+
+```js
+import { modPow, modInverse, chineseRemainder } from './calc.mjs';
+
+modPow(4, 13, 497);                           // => 445n
+modPow(2, 100, 1000000007);                   // => 976371285n
+modPow(2, -1, 7);                             // => 4n
+modInverse(3, 11);                            // => 4n
+modInverse(10, 17);                           // => 12n
+chineseRemainder([[2, 3], [3, 5], [2, 7]]);   // => { remainder: 23n, modulus: 105n }
+chineseRemainder([[1, 4], [3, 6]]);           // => { remainder: 9n, modulus: 12n }
+```
+
+`modPow(base, exponent, modulus)` uses repeated squaring, so enormous exponents are fine; a negative exponent needs an invertible base. `chineseRemainder` solves `x ≡ r (mod m)` for every `[r, m]` pair; the moduli need not be coprime, and it throws `RangeError` when the congruences contradict each other.
+
+### Primes and factorization
+
+`isPrime` is a Miller-Rabin test, deterministic for every `n` below 3.3 × 10²⁴ and, above that, run with 16 fixed bases that no known composite passes. `factorize` uses trial division and Pollard's rho, so a 60-bit semiprime takes milliseconds.
+
+```js
+import { isPrime, nextPrime, primesUpTo, factorize, factorString, divisors, eulerPhi } from './calc.mjs';
+
+isPrime(97);                                  // => true
+isPrime(561);                                 // => false
+isPrime(2n ** 61n - 1n);                      // => true
+isPrime(2n ** 67n - 1n);                      // => false
+nextPrime(100);                               // => 101n
+nextPrime(1000000000n);                       // => 1000000007n
+primesUpTo(30);                               // => [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+primesUpTo(100000).length;                    // => 9592
+factorize(360);                               // => [[2n, 3n], [3n, 2n], [5n, 1n]]
+factorize(1);                                 // => []
+factorize(2n ** 67n - 1n);                    // => [[193707721n, 1n], [761838257287n, 1n]]
+factorString(360);                            // => '2^3 * 3^2 * 5'
+factorString((2n ** 61n - 1n) * (2n ** 31n - 1n));   // => '2147483647 * 2305843009213693951'
+divisors(36);                                 // => [1n, 2n, 3n, 4n, 6n, 9n, 12n, 18n, 36n]
+eulerPhi(36);                                 // => 12n
+```
+
+`primesUpTo(n)` is a sieve (n up to 10,000,000) and returns plain numbers; `factorize` returns ascending `[prime, exponent]` pairs and `[]` for 1.
+
+### Counting
+
+```js
+import { factorial, binomial, fibonacci } from './calc.mjs';
+
+factorial(25);                                // => 15511210043330985984000000n
+binomial(52, 5);                              // => 2598960n
+binomial(100, 50);                            // => 100891344545564193334812497256n
+binomial(5, 6);                               // => 0n
+fibonacci(90);                                // => 2880067194370816120n
+fibonacci(100);                               // => 354224848179261915075n
+fibonacci(1000).toString().length;            // => 209
+```
+
+`factorial` accepts `n` up to 100,000 and `fibonacci` (fast doubling) up to 1,000,000.
+
+### Continued fractions
+
+`continuedFraction(x)` returns the terms `[a0; a1, a2, ...]` of a rational (a Fraction, or anything `Fraction.from` accepts) as BigInts; `fromContinuedFraction` is its exact inverse, `convergents` lists the successive approximations, and `limitDenominator(x, max)` finds the closest fraction whose denominator is at most `max`.
+
+```js
+import { Fraction, continuedFraction, fromContinuedFraction, convergents, limitDenominator } from './calc.mjs';
+
+continuedFraction(new Fraction(415n, 93n));     // => [4n, 2n, 6n, 7n]
+continuedFraction('3.245');                      // => [3n, 4n, 12n, 4n]
+continuedFraction(new Fraction(-7n, 3n));        // => [-3n, 1n, 2n]
+fromContinuedFraction([4, 2, 6, 7]).toString();  // => '415/93'
+convergents(Fraction.parse('1.6180339887')).slice(0, 7).map(String);   // => ['1', '2', '3/2', '5/3', '8/5', '13/8', '21/13']
+limitDenominator(Math.PI, 10).toString();        // => '22/7'
+limitDenominator(Math.PI, 100).toString();       // => '311/99'
+limitDenominator(Math.PI, 1000).toString();      // => '355/113'
+limitDenominator(-Math.PI, 1000).toString();     // => '-355/113'
+limitDenominator(Math.SQRT2, 50).toString();     // => '41/29'
+```
+
+Every term after the first must be positive when you build a fraction from terms.
+
+```js
+import { gcd, modInverse, chineseRemainder, factorize, fromContinuedFraction } from './calc.mjs';
+
+gcd(1.5, 3);                           // throws: safe integer
+gcd('abc', 3);                         // throws: Expected value to be an integer
+modInverse(2, 4);                      // throws: 2 has no inverse modulo 4 (gcd is 2)
+chineseRemainder([[1, 4], [2, 6]]);    // throws: The congruences have no common solution
+factorize(0);                          // throws: Expected a positive integer to factorize
+fromContinuedFraction([1, 0]);         // throws: Continued fraction terms after the first must be positive
+```
+
 ## Exact mode
 
 By default arithmetic uses JavaScript numbers, so `0.1 + 0.2` is `0.30000000000000004`. Pass `{ exact: true }` to `calc`, `evaluate` or `new Calculator` to compute with exact rational numbers instead. Every result is then a `Fraction`: an immutable value with a BigInt `numerator` and `denominator`, always in lowest terms with a positive denominator.
@@ -804,6 +917,8 @@ The REPL also exposes the pretty-printer, derivatives, solver, tables and plots.
 | `:int <expr>` | `in <from> <to>` (required), `wrt <var>` | the definite integral |
 | `:taylor <expr>` | `order <n>` (5), `at <point>` (0), `float`, `wrt <var>` | the Taylor polynomial; exact fractions unless `float` is given |
 | `:convert <number> <unit> to <unit>` | none | the exact converted value, see [Units](#units) |
+| `:factor <n>`, `:prime <n>` | none | the prime factorization / whether `n` is prime (and the next prime if not) |
+| `:gcd <a> <b> ...`, `:lcm <a> <b> ...` | none | the greatest common divisor / least common multiple |
 
 These commands are not recorded in the history and do not change `ans`. Clause errors are reported as `error: ...` like any other (an unknown clause, a missing or non-numeric value, a clause given twice, `near` together with `in`).
 
@@ -858,6 +973,18 @@ x - x ^ 3 / 6 + x ^ 5 / 120
 25/18 ≈ 1.38888888889 m/s
 > :convert 5 m to s
 error: Cannot convert 5 m to s: dimensions m and s differ
+> :factor 360
+360 = 2^3 * 3^2 * 5
+> :factor 1267650600228229401496703205376
+1267650600228229401496703205376 = 2^100
+> :prime 100
+100 is not prime; the next prime is 101
+> :gcd 12 18 27
+3
+> :lcm 4 6 10
+60
+> :factor 0
+error: Expected a positive integer to factorize
 > :int x
 error: Expected "in <from> <to>"
 > :d x ; wrt
