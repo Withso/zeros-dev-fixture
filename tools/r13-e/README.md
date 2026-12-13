@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `latex.mjs` | `toLatex`: syntax trees to LaTeX math source |
 | `calculus.mjs` | `simplify` and `differentiate`: symbolic simplification and derivatives of syntax trees |
 | `printer.mjs` | Pretty-printer: `unparse` turns a syntax tree back into canonical source text |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator, used by exact mode |
@@ -263,6 +264,43 @@ derivative('f(x) = x ^ 2')       // throws DifferentiationError: cannot differen
 derivative('x^2', '1x')          // throws TypeError: variable must be an identifier name
 ```
 
+### LaTeX output
+
+`latex(src, options)` parses an expression or function definition and returns LaTeX math source; `toLatex(tree, options)` does the same for a syntax tree.
+
+```js
+import { latex, toLatex, derivative, parse } from './calc.mjs';
+
+latex('x^2 / (y + 1)')            // => '\\frac{x^{2}}{y + 1}'
+latex('1/2 + 3/4')                // => '\\frac{1}{2} + \\frac{3}{4}'
+latex('2^3^2')                    // => '2^{3^{2}}'
+latex('(x + 1)^2')                // => '\\left(x + 1\\right)^{2}'
+latex('2*x')                      // => '2x'
+latex('2*x^2 + 3*x')              // => '2x^{2} + 3x'
+latex('x*y')                      // => 'x \\cdot y'
+latex('2*3')                      // => '2 \\cdot 3'
+latex('sqrt(a^2 + b^2)')          // => '\\sqrt{a^{2} + b^{2}}'
+latex('sin(x)^2 + cos(x)^2')      // => '\\sin^{2}\\left(x\\right) + \\cos^{2}\\left(x\\right)'
+latex('2*pi*r')                   // => '2\\pi \\cdot r'
+latex('x1 + rate')                // => 'x_{1} + \\mathrm{rate}'
+latex('1e21 * x')                 // => '1 \\times 10^{21} \\cdot x'
+latex('f(x, y) = x*y + 1')        // => 'f\\left(x, y\\right) = x \\cdot y + 1'
+latex('(1+2)*3', { autoSize: false })   // => '(1 + 2) \\cdot 3'
+latex('2*x', { implicit: false })       // => '2 \\cdot x'
+latex(derivative('sin(x)/x'))           // => '\\frac{\\cos\\left(x\\right) \\cdot x - \\sin\\left(x\\right)}{x^{2}}'
+toLatex(parse('a/b'))                   // => '\\frac{a}{b}'
+```
+
+How things are written:
+
+- **Division** is always `\frac{...}{...}`, and **exponents** always get braces, so neither needs parentheses around its operands. Elsewhere parentheses appear only where grouping matters, exactly as in `format`. They are `\left( \right)` by default, or plain `( )` with `{ autoSize: false }`.
+- **Multiplication** is `\cdot`, except that a plain number (or a negated one) directly before a letter, function or parenthesized group is juxtaposed: `2x`, `-3x`, `2\sin\left(x\right)`. Pass `{ implicit: false }` to always use `\cdot`. A number before a fraction or another number always keeps `\cdot`.
+- **Names:** Greek letter names (`alpha`, `pi`, `Gamma`, ...) become commands, other single letters stay as they are, a letter followed by digits is subscripted (`x1` and `x_2` become `x_{1}` and `x_{2}`), and anything else is wrapped in `\mathrm{...}`.
+- **Functions:** `sqrt` is `\sqrt{...}`, and `sin`, `cos`, `min`, `max` use their LaTeX commands. A power of sin or cos is written `\sin^{2}\left(x\right)`, except with a sign exponent, where `\sin\left(x\right)^{-1}` avoids reading as arcsin.
+- **Numbers** are printed in their shortest form, with exponent forms as `1 \times 10^{21}` (parenthesized inside products and powers). Pass `{ exact: true }` to keep each literal as written.
+
+The output is checked in the tests two ways: braces and `\left`/`\right` are balanced, and reading the LaTeX back into calculator syntax gives the same value as the original expression.
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -325,6 +363,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:help` | show usage |
 | `:vars` | list variables (sorted) and user-defined functions |
 | `:fmt EXPR` | print `EXPR` in canonical form (see Pretty-printer) without evaluating it or changing any state |
+| `:latex EXPR` | print `EXPR` as LaTeX (see LaTeX output) |
 | `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
 | `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |
 | `:history` | list the lines entered, numbered from 1 |
@@ -472,4 +511,14 @@ x
 6 * x
 0.5
 error: cannot differentiate a power with 'x' in the exponent
+```
+
+### LaTeX from the REPL
+
+```sh
+$ printf ':latex x^2 / (y + 1)\n:latex 2*sin(x)^2\n:latex area(r) = pi*r^2\n:latex 1 +\n' | node tools/r13-e/repl.mjs 2>&1
+\frac{x^{2}}{y + 1}
+2\sin^{2}\left(x\right)
+\mathrm{area}\left(r\right) = \pi \cdot r^{2}
+error: unexpected end of input at position 3
 ```

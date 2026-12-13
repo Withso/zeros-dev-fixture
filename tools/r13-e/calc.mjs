@@ -8,11 +8,13 @@
 //   fraction.mjs   Fraction, FractionError (exact rational numbers)
 //   printer.mjs    unparse (syntax tree -> canonical source text)
 //   calculus.mjs   simplify, differentiate (symbolic, on syntax trees)
+//   latex.mjs      toLatex (syntax tree -> LaTeX math)
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
 import { unparse } from './printer.mjs';
 import { differentiate } from './calculus.mjs';
+import { toLatex } from './latex.mjs';
 import { DifferentiationError } from './errors.mjs';
 
 export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError } from './errors.mjs';
@@ -22,6 +24,7 @@ export { evaluate, BUILTIN_FUNCTIONS } from './evaluator.mjs';
 export { Fraction, FractionError } from './fraction.mjs';
 export { unparse } from './printer.mjs';
 export { simplify, differentiate } from './calculus.mjs';
+export { toLatex } from './latex.mjs';
 
 // Pass { exact: true } for exact rational arithmetic: the result is a Fraction, not a number.
 export function calculate(src, vars = {}, functions = new Map(), options = {}) {
@@ -41,4 +44,10 @@ export function derivative(src, variable = 'x', options = {}) {
   const tree = parse(src);
   if (tree.type === 'def') throw new DifferentiationError('cannot differentiate a function definition');
   return unparse(differentiate(tree, variable), options);
+}
+
+// LaTeX for an expression or function definition, e.g. latex('x^2 / (y + 1)') is
+// '\\frac{x^{2}}{y + 1}'. Options: { autoSize = true, implicit = true, exact = false }.
+export function latex(src, options = {}) {
+  return toLatex(parse(src, options), options);
 }

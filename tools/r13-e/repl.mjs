@@ -17,6 +17,7 @@ import {
   unparse,
   simplify,
   derivative,
+  latex as latexSource,
   CalcError,
   BUILTIN_FUNCTIONS,
 } from './calc.mjs';
@@ -36,6 +37,7 @@ const helpLines = (exact) => [
   '  :vars            list variables and user-defined functions',
   '  :history         list previous lines; re-run one with !N, or the last with !!',
   '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
+  '  :latex EXPR      print EXPR as LaTeX math',
   '  :simplify EXPR   fold constants and apply identities, e.g. 2*(3*x) + 0 -> 6 * x',
   '  :diff EXPR       derivative with respect to x; use :diff EXPR wrt y for another variable',
   '  :quit            exit (also :q, :exit, or Ctrl-D)',
@@ -143,6 +145,9 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':fmt':
           textCommand(command, line, ':fmt <expression>', formatSource, out, err);
+          break;
+        case ':latex':
+          textCommand(command, line, ':latex <expression>', latexSource, out, err);
           break;
         case ':simplify':
           textCommand(command, line, ':simplify <expression>', simplifyText, out, err);
