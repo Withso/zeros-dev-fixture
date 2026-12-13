@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mean, median, mode, variance, stddev, percentile, histogram } from './stats.mjs';
+import { mean, median, mode, variance, stddev, percentile, histogram, range } from './stats.mjs';
 
 test('mean', () => {
   assert.equal(mean([1, 2, 3, 4]), 2.5);
@@ -198,5 +198,26 @@ test('histogram validates values and bins, and does not mutate input', () => {
   assert.throws(() => histogram([1, 2], 2.5), RangeError);
   const input = [3, 1, 2];
   histogram(input, 2);
+  assert.deepEqual(input, [3, 1, 2]);
+});
+
+test('range is max minus min', () => {
+  assert.equal(range([3, 1, 9, 4]), 8);
+  assert.equal(range([-5, -2]), 3);
+  assert.equal(range([2.5, 0.5]), 2);
+});
+
+test('range of a single or identical values is zero', () => {
+  assert.equal(range([7]), 0);
+  assert.equal(range([4, 4, 4]), 0);
+});
+
+test('range validates input and does not mutate it', () => {
+  assert.throws(() => range([]), RangeError);
+  assert.throws(() => range('abc'), TypeError);
+  assert.throws(() => range([1, '2']), TypeError);
+  assert.throws(() => range([1, NaN]), TypeError);
+  const input = [3, 1, 2];
+  range(input);
   assert.deepEqual(input, [3, 1, 2]);
 });

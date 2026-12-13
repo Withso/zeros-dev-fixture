@@ -115,3 +115,15 @@ export function histogram(values, bins) {
   }
   return result;
 }
+
+/** Difference between the largest and smallest value. */
+export function range(values) {
+  validate(values);
+  let min = values[0];
+  let max = values[0];
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return max - min;
+}
