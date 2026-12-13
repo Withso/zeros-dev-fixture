@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `ode.mjs` | `solveOde`: numerical solutions of differential equations and systems (adaptive RK45 or fixed RK4) |
 | `regression.mjs` | `covariance`, `correlation`, `linearRegression`, `polyFit`, `rSquared`: least-squares fits of data points |
 | `polynomial.mjs` | `toPolynomial`, `polyMultiply`, `polyDivide`, `polyRoots`, ...: polynomials as coefficient arrays, with real and complex roots |
 | `bases.mjs` | `toBase`, `fromBase`, `parseInteger`, `bitAnd`, `shiftLeft`, `popcount`, ...: number bases, two's complement and bitwise operations with BigInt |
@@ -476,6 +477,45 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Differential equations
+
+`solveOde(equations, options)` solves `y' = f(x, y)` numerically. `equations` is the right-hand side of each derivative, an expression string or syntax tree, or an array of them for a system. The unknown is called `y` for a single equation and `y1`, `y2`, ... for a system (`names` changes that), the independent variable is `x` (`variable` changes that), and other variables and user-defined functions come from `vars` and `functions`. The options `to` and `y0` (the starting value, or an array of them for a system) are required; `from` defaults to `0`.
+
+The result is an array of points `{ x, y }`, starting with `{ x: from, y: y0 }` and ending exactly at `to`. `y` is a number for a single equation and an array for a system, the same shape as you passed in. Integration may run backwards (`to < from`). By default every accepted step of an adaptive Dormand-Prince 5(4) method is returned, which is the cheapest way to a final value; `samples: n` returns `n + 1` evenly spaced points instead (the adaptive method still works in between), and `step: h` runs classical fixed-step RK4 in equal steps of at most `h`.
+
+```js
+import { solveOde } from './calc.mjs';
+
+solveOde('y', { to: 1, y0: 1, samples: 4 }).map(({ x, y }) => ({ x, y: Math.round(y * 1e6) / 1e6 }))   // => [ { x: 0, y: 1 }, { x: 0.25, y: 1.284025 }, { x: 0.5, y: 1.648721 }, { x: 0.75, y: 2.117 }, { x: 1, y: 2.718282 } ]
+solveOde(['y2', '-y1'], { to: 3, y0: [0, 1], samples: 3 }).map(({ x, y }) => ({ x, y: y.map((v) => Math.round(v * 1e6) / 1e6) }))   // => [ { x: 0, y: [ 0, 1 ] }, { x: 1, y: [ 0.841471, 0.540302 ] }, { x: 2, y: [ 0.909297, -0.416147 ] }, { x: 3, y: [ 0.14112, -0.989992 ] } ]
+solveOde('-k * y', { to: 1, y0: 3, vars: { k: 2 }, samples: 1 }).map(({ x, y }) => ({ x, y: Math.round(y * 1e6) / 1e6 }))   // => [ { x: 0, y: 3 }, { x: 1, y: 0.406006 } ]
+solveOde('y', { from: 1, to: 0, y0: Math.E, samples: 1 }).map(({ x, y }) => ({ x, y: Math.round(y * 1e6) / 1e6 }))   // => [ { x: 1, y: 2.718282 }, { x: 0, y: 1 } ]
+Math.round(solveOde('y', { to: 1, y0: 1 }).at(-1).y * 1e6) / 1e6   // => 2.718282
+solveOde('y', { from: 3, to: 3, y0: 2 })   // => [ { x: 3, y: 2 } ]
+```
+
+The system above is the harmonic oscillator `y1' = y2`, `y2' = -y1`, whose solution is `y1 = sin x`, `y2 = cos x`. `tolerance` (default `1e-8`) is the local error allowed per step, scaled by `1 + |y|`; the final value is typically accurate to a few times that. Fixed steps trade the guarantee for predictability: the error of `step` shrinks about 16 times when you halve it.
+
+```js
+import { solveOde } from './calc.mjs';
+
+solveOde('y', { to: 1, y0: 1, step: 0.3 }).map(({ x, y }) => ({ x, y: Math.round(y * 1e6) / 1e6 }))   // => [ { x: 0, y: 1 }, { x: 0.25, y: 1.284017 }, { x: 0.5, y: 1.648699 }, { x: 0.75, y: 2.116958 }, { x: 1, y: 2.71821 } ]
+```
+
+(`step: 0.3` over `[0, 1]` takes `ceil(1 / 0.3) = 4` equal steps of `0.25`.) Bad arguments throw `TypeError` or `RangeError`: a missing `to` or `y0`, a `y0` of the wrong shape, a non-positive `tolerance`, `step`, `samples` or `maxSteps`, or `step` and `samples` together. A solution that cannot be computed throws `NumericError`: a non-finite derivative or value (a blow-up), the step size collapsing, or more than `maxSteps` (default 100000) steps. Evaluation errors and syntax errors in the equations propagate unchanged.
+
+```js
+import { solveOde } from './calc.mjs';
+
+solveOde('y^2', { to: 2, y0: 1 })   // throws NumericError: derivative is not finite at x = 1.0000000017761004
+solveOde('y', { to: 1, y0: 1, maxSteps: 3 })   // throws NumericError: more than 3 steps were needed
+solveOde('1 / y', { to: 1, y0: 0 })   // throws EvaluationError: division by zero
+solveOde('y', { y0: 1 })   // throws TypeError: to is required
+solveOde('y', { to: 1, y0: [1] })   // throws TypeError: y0 must be a number for a single equation
+solveOde('y', { to: 1, y0: 1, tolerance: 0 })   // throws RangeError: tolerance must be a positive number
+solveOde('y', { to: 1, y0: 1, step: 0.1, samples: 5 })   // throws RangeError: step and samples cannot be used together
+```
+
 ### Regression
 
 `regression.mjs` works on data points given as two arrays of finite numbers, `xs` and `ys` of the same length. `covariance(xs, ys)` is the population covariance, or the sample one (divided by `n - 1`) with `{ sample: true }`, matching `variance` in `stats.mjs`. `correlation(xs, ys)` is Pearson's coefficient from -1 to 1. `linearRegression(xs, ys)` returns the best-fit line as `{ slope, intercept, r2 }`.
@@ -737,7 +777,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `ParseError` | the syntax is wrong: dangling operators, unbalanced parentheses, bad definitions, nesting deeper than 200 levels |
 | `EvaluationError` | undefined variable or function, wrong argument count, division by zero, no real result, recursion too deep, redefining a built-in |
 | `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
-| `NumericError` | `integrate` / `findRoot` / `findRoots` could not produce a result: non-finite value, no sign change, no convergence |
+| `NumericError` | `integrate` / `findRoot` / `findRoots` / `solveOde` could not produce a result: non-finite value, no sign change, no convergence, a blow-up or too many steps |
 | `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
 | `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
 | `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
@@ -786,6 +826,7 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:ode EXPR [; EXPR2 ...] from A to B with y = V [, y2 = V2 ...] [samples N]` | solve `y' = EXPR` (or a system) numerically and print the solution at `N` evenly spaced steps (default 5); the names in `with` are the unknowns (see Differential equations) |
 | `:fit XS ; YS [degree N]` | least-squares polynomial through the points (default degree 1); prints `y = ...` and `R^2 = ...` (see Regression) |
 | `:corr XS ; YS` | correlation coefficient of two lists of numbers |
 | `:poly EXPR` | expand `EXPR` as a polynomial in `x` and print it in canonical form (see Polynomials); assigned variables act as constants |
@@ -1092,4 +1133,26 @@ R^2 = 1
 0.8
 error: a degree 1 fit needs at least 2 different x values, got 1
 error: xs has 2 values but ys has 1
+```
+
+### Differential equations from the REPL
+
+`:ode` takes one right-hand side, or several separated by `;` for a system, then `from A to B` (expressions, so assigned variables work) and `with` followed by one `name = value` per equation; the names become the unknowns and the independent variable is `x`. An optional trailing `samples N` sets how many steps to print (default 5). Values print with 8 significant digits, which is what the default tolerance supports. The commands do not change `ans`.
+
+```sh
+$ printf ':ode y from 0 to 1 with y = 1 samples 2\n:ode y2; -y1 from 0 to 3 with y1 = 0, y2 = 1 samples 3\nk = 2\n:ode -k*y from 0 to 1 with y = 3 samples 1\n:ode y from 1 to 0 with y = 2.718281828 samples 1\n:ode y from 0 to 1 with y = 1, z = 2\n:ode y^2 from 0 to 2 with y = 1\n' | node tools/r13-e/repl.mjs 2>&1
+x = 0: y = 1
+x = 0.5: y = 1.6487213
+x = 1: y = 2.7182818
+x = 0: y1 = 0, y2 = 1
+x = 1: y1 = 0.84147098, y2 = 0.5403023
+x = 2: y1 = 0.90929742, y2 = -0.41614684
+x = 3: y1 = 0.14112001, y2 = -0.98999249
+k = 2
+x = 0: y = 3
+x = 1: y = 0.40600585
+x = 1: y = 2.7182818
+x = 0: y = 1
+error: 1 equation but 2 initial values
+error: derivative is not finite at x = 1.00000000171404
 ```

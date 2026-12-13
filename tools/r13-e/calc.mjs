@@ -10,6 +10,7 @@
 //   calculus.mjs   simplify, differentiate (symbolic, on syntax trees)
 //   latex.mjs      toLatex (syntax tree -> LaTeX math)
 //   numeric.mjs    integrate, findRoot, findRoots (numerical analysis)
+//   ode.mjs        solveOde (ordinary differential equations and systems)
 //   plot.mjs       plot (ASCII graphs of expressions)
 //   units.mjs      convert, convertQuantity, dimensions, ... (unit conversion)
 //   numtheory.mjs  gcd, lcm, factorial, isPrime, primeFactors, ... (exact integers)
@@ -34,6 +35,7 @@ export { unparse } from './printer.mjs';
 export { simplify, differentiate } from './calculus.mjs';
 export { toLatex } from './latex.mjs';
 export { integrate, findRoot, findRoots } from './numeric.mjs';
+export { solveOde } from './ode.mjs';
 export { plot } from './plot.mjs';
 export { parseMatrix, formatMatrix, identityMatrix, transpose, matrixAdd, matrixMultiply, determinant, inverse, solveLinear, rank } from './matrix.mjs';
 export { covariance, correlation, linearRegression, polyFit, rSquared } from './regression.mjs';

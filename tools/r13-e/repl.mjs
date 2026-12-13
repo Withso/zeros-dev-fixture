@@ -23,6 +23,7 @@ import {
   findRoot,
   findRoots,
   plot,
+  solveOde,
   convertQuantity,
   toPolynomial,
   polyFit,
@@ -69,6 +70,7 @@ const helpLines = (exact) => [
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
   '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :ode EXPR [; EXPR2 ...] from A to B with y = V [, y2 = V2 ...] [samples N]   solve y\' = EXPR numerically, e.g. :ode y from 0 to 1 with y = 1',
   '  :fit XS ; YS [degree N]   least-squares polynomial through the points (default degree 1), e.g. :fit 1, 2, 3 ; 2, 4, 6',
   '  :corr XS ; YS    correlation coefficient of two lists of numbers',
   '  :poly EXPR       expand EXPR as a polynomial in x; :roots EXPR lists all its roots, complex ones too',
@@ -186,6 +188,45 @@ function polynomialCommands(numericVars) {
   };
 }
 
+// :ode solves y' = f(x, y), or a system, from x = a to x = b; the names in the `with` list are the unknowns.
+function odeCommands(numericVars, functions) {
+  const FORM = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+?)\s+with\s+(.+?)(?:\s+samples\s+(\d+))?\s*$/;
+  const bound = (text) => calculate(text, numericVars(), functions);
+  const number = (n) => String(Number(n.toPrecision(8)) + 0); // the default tolerance gives about 8 digits
+  return {
+    ode: (source) => {
+      const form = FORM.exec(source);
+      if (!form) {
+        throw new CalcError('expected "<expression> [; <expression> ...] from <a> to <b> with <name> = <value> [, ...] [samples <n>]", for example "y from 0 to 1 with y = 1"');
+      }
+      const equations = form[1].split(';').map((part) => part.trim());
+      const initial = splitTopLevel(form[4], ',').map((part) => {
+        const assignment = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(part);
+        if (!assignment) throw new CalcError(`expected "<name> = <value>", got "${part.trim()}"`);
+        return { name: assignment[1], value: bound(assignment[2]) };
+      });
+      if (initial.length !== equations.length) {
+        throw new CalcError(`${equations.length} equation${equations.length === 1 ? '' : 's'} but ${initial.length} initial value${initial.length === 1 ? '' : 's'}`);
+      }
+      const system = equations.length > 1;
+      const points = asNumberError(() =>
+        solveOde(system ? equations : equations[0], {
+          from: bound(form[2]),
+          to: bound(form[3]),
+          y0: system ? initial.map((v) => v.value) : initial[0].value,
+          names: initial.map((v) => v.name),
+          vars: numericVars(),
+          functions,
+          samples: form[5] === undefined ? 5 : Number(form[5]),
+        }),
+      );
+      return points
+        .map(({ x, y }) => `x = ${number(x)}: ${initial.map((v, i) => `${v.name} = ${number(system ? y[i] : y)}`).join(', ')}`)
+        .join('\n');
+    },
+  };
+}
+
 // :fit and :corr take two lists of numbers separated by ";": the x values, then the y values.
 // Entries are expressions separated by commas; assigned variables act as constants.
 function regressionCommands(numericVars, functions) {
@@ -263,6 +304,7 @@ export function createSession({ exact = false } = {}) {
   const matrix = matrixCommands(numericVars, functions);
   const polynomials = polynomialCommands(numericVars);
   const regression = regressionCommands(numericVars, functions);
+  const odes = odeCommands(numericVars, functions);
   const integer = integerReader(numericVars, functions);
   const numbers = numberTheoryCommands(integer);
   const bases = baseCommands(integer);
@@ -383,6 +425,9 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':prime':
           textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':ode':
+          textCommand(command, line, ':ode <expression> [; <expression> ...] from <a> to <b> with <name> = <value> [, ...] [samples <n>]', odes.ode, out, err);
           break;
         case ':fit':
           textCommand(command, line, ':fit <x values> ; <y values> [degree <n>]', regression.fit, out, err);
