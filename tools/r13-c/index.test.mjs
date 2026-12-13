@@ -2,3 +2,4 @@
 import './stats.test.mjs';
 import './cli.test.mjs';
 import './calc.test.mjs';
+import './repl.test.mjs';

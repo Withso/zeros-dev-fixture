@@ -1,0 +1,337 @@
+# r13-c
+
+Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
+
+| File | What it is |
+| --- | --- |
+| `calc.mjs` | Expression calculator library: tokenizer, recursive-descent parser, evaluator |
+| `repl.mjs` | Interactive REPL over `calc.mjs` |
+| `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `histogram` |
+| `cli.mjs` | `node cli.mjs 1 2 3` prints all statistics for its arguments as JSON |
+
+Every example below is executed against the real code; run the tests with
+`node --test tools/r13-c` from the repository root.
+
+## Calculator library (`calc.mjs`)
+
+```js
+import { calculate, createCalculator, parse, tokenize, evaluate } from './calc.mjs';
+```
+
+### Quick start
+
+```js
+calculate('1 + 2 * 3');                                 // => 7
+calculate('(1 + 2) * 3');                               // => 9
+calculate('x * y + 1', { x: 3, y: 4 });                 // => 13
+calculate('sqrt(x^2 + y^2)', { x: 3, y: 4 });           // => 5
+calculate('1.5e2 + .5');                                // => 150.5
+```
+
+### Grammar
+
+```
+statement  = definition | expr ;
+definition = IDENT "(" [ IDENT { "," IDENT } ] ")" "=" expr ;
+
+expr       = term    { ("+" | "-") term } ;
+term       = unary   { ("*" | "/") unary } ;
+unary      = ("-" | "+") unary | power ;
+power      = primary [ "^" unary ] ;
+primary    = NUMBER
+           | IDENT
+           | IDENT "(" [ expr { "," expr } ] ")"
+           | "(" expr ")" ;
+
+NUMBER     = ( digits [ "." [ digits ] ] | "." digits ) [ ("e" | "E") [ "+" | "-" ] digits ] ;
+IDENT      = ( letter | "_" ) { letter | digit | "_" } ;
+```
+
+Whitespace between tokens is ignored. A statement is treated as a definition
+when it starts with `name(` and contains an `=`; `=` is not valid anywhere else.
+
+### Precedence and associativity
+
+From loosest to tightest:
+
+| Level | Operators | Associativity |
+| --- | --- | --- |
+| 1 | `+` `-` | left |
+| 2 | `*` `/` | left |
+| 3 | unary `-` `+` | prefix |
+| 4 | `^` | right |
+
+Because unary minus binds looser than `^`, `-2 ^ 2` is `-(2 ^ 2)`. The right
+operand of `^` may itself be signed, so `2 ^ -1` works.
+
+```js
+calculate('10 - 4 - 3');     // => 3
+calculate('2 ^ 3 ^ 2');      // => 512
+calculate('-2 ^ 2');         // => -4
+calculate('2 ^ -1');         // => 0.5
+```
+
+### Variables
+
+Variables come from the plain object passed as the second argument. They must
+be finite numbers, and only the object's own properties count (so `constructor`
+is an undefined variable, not `Object.prototype.constructor`).
+
+```js
+calculate('x * y + 1', { x: 3, y: 4 });    // => 13
+calculate('y + 1');                        // throws CalcEvalError: Undefined variable "y"
+```
+
+### Functions
+
+Built-ins:
+
+| Function | Arguments | Result |
+| --- | --- | --- |
+| `sin(x)` | exactly 1 | sine, radians |
+| `cos(x)` | exactly 1 | cosine, radians |
+| `sqrt(x)` | exactly 1 | square root (negative input is an error) |
+| `min(a, b, ...)` | 1 or more | smallest argument |
+| `max(a, b, ...)` | 1 or more | largest argument |
+
+```js
+calculate('max(1, 7, 3)');                  // => 7
+calculate('min(4, -9, 0)');                 // => -9
+calculate('sin(0)');                        // => 0
+calculate('cos(0)');                        // => 1
+calculate('sin(1, 2)');                     // throws CalcEvalError: Function "sin" expects 1 argument but got 2
+calculate('min()');                         // throws CalcEvalError: Function "min" expects at least 1 argument but got 0
+calculate('tan(1)');                        // throws CalcEvalError: Undefined function "tan"
+```
+
+#### User-defined functions
+
+Define a function with `f(x, y) = expression`. Definitions need somewhere to
+live, so use `createCalculator(vars)`, which keeps functions between calls
+(`calculate` takes an optional `Map` as its third argument if you prefer to
+manage the state yourself). A definition evaluates to `undefined`.
+
+```js
+const c = createCalculator({ rate: 3 });
+c.run('f(x) = x * 2');                      // => undefined
+c.run('f(4)');                              // => 8
+c.run('g(a, b) = f(a) + b * rate');         // => undefined
+c.run('g(1, 10)');                          // => 32
+```
+
+Rules:
+
+- Parameters shadow variables of the same name; they are not visible outside the call.
+- Bodies can read global variables (at call time), call built-ins, call other user
+  functions and call themselves. Functions can be defined in any order.
+- Redefining a name replaces the old function. Built-ins cannot be redefined.
+- Calls are limited to 100 levels deep, so runaway recursion is an error, not a crash.
+- Functions and variables are separate namespaces.
+
+```js
+calculate('sin(x) = 1');                    // throws CalcEvalError: Cannot redefine built-in function "sin"
+calculate('f(x, x) = 1');                   // throws CalcSyntaxError: Duplicate parameter "x" at position 5
+const loop = createCalculator();
+loop.run('loop(x) = loop(x + 1)');          // => undefined
+loop.run('loop(0)');                        // throws CalcEvalError: Maximum call depth exceeded
+```
+
+### Tokens and AST
+
+`tokenize(source)` returns tokens `{ type, value, pos }` ending with an `eof` token.
+`parse(sourceOrTokens)` returns an AST; `evaluate(ast, vars, functions)` runs it.
+
+```js
+tokenize('2*x');   // => [{"type":"number","value":2,"pos":0},{"type":"op","value":"*","pos":1},{"type":"ident","value":"x","pos":2},{"type":"eof","value":"","pos":3}]
+parse('max(1, x)'); // => {"type":"call","name":"max","args":[{"type":"num","value":1},{"type":"var","name":"x"}]}
+parse('f(x) = x * 2'); // => {"type":"def","name":"f","params":["x"],"body":{"type":"binary","op":"*","left":{"type":"var","name":"x"},"right":{"type":"num","value":2}}}
+```
+
+AST nodes: `num`, `var`, `unary` (`op`, `operand`), `binary` (`op`, `left`, `right`),
+`call` (`name`, `args`) and `def` (`name`, `params`, `body`).
+
+### Errors
+
+| Class | Thrown for |
+| --- | --- |
+| `CalcSyntaxError` | Bad input: unexpected character, missing `)`, dangling operator, bad definition, nesting deeper than 200. Has a 0-based `pos` property, also shown in the message. |
+| `CalcEvalError` | Division by zero, undefined variable or function, wrong argument count, non-finite variable values, non-finite results (`sqrt(-1)`, `10 ^ 1000`), redefining a built-in, runaway recursion. |
+| `TypeError` | Wrong argument types to the API itself (for example a non-string source). |
+
+```js
+calculate('1 +');          // throws CalcSyntaxError: Unexpected end of input at position 3
+calculate('(1 + 2');       // throws CalcSyntaxError: Expected ")" but found end of input at position 6
+calculate('1 $ 2');        // throws CalcSyntaxError: Unexpected character "$" at position 2
+calculate('x = 5');        // throws CalcSyntaxError: Unexpected "=" at position 2
+calculate('1 / 0');        // throws CalcEvalError: Division by zero
+calculate('sqrt(-1)');     // throws CalcEvalError: Result of sqrt() is not a finite number
+calculate('10 ^ 1000');    // throws CalcEvalError: Result of 10 ^ 1000 is not a finite number
+```
+
+## REPL (`repl.mjs`)
+
+```
+node tools/r13-c/repl.mjs
+```
+
+Reads one line at a time from stdin. Results go to stdout and errors go to
+stderr as `error: ...`; errors never end the session. The prompt (`> `) and a
+banner are shown only when stdin is a terminal, so piped input gives clean
+output. In a terminal the arrow keys recall earlier lines.
+
+| Input | Effect |
+| --- | --- |
+| `expression` | Evaluate and print the result; it is also stored in `ans` |
+| `name = expression` | Assign a variable and print `name = value` |
+| `f(x, y) = expression` | Define a function and print `defined f(x, y)` |
+| `!!` | Repeat the previous line (echoed as `> line`) |
+| `!n` | Repeat history entry `n` |
+| `:vars` | List variables sorted by name, or `(no variables)` |
+| `:history` | List previous lines, numbered from 1 |
+| `:help` | Show help |
+| `:quit` | Exit (end of input also exits, with status 0) |
+
+Results are shown with 15 significant digits so floating-point noise stays
+hidden (`0.1 + 0.2` prints `0.3`); `ans` keeps the exact value.
+
+A session (this is the input on the first lines, the output below it):
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+1 + 2 * 3
+sqrt(16) + max(1, 2, 3)
+x = 5
+y = x * 2
+x + y
+ans * 2
+f(x) = x * 2
+g(a, b) = f(a) + b
+g(1, 10)
+0.1 + 0.2
+:vars
+EOF
+7
+7
+x = 5
+y = 10
+15
+30
+defined f(x)
+defined g(a, b)
+12
+0.3
+ans = 0.3
+x = 5
+y = 10
+```
+
+History:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+10 + 1
+20 + 2
+!1
+!!
+:history
+EOF
+11
+22
+> 10 + 1
+11
+> 10 + 1
+11
+1: 10 + 1
+2: 20 + 2
+3: 10 + 1
+4: 10 + 1
+```
+
+Errors are reported and the session carries on:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+1 / 0
+nope + 1
+:bogus
+2 + 2
+:quit
+3 + 3
+EOF
+error: Division by zero
+error: Undefined variable "nope"
+error: unknown command ":bogus" (try :help)
+4
+```
+
+Help:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+:help
+EOF
+Enter an expression to evaluate it, e.g. 2*(3+4) or sqrt(16) + max(1, 2, 3).
+  name = expr      assign a variable (the last result is always in "ans")
+  f(x, y) = expr   define a function
+  !!               repeat the previous line
+  !n               repeat history entry n
+Commands:
+  :vars            list variables
+  :history         list previous lines
+  :help            show this help
+  :quit            exit
+```
+
+## Statistics (`stats.mjs`, `cli.mjs`)
+
+```js
+import { mean, median, mode, variance, stddev, percentile, histogram } from './stats.mjs';
+```
+
+```js
+mean([1, 2, 3, 4]);                              // => 2.5
+median([4, 1, 3, 2]);                            // => 2.5
+mode([3, 1, 3, 1, 2]);                           // => [1,3]
+variance([2, 4, 4, 4, 5, 5, 7, 9]);              // => 4
+stddev([2, 4, 4, 4, 5, 5, 7, 9]);                // => 2
+percentile([10, 20, 30, 40], 25);                // => 17.5
+histogram([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2); // => [{"from":0,"to":5,"count":5},{"from":5,"to":10,"count":6}]
+```
+
+`variance` and `stddev` are population statistics (divide by n). `mode` returns
+every tied value in ascending order. `percentile` takes `p` from 0 to 100 and
+interpolates linearly. All functions throw `RangeError` for an empty array and
+`TypeError` for non-arrays or non-number entries.
+
+```
+$ node tools/r13-c/cli.mjs 1 2 3 4
+{
+  "count": 4,
+  "mean": 2.5,
+  "median": 2.5,
+  "mode": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "variance": 1.25,
+  "stddev": 1.118033988749895,
+  "percentiles": {
+    "p25": 1.75,
+    "p50": 2.5,
+    "p75": 3.25
+  }
+}
+```
+
+## Tests
+
+```
+node --test tools/r13-c
+```
+
+`package.json` points `"main"` at `index.test.mjs`, which imports every test file,
+because Node 24 treats a directory argument as a module path. The glob form
+`node --test 'tools/r13-c/*.test.mjs'` also works but runs each suite twice,
+since it matches `index.test.mjs` as well.
