@@ -12,6 +12,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `printer.mjs` | Pretty-printer: `unparse` (AST to source) and `prettyPrint` (source to normalised source) |
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
 | `numeric.mjs` | Numeric analysis: `compile`, `integrate`, `bisect`, `newton`, `solve`, `table`, `freeVariables`, `NumericError` |
+| `matrix.mjs` | Exact matrix arithmetic: `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -581,6 +582,54 @@ table('x', { from: 0, to: 20000 }) // throws RangeError
 
 The x values are the nearest clean numbers (`0.1`, `0.2`, `0.3`, not `0.30000000000000004`).
 
+## Matrices
+
+`Matrix` (in `matrix.mjs`, also exported from `calc.mjs`) is an immutable rectangular grid of `Fraction`s, so everything, including determinants, inverses and linear systems, is exact. Entries may be `Fraction`s, BigInts, finite numbers (read as the decimal they print as) or strings such as `'1/2'`. At most `MAX_MATRIX_SIZE` (64) rows or columns. The REPL does not use matrices; this is a library feature.
+
+| Member | Result |
+| --- | --- |
+| `new Matrix(rows)`, `Matrix.parse('1 2; 3 4')` | from an array of arrays, or text (rows split by `;` or newlines, entries by spaces or commas) |
+| `Matrix.identity(n)`, `Matrix.zeros(rows, cols = rows)` | standard matrices |
+| `rows`, `cols`, `isSquare`, `get(i, j)` | shape and the (0-based) entry |
+| `toArray()`, `toNumbers()`, `toString()` | arrays of `Fraction`s or numbers; text that `parse` reads back |
+| `equals(other)` | same shape and values |
+| `add`, `sub`, `neg` | entrywise |
+| `mul(other)` | matrix product, or a scalar (`Fraction`, BigInt, number or string) times every entry |
+| `transpose()`, `pow(n)` | `pow` takes an integer: `0` is the identity, a negative exponent uses the inverse |
+| `trace()`, `determinant()`, `rank()`, `rref()` | `trace` and `determinant` need a square matrix; `rref` is the reduced row echelon form |
+| `inverse()`, `solve(b)` | `solve` takes an array (a column) or a `Matrix` with the same number of rows and returns `x` with `this * x = b` |
+
+Mismatched shapes, a non-square matrix where a square one is needed, and singular matrices are a `MatrixError` (a `CalcError`). The wrong JavaScript type is a `TypeError`, a bad size, index or exponent a `RangeError`, and text that is not a matrix a `SyntaxError`.
+
+```js
+import { Matrix, MatrixError } from './calc.mjs'
+
+const A = Matrix.parse('2 1; 1 3')
+String(A) // => '2 1; 1 3'
+String(A.determinant()) // => '5'
+String(A.inverse()) // => '3/5 -1/5; -1/5 2/5'
+String(A.mul(A.inverse())) // => '1 0; 0 1'
+String(A.pow(3)) // => '15 20; 20 35'
+String(A.transpose().add(A)) // => '4 2; 2 6'
+String(A.mul('1/2')) // => '1 1/2; 1/2 3/2'
+String(A.solve([3, 5])) // => '4/5; 7/5'
+String(Matrix.parse('1 1 1; 0 2 5; 2 5 -1').solve([6, -4, 27])) // => '5; 3; -2'
+String(Matrix.parse('1 2 3; 4 5 6').mul(Matrix.parse('1 0; 0 1; 1 1'))) // => '4 5; 10 11'
+String(Matrix.parse('1 2 3; 4 5 6; 7 8 9').determinant()) // => '0'
+Matrix.parse('1 2 3; 4 5 6; 7 8 9').rank() // => 2
+String(Matrix.parse('1 2 3; 4 5 6; 7 8 9').rref()) // => '1 0 -1; 0 1 2; 0 0 0'
+String(Matrix.parse('1 1; 1 0').pow(10)) // => '89 55; 55 34'
+String(Matrix.parse('0.1 0.2; 0.3 0.4').solve([1, 1])) // => '-10; 10'
+String(Matrix.parse('1 2; 3 4').trace()) // => '5'
+Matrix.parse('1 2; 3 4').toNumbers() // => [[1, 2], [3, 4]]
+Matrix.parse('1 2; 2 4').inverse() // throws MatrixError
+Matrix.parse('1 2').add(Matrix.parse('1; 2')) // throws MatrixError
+Matrix.parse('1 2 3').determinant() // throws MatrixError
+Matrix.parse('1 2; 3') // throws SyntaxError
+```
+
+Matrices are never changed by the operations; each returns a new one. Because the arithmetic is exact, laws such as `A * A.inverse() = I` and `det(AB) = det(A) det(B)` hold exactly, even for badly conditioned matrices such as the Hilbert matrix.
+
 ## Library API
 
 `calc.mjs` exports:
@@ -596,6 +645,7 @@ The x values are the nearest clean numbers (`0.1`, `0.2`, `0.3`, not `0.30000000
 | `unparse(ast, options)`, `prettyPrint(source, options)` | the pretty-printer (see "Pretty-printer") |
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
+| `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` | exact matrices (see "Matrices") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `CONSTANTS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 

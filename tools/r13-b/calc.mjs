@@ -7,6 +7,7 @@
 //   printer.mjs    unparse(ast)              AST    -> source text
 //   derive.mjs     simplify / differentiate  AST    -> AST
 //   numeric.mjs    compile / integrate / solve / table  numeric analysis
+//   matrix.mjs     Matrix: exact matrix arithmetic, determinant, inverse, solve
 //
 // plus `calculate` (all three in one call) and `Calculator` (state: variables
 // and user-defined functions) defined here. See README.md for the grammar,
@@ -31,6 +32,7 @@ export {
   evaluate,
 } from './evaluator.mjs';
 export { Fraction } from './fraction.mjs';
+export { MAX_MATRIX_SIZE, Matrix, MatrixError } from './matrix.mjs';
 export { prettyPrint, unparse } from './printer.mjs';
 export { DifferentiationError, derivative, differentiate, simplify } from './derive.mjs';
 export {
