@@ -4,6 +4,11 @@
 // User-defined functions live in a Map<name, { params, body }>; their bodies
 // may use their parameters (which shadow variables), global variables, other
 // functions and themselves.
+//
+// The evaluator is generic over an "arithmetic": the object that knows how to
+// turn literals and variables into values and how to add, multiply, call
+// built-ins and so on. `evaluate` uses ordinary JavaScript numbers;
+// exact.mjs supplies an arithmetic over exact fractions.
 
 export class CalcEvalError extends Error {
   constructor(message) {
@@ -30,12 +35,39 @@ export const BUILTINS = new Map([
   ['max', [1, Infinity, Math.max]],
 ]);
 
-const plural = (n) => `${n} argument${n === 1 ? '' : 's'}`;
+export const plural = (n) => `${n} argument${n === 1 ? '' : 's'}`;
 
-// Evaluates an AST. `vars` maps variable names to finite numbers; `functions` is a
-// Map<name, { params, body }> of user-defined functions. A definition node adds
-// to `functions` and evaluates to undefined.
-export function evaluate(ast, vars = {}, functions = new Map()) {
+// Arithmetic over JavaScript numbers (IEEE doubles); results must be finite.
+const numberArithmetic = {
+  builtins: new Map(
+    [...BUILTINS].map(([name, [min, max, fn]]) => [
+      name,
+      [min, max, (...args) => checkFinite(fn(...args), `Result of ${name}()`)],
+    ]),
+  ),
+  literal: (node) => node.value,
+  variable(name, v) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      throw new CalcEvalError(`Variable "${name}" is not a finite number`);
+    }
+    return v;
+  },
+  neg: (v) => -v,
+  add: (l, r) => checkFinite(l + r, 'Result of addition'),
+  sub: (l, r) => checkFinite(l - r, 'Result of subtraction'),
+  mul: (l, r) => checkFinite(l * r, 'Result of multiplication'),
+  div(l, r) {
+    if (r === 0) throw new CalcEvalError('Division by zero');
+    return checkFinite(l / r, 'Result of division');
+  },
+  pow: (l, r) => checkFinite(l ** r, `Result of ${l} ^ ${r}`),
+  finish: (result) => (Object.is(result, -0) ? 0 : result),
+};
+
+// Evaluates an AST with the given arithmetic. `vars` maps variable names to
+// values; `functions` is a Map<name, { params, body }> of user-defined
+// functions. A definition node adds to `functions` and evaluates to undefined.
+export function evaluateWith(arithmetic, ast, vars = {}, functions = new Map()) {
   if (vars === null || typeof vars !== 'object') {
     throw new TypeError('vars must be an object');
   }
@@ -46,14 +78,14 @@ export function evaluate(ast, vars = {}, functions = new Map()) {
 
   const call = (node, locals) => {
     const args = node.args.map((a) => run(a, locals));
-    const builtin = BUILTINS.get(node.name);
+    const builtin = arithmetic.builtins.get(node.name);
     if (builtin) {
       const [min, max, fn] = builtin;
       if (args.length < min || args.length > max) {
         const expected = min === max ? plural(min) : `at least ${plural(min)}`;
         throw new CalcEvalError(`Function "${node.name}" expects ${expected} but got ${args.length}`);
       }
-      return checkFinite(fn(...args), `Result of ${node.name}()`);
+      return fn(...args);
     }
     const user = functions.get(node.name);
     if (!user) {
@@ -77,17 +109,13 @@ export function evaluate(ast, vars = {}, functions = new Map()) {
   const run = (node, locals = null) => {
     switch (node?.type) {
       case 'num':
-        return node.value;
+        return arithmetic.literal(node);
       case 'var': {
         if (locals?.has(node.name)) return locals.get(node.name);
         if (!Object.hasOwn(vars, node.name)) {
           throw new CalcEvalError(`Undefined variable "${node.name}"`);
         }
-        const v = vars[node.name];
-        if (typeof v !== 'number' || !Number.isFinite(v)) {
-          throw new CalcEvalError(`Variable "${node.name}" is not a finite number`);
-        }
-        return v;
+        return arithmetic.variable(node.name, vars[node.name]);
       }
       case 'call':
         return call(node, locals);
@@ -99,19 +127,17 @@ export function evaluate(ast, vars = {}, functions = new Map()) {
         return undefined;
       case 'unary': {
         const v = run(node.operand, locals);
-        return node.op === '-' ? -v : v;
+        return node.op === '-' ? arithmetic.neg(v) : v;
       }
       case 'binary': {
         const l = run(node.left, locals);
         const r = run(node.right, locals);
         switch (node.op) {
-          case '+': return checkFinite(l + r, 'Result of addition');
-          case '-': return checkFinite(l - r, 'Result of subtraction');
-          case '*': return checkFinite(l * r, 'Result of multiplication');
-          case '/':
-            if (r === 0) throw new CalcEvalError('Division by zero');
-            return checkFinite(l / r, 'Result of division');
-          case '^': return checkFinite(l ** r, `Result of ${l} ^ ${r}`);
+          case '+': return arithmetic.add(l, r);
+          case '-': return arithmetic.sub(l, r);
+          case '*': return arithmetic.mul(l, r);
+          case '/': return arithmetic.div(l, r);
+          case '^': return arithmetic.pow(l, r);
           default: throw new CalcEvalError(`Unknown operator "${node.op}"`);
         }
       }
@@ -119,6 +145,10 @@ export function evaluate(ast, vars = {}, functions = new Map()) {
         throw new CalcEvalError('Invalid AST node');
     }
   };
-  const result = run(ast);
-  return Object.is(result, -0) ? 0 : result;
+  return arithmetic.finish(run(ast));
+}
+
+// Evaluates an AST with JavaScript numbers.
+export function evaluate(ast, vars = {}, functions = new Map()) {
+  return evaluateWith(numberArithmetic, ast, vars, functions);
 }

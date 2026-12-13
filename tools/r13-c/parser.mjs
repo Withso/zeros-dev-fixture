@@ -17,7 +17,8 @@ const MAX_DEPTH = 200;
 //   { type: 'num', value } | { type: 'var', name }
 //   { type: 'unary', op, operand } | { type: 'binary', op, left, right }
 //   { type: 'call', name, args } | { type: 'def', name, params, body }
-export function parse(input) {
+// With `parse(src, { raw: true })` num nodes also carry `raw`, the literal's source text.
+export function parse(input, { raw = false } = {}) {
   const tokens = typeof input === 'string' ? tokenize(input) : input;
   if (!Array.isArray(tokens) || tokens.length === 0 || tokens.at(-1).type !== 'eof') {
     throw new TypeError('parse expects a source string or a token array ending in eof');
@@ -76,7 +77,11 @@ export function parse(input) {
 
   function parsePrimary() {
     const t = next();
-    if (t.type === 'number') return { type: 'num', value: t.value };
+    if (t.type === 'number') {
+      const node = { type: 'num', value: t.value };
+      if (raw) node.raw = t.raw ?? String(t.value);
+      return node;
+    }
     if (t.type === 'ident') {
       if (peek().type !== 'lparen') return { type: 'var', name: t.value };
       next();

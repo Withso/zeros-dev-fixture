@@ -7,7 +7,9 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `calc.mjs` | Expression calculator library; the public API, re-exporting the three modules below |
 | `lexer.mjs` | Tokenizer (`tokenize`, `CalcSyntaxError`) |
 | `parser.mjs` | Recursive-descent parser (`parse`) |
-| `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`) |
+| `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`), generic over an arithmetic |
+| `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
+| `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `histogram` |
 | `cli.mjs` | `node cli.mjs 1 2 3` prints all statistics for its arguments as JSON |
@@ -143,16 +145,17 @@ loop.run('loop(0)');                        // throws CalcEvalError: Maximum cal
 
 ### Tokens and AST
 
-`tokenize(source)` returns tokens `{ type, value, pos }` ending with an `eof` token.
+`tokenize(source)` returns tokens `{ type, value, pos }` ending with an `eof` token;
+number tokens also carry `raw`, their source text.
 `parse(sourceOrTokens)` returns an AST; `evaluate(ast, vars, functions)` runs it.
 
 ```js
-tokenize('2*x');   // => [{"type":"number","value":2,"pos":0},{"type":"op","value":"*","pos":1},{"type":"ident","value":"x","pos":2},{"type":"eof","value":"","pos":3}]
+tokenize('2*x');   // => [{"type":"number","value":2,"raw":"2","pos":0},{"type":"op","value":"*","pos":1},{"type":"ident","value":"x","pos":2},{"type":"eof","value":"","pos":3}]
 parse('max(1, x)'); // => {"type":"call","name":"max","args":[{"type":"num","value":1},{"type":"var","name":"x"}]}
 parse('f(x) = x * 2'); // => {"type":"def","name":"f","params":["x"],"body":{"type":"binary","op":"*","left":{"type":"var","name":"x"},"right":{"type":"num","value":2}}}
 ```
 
-AST nodes: `num`, `var`, `unary` (`op`, `operand`), `binary` (`op`, `left`, `right`),
+AST nodes (`parse(src, { raw: true })` also adds `raw` to `num` nodes): `num`, `var`, `unary` (`op`, `operand`), `binary` (`op`, `left`, `right`),
 `call` (`name`, `args`) and `def` (`name`, `params`, `body`).
 
 ### Errors
@@ -173,10 +176,68 @@ calculate('sqrt(-1)');     // throws CalcEvalError: Result of sqrt() is not a fi
 calculate('10 ^ 1000');    // throws CalcEvalError: Result of 10 ^ 1000 is not a finite number
 ```
 
+## Exact rational mode
+
+`calculateExact(source, vars, functions)` evaluates with exact fractions
+(`Fraction`, a BigInt numerator over a positive BigInt denominator, always in
+lowest terms) instead of floating point, and returns a `Fraction`.
+`createCalculator(vars, { exact: true })` does the same with remembered functions.
+
+```js
+calculateExact('0.1 + 0.2');                 // => "3/10"
+calculate('0.1 + 0.2');                      // => 0.30000000000000004
+calculateExact('1/3 * 3');                   // => "1"
+calculateExact('(2/3)^-2');                  // => "9/4"
+calculateExact('sqrt(49/16)');               // => "7/4"
+calculateExact('max(1/3, 0.3, 1/4)');        // => "1/3"
+calculateExact('2^200');                     // => "1606938044258990275541962092341162602522202993782792835301376"
+calculateExact('x * 3', { x: '1/3' });       // => "1"
+const ex = createCalculator({}, { exact: true });
+ex.run('third(x) = x / 3');                  // => undefined
+ex.run('third(1) + third(2)');               // => "1"
+```
+
+How exact mode differs from the default:
+
+- Number literals are read as exact decimals: `0.1` is `1/10`, and a long literal
+  such as `0.1234567890123456789012345` keeps every digit (the parser's `raw` option).
+- `^` needs an integer exponent; negative exponents take the reciprocal.
+- `sqrt` works only when the argument is the square of a rational. `sin` and `cos`
+  work only at `0` (their other values are irrational).
+- Variables may be `Fraction`s, BigInts, finite numbers (read through their shortest
+  decimal form, so `0.5` is `1/2`) or fraction strings such as `'3/4'`.
+- Results whose numerator or denominator exceeds 100,000 bits are rejected, so
+  `2^100000000` is an error instead of an out-of-memory crash.
+- User-defined functions are shared with the default mode: the same `Map` works with
+  both `calculate` and `calculateExact`.
+
+```js
+calculateExact('2^(1/2)');                   // throws CalcEvalError: Exponent 1/2 is not an integer (exact mode needs integer exponents)
+calculateExact('sqrt(2)');                   // throws CalcEvalError: sqrt(2) is not a rational number
+calculateExact('sin(1)');                    // throws CalcEvalError: sin(1) has no exact rational value
+calculateExact('1/0');                       // throws CalcEvalError: Division by zero
+calculateExact('2^100000000');               // throws CalcEvalError: Result is too large for exact arithmetic
+```
+
+`Fraction` can also be used on its own. Methods take a `Fraction`, BigInt, number or
+fraction string: `add`, `sub`, `mul`, `div`, `neg`, `abs`, `pow` (integer exponent),
+`cmp`, `equals`, `toNumber` (nearest double), `toString` and `toJSON`, plus the
+getters `isInteger` and `sign` and the statics `Fraction.from` and `Fraction.parse`.
+Instances are frozen, and `new Fraction(1n, 0n)` throws `RangeError`.
+
+```js
+new Fraction(6n, 8n);                        // => "3/4"
+Fraction.parse('1.5/3');                     // => "1/2"
+Fraction.from(0.1).add('0.2');               // => "3/10"
+Fraction.parse('-3/4').pow(2);               // => "9/16"
+Fraction.parse('1/3').cmp('0.5');            // => -1
+Fraction.parse('7/2').toNumber();            // => 3.5
+```
+
 ## REPL (`repl.mjs`)
 
 ```
-node tools/r13-c/repl.mjs
+node tools/r13-c/repl.mjs [--exact]
 ```
 
 Reads one line at a time from stdin. Results go to stdout and errors go to
@@ -198,6 +259,10 @@ output. In a terminal the arrow keys recall earlier lines.
 
 Results are shown with 15 significant digits so floating-point noise stays
 hidden (`0.1 + 0.2` prints `0.3`); `ans` keeps the exact value.
+
+With `--exact` the REPL uses exact rational arithmetic (see above): results print as
+`3/10` or `5`, variables and `ans` hold fractions, and `:vars` lists them the same way.
+An unknown option prints a usage error and exits with status 1.
 
 A session (this is the input on the first lines, the output below it):
 
@@ -252,6 +317,26 @@ EOF
 4: 10 + 1
 ```
 
+Exact mode:
+
+```
+$ node tools/r13-c/repl.mjs --exact <<'EOF' 2>&1
+0.1 + 0.2
+1/3 + 1/6
+x = 2/3
+x * 3
+2^0.5
+:vars
+EOF
+3/10
+1/2
+x = 2/3
+2
+error: Exponent 1/2 is not an integer (exact mode needs integer exponents)
+ans = 2
+x = 2/3
+```
+
 Errors are reported and the session carries on:
 
 ```
@@ -285,6 +370,8 @@ Commands:
   :history         list previous lines
   :help            show this help
   :quit            exit
+Options (on the command line):
+  --exact          exact rational arithmetic: 0.1 + 0.2 is 3/10
 ```
 
 ## Statistics (`stats.mjs`, `cli.mjs`)

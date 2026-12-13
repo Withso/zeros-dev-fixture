@@ -2,6 +2,7 @@
 //
 // Token: { type, value, pos } where type is one of
 // 'number' | 'ident' | 'op' | 'lparen' | 'rparen' | 'comma' | 'eq' | 'eof'.
+// Number tokens also carry `raw`, their exact source text.
 // The token list always ends with an eof token.
 
 export class CalcSyntaxError extends Error {
@@ -30,7 +31,7 @@ export function tokenize(source) {
       NUMBER_RE.lastIndex = i;
       const m = NUMBER_RE.exec(source);
       if (!m) throw new CalcSyntaxError(`Invalid number "."`, i);
-      tokens.push({ type: 'number', value: Number(m[0]), pos: i });
+      tokens.push({ type: 'number', value: Number(m[0]), raw: m[0], pos: i });
       i += m[0].length;
     } else if (/[A-Za-z_]/.test(ch)) {
       IDENT_RE.lastIndex = i;

@@ -1,23 +1,35 @@
 // Small expression calculator: lexer -> parser -> evaluator.
 //
 // This module is the public API; the pieces live in lexer.mjs, parser.mjs and
-// evaluator.mjs and are re-exported here unchanged.
+// evaluator.mjs (plus rational.mjs and exact.mjs for exact mode) and are
+// re-exported here unchanged.
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
+import { evaluateExact } from './exact.mjs';
 
 export { CalcSyntaxError, tokenize } from './lexer.mjs';
 export { parse } from './parser.mjs';
 export { CalcEvalError, BUILTINS, evaluate } from './evaluator.mjs';
+export { Fraction } from './rational.mjs';
+export { evaluateExact } from './exact.mjs';
 
 export function calculate(source, vars = {}, functions = new Map()) {
   return evaluate(parse(source), vars, functions);
 }
 
+// Like `calculate`, but with exact rational arithmetic: returns a Fraction.
+// `calculateExact('0.1 + 0.2').toString()` is "3/10".
+export function calculateExact(source, vars = {}, functions = new Map()) {
+  return evaluateExact(parse(source, { raw: true }), vars, functions);
+}
+
 // A calculator that remembers user-defined functions between calls.
 // `run('f(x) = x*2')` defines f and returns undefined; `run('f(4)')` returns 8.
-export function createCalculator(initialVars = {}) {
+// With `{ exact: true }` it uses exact rational arithmetic and returns Fractions.
+export function createCalculator(initialVars = {}, { exact = false } = {}) {
   const vars = { ...initialVars };
   const functions = new Map();
-  return { vars, functions, run: (source) => calculate(source, vars, functions) };
+  const calc = exact ? calculateExact : calculate;
+  return { vars, functions, exact, run: (source) => calc(source, vars, functions) };
 }

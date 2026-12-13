@@ -7,11 +7,13 @@
 //   !! / !n             repeat the previous line / history entry n
 //   :vars :history :help :quit
 //
+// Options: --exact  use exact rational arithmetic (results print as 3/10)
+//
 // Results go to stdout, errors to stderr. The prompt and banner are only
 // shown when stdin is a terminal, so piped input produces clean output.
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { parse, evaluate, createCalculator } from './calc.mjs';
+import { parse, evaluate, evaluateExact, createCalculator, Fraction } from './calc.mjs';
 
 const HELP = [
   'Enter an expression to evaluate it, e.g. 2*(3+4) or sqrt(16) + max(1, 2, 3).',
@@ -24,34 +26,40 @@ const HELP = [
   '  :history         list previous lines',
   '  :help            show this help',
   '  :quit            exit',
+  'Options (on the command line):',
+  '  --exact          exact rational arithmetic: 0.1 + 0.2 is 3/10',
 ];
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
 
-// Trim floating-point noise for display (0.1 + 0.2 shows as 0.3).
+// Trim floating-point noise for display (0.1 + 0.2 shows as 0.3). Exact
+// values (Fractions) print as "3/10" or "5".
 export function formatNumber(n) {
+  if (n instanceof Fraction) return n.toString();
   return String(Number(n.toPrecision(15)));
 }
 
 // Holds the calculator state and history. `handle(line)` returns
 // { out: string[], err: string[], quit: boolean } for one input line.
-export function createSession() {
-  const calc = createCalculator();
+export function createSession({ exact = false } = {}) {
+  const calc = createCalculator({}, { exact });
+  const evalAst = exact ? evaluateExact : evaluate;
+  const parseLine = (text) => parse(text, { raw: exact });
   const history = [];
 
   function runLine(line) {
     const assign = ASSIGNMENT.exec(line);
     if (assign) {
       const [, name, rhs] = assign;
-      const value = evaluate(parse(rhs), calc.vars, calc.functions);
-      if (typeof value !== 'number') {
+      const value = evalAst(parseLine(rhs), calc.vars, calc.functions);
+      if (value === undefined) {
         throw new Error('cannot assign a function definition to a variable');
       }
       calc.vars[name] = value;
       return `${name} = ${formatNumber(value)}`;
     }
-    const ast = parse(line);
-    const value = evaluate(ast, calc.vars, calc.functions);
+    const ast = parseLine(line);
+    const value = evalAst(ast, calc.vars, calc.functions);
     if (ast.type === 'def') {
       return `defined ${ast.name}(${ast.params.join(', ')})`;
     }
@@ -111,12 +119,17 @@ export function createSession() {
   return { handle, calc, history };
 }
 
-export async function main(input = process.stdin, output = process.stdout, errput = process.stderr) {
-  const session = createSession();
+export async function main({
+  input = process.stdin,
+  output = process.stdout,
+  errput = process.stderr,
+  exact = false,
+} = {}) {
+  const session = createSession({ exact });
   const interactive = Boolean(input.isTTY);
   const rl = readline.createInterface({ input, output, terminal: interactive, prompt: '> ' });
   if (interactive) {
-    output.write('calc REPL - type :help for commands, :quit to exit\n');
+    output.write(`calc REPL${exact ? ' (exact)' : ''} - type :help for commands, :quit to exit\n`);
     rl.prompt();
   }
   for await (const line of rl) {
@@ -130,5 +143,12 @@ export async function main(input = process.stdin, output = process.stdout, errpu
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
+  const args = process.argv.slice(2);
+  const unknown = args.filter((a) => a !== '--exact');
+  if (unknown.length > 0) {
+    console.error(`error: unknown option "${unknown[0]}"\nusage: node repl.mjs [--exact]`);
+    process.exitCode = 1;
+  } else {
+    await main({ exact: args.includes('--exact') });
+  }
 }
