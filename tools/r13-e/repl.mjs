@@ -23,6 +23,8 @@ import {
   findRoots,
   plot,
   convertQuantity,
+  toBase,
+  parseInteger,
   gcd,
   lcm,
   isPrime,
@@ -60,6 +62,7 @@ const helpLines = (exact) => [
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
   '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :hex N | :bin N | :oct N | :dec N   show an integer in another base; N may be 0xff, 0b1010, 0o17, digits or an expression',
   '  :gcd A, B, ...   greatest common divisor; :lcm A, B, ... least common multiple',
   '  :det M | :inv M | :transpose M | :rank M   matrix operations, e.g. :det [1, 2; 3, 4]',
   '  :mul A * B       multiply matrices; :linsolve A = b solves A x = b, e.g. :linsolve [2, 1; 1, 3] = [3; 5]',
@@ -124,15 +127,25 @@ function matrixCommands(numericVars, functions) {
   };
 }
 
-// Number-theory commands take integers: digits (any size) or an expression that evaluates to a
-// safe integer, so assigned variables work. Several arguments are separated by commas or spaces.
-function numberTheoryCommands(numericVars, functions) {
-  const integer = (text) => {
-    if (/^[+-]?\d+$/.test(text)) return BigInt(text);
+// Integer arguments: digits of any size, a 0x / 0b / 0o literal (with optional "_" separators), or an
+// expression that evaluates to a safe integer, so assigned variables work.
+function integerReader(numericVars, functions) {
+  return (text) => {
+    if (/^[+-]?(\d[\d_]*|0[xXbBoO][0-9a-zA-Z_]*)$/.test(text)) return parseInteger(text);
     const value = calculate(text, numericVars(), functions);
     if (!Number.isSafeInteger(value)) throw new CalcError(`'${text}' is not an integer`);
     return BigInt(value);
   };
+}
+
+// :hex, :bin, :oct and :dec show one integer in another base.
+function baseCommands(integer) {
+  const show = (base) => (source) => toBase(integer(source), base, { prefix: base !== 10 });
+  return { hex: show(16), bin: show(2), oct: show(8), dec: show(10) };
+}
+
+// Number-theory commands take integers; several arguments are separated by commas or spaces.
+function numberTheoryCommands(integer) {
   const list = (source) => (source.includes(',') ? source.split(',') : source.split(/\s+/)).map((part) => integer(part.trim()));
   return {
     factor: (source) => {
@@ -174,7 +187,9 @@ export function createSession({ exact = false } = {}) {
   const numericVars = () => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, typeof value === 'number' ? value : value.toNumber()]));
   const bound = (text) => calculate(text, numericVars(), functions);
   const matrix = matrixCommands(numericVars, functions);
-  const numbers = numberTheoryCommands(numericVars, functions);
+  const integer = integerReader(numericVars, functions);
+  const numbers = numberTheoryCommands(integer);
+  const bases = baseCommands(integer);
   const RANGE = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/;
 
   // Bad bounds or options are the user's mistake, not an internal error.
@@ -300,6 +315,18 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':prime':
           textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':hex':
+          textCommand(command, line, ':hex <integer>', bases.hex, out, err);
+          break;
+        case ':bin':
+          textCommand(command, line, ':bin <integer>', bases.bin, out, err);
+          break;
+        case ':oct':
+          textCommand(command, line, ':oct <integer>', bases.oct, out, err);
+          break;
+        case ':dec':
+          textCommand(command, line, ':dec <integer>', bases.dec, out, err);
           break;
         case ':gcd':
           textCommand(command, line, ':gcd <integer>, <integer>, ...', numbers.gcd, out, err);

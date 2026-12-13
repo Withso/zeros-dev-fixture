@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `bases.mjs` | `toBase`, `fromBase`, `parseInteger`, `bitAnd`, `shiftLeft`, `popcount`, ...: number bases, two's complement and bitwise operations with BigInt |
 | `numtheory.mjs` | `gcd`, `lcm`, `factorial`, `binomial`, `fibonacci`, `modPow`, `isPrime`, `primeFactors`, ...: exact integer number theory with BigInt |
 | `matrix.mjs` | `parseMatrix`, `determinant`, `inverse`, `solveLinear`, `rank`, ...: matrices as arrays of rows |
 | `units.mjs` | `convert`, `convertQuantity`, `parseUnit`, `dimensions`, `compatible`, `unitCatalog`: unit conversion with SI and binary prefixes |
@@ -473,6 +474,63 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Number bases and bitwise operations
+
+`bases.mjs` converts integers between bases and does bit arithmetic on exact integers. Like the number-theory functions it accepts numbers (safe integers) or BigInts and returns BigInts, except `toBase`, which returns text.
+
+`toBase(n, base = 10, options)` writes `n` in a base from 2 to 36. Options: `prefix` (add `0b`, `0o` or `0x`; bases 2, 8 and 16 only), `uppercase`, `width` (zero-pad the digits) and `group` (put `_` between groups of that many digits, counted from the right). `fromBase(text, base)` reads text back: a sign, the matching prefix, digits in either case, and `_` between digits. `parseInteger(text)` picks the base from a `0x`, `0b` or `0o` prefix and reads plain digits as decimal, so `007` is 7.
+
+```js
+import { toBase, fromBase, parseInteger } from './calc.mjs';
+
+toBase(255, 2)   // => '11111111'
+toBase(255, 16, { prefix: true })   // => '0xff'
+toBase(0xdeadbeef, 16, { prefix: true, uppercase: true, group: 4 })   // => '0xDEAD_BEEF'
+toBase(5, 2, { width: 8 })   // => '00000101'
+toBase(1234567, 10, { group: 3 })   // => '1_234_567'
+toBase(-255, 16)   // => '-ff'
+fromBase('ff', 16)   // => 255n
+fromBase('-1_0000', 2)   // => -16n
+fromBase('z', 36)   // => 35n
+parseInteger('0xff')   // => 255n
+parseInteger('-0b1010')   // => -10n
+parseInteger('1_000')   // => 1000n
+```
+
+The bitwise operators `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `shiftLeft` and `shiftRight` follow BigInt semantics: a negative number behaves as a two's-complement number of unlimited width, so `bitAnd(-1, 255)` is `255n` and `bitNot(5)` is `-6n`. For a fixed width, `toUnsigned(n, bits)` wraps `n` into `0 .. 2^bits - 1` and `toSigned(n, bits)` reads it back as a signed value (`bits` from 1 to 1024), and `bitNot(n, bits)` gives the complement within that width. `shiftRight` is arithmetic: it rounds toward minus infinity, and a shift count is limited to 0 through 100000. `popcount(n)` counts the 1 bits and `bitLength(n)` the bits needed (0 for 0), both for non-negative `n`.
+
+```js
+import { toBase, toUnsigned, toSigned, bitAnd, bitOr, bitXor, bitNot, shiftLeft, shiftRight, popcount, bitLength } from './calc.mjs';
+
+bitAnd(12, 10)   // => 8n
+bitOr(12, 10)   // => 14n
+bitXor(12, 10)   // => 6n
+bitAnd(-1, 255)   // => 255n
+bitNot(5)   // => -6n
+bitNot(5, 8)   // => 250n
+shiftLeft(1, 10)   // => 1024n
+shiftRight(-5, 1)   // => -3n
+toUnsigned(-1, 8)   // => 255n
+toSigned(255, 8)   // => -1n
+toBase(toUnsigned(-2, 16), 16, { prefix: true })   // => '0xfffe'
+popcount(255)   // => 8n
+bitLength(256)   // => 9n
+```
+
+Arguments of the wrong JavaScript type, or a non-integer number, throw `TypeError`. Text that is not a number in the base (`2` in binary, a stray `_`, no digits), a base outside 2 to 36, an unsupported width or shift count, and a negative argument to `popcount` or `bitLength` throw `BaseError`, a `CalcError`.
+
+```js
+import { fromBase, toBase, parseInteger, popcount, shiftLeft, toUnsigned } from './calc.mjs';
+
+fromBase('2', 2)   // throws BaseError: '2' is not a digit in base 2
+toBase(10, 1)   // throws BaseError: base must be between 2 and 36, got 1
+toBase(10, 10, { prefix: true })   // throws BaseError: there is no prefix for base 10; prefixes exist for 2, 8 and 16
+parseInteger('0x')   // throws BaseError: no digits in '0x'
+popcount(-1)   // throws BaseError: n must not be negative, got -1
+shiftLeft(1, -1)   // throws BaseError: shift count must be between 0 and 100000, got -1
+toUnsigned(1, 0)   // throws BaseError: bits must be between 1 and 1024, got 0
+```
+
 ### Number theory
 
 `numtheory.mjs` works on exact integers. Every function accepts a number (a safe integer) or a BigInt and returns a BigInt, so results are never rounded; use a BigInt (`2n ** 64n`) or digits in the REPL for anything beyond 2^53.
@@ -579,6 +637,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
 | `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
 | `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
+| `BaseError` | a `bases.mjs` function got text that is not a number in the base, a base, width or shift count out of range, or a negative argument where none is allowed |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -621,7 +680,8 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
-| `:factor N` | prime factorization, e.g. `2^3 * 3^2 * 5`; `N` is digits or an expression, below 2^64 (see Number theory) |
+| `:hex N`, `:bin N`, `:oct N`, `:dec N` | show an integer in another base (`:hex 255` prints `0xff`); `N` is a `0x`, `0b` or `0o` literal, digits or an expression (see Number bases and bitwise operations) |
+| `:factor N` | prime factorization, e.g. `2^3 * 3^2 * 5`; `N` is digits, a `0x`/`0b`/`0o` literal or an expression, below 2^64 (see Number theory) |
 | `:prime N` | say whether `N` is prime |
 | `:gcd A, B, ...`, `:lcm A, B, ...` | greatest common divisor / least common multiple; arguments separated by commas or spaces |
 | `:det M`, `:rank M`, `:inv M`, `:transpose M` | matrix operations on a literal such as `[1, 2; 3, 4]` (see Matrices) |
@@ -863,4 +923,22 @@ n = 18
 60
 error: n must be at least 1, got 0
 error: '2.5' is not an integer
+```
+
+### Number bases from the REPL
+
+Each command prints one integer in a base: `:hex`, `:bin` and `:oct` add the `0x`, `0b` or `0o` prefix and `:dec` prints plain digits. The argument is digits of any size (with optional `_` separators), a prefixed literal, or an expression that evaluates to a safe integer, so assigned variables work (also in `--exact` mode). The commands do not change `ans`.
+
+```sh
+$ printf 'k = 3\n:hex 255\n:bin k * 5\n:oct 8\n:dec 0xff\n:dec -0b1010\n:hex 2^40\n:hex 18446744073709551616\n:dec 0b2\n:hex 1.5\n' | node tools/r13-e/repl.mjs 2>&1
+k = 3
+0xff
+0b1111
+0o10
+255
+-10
+0x10000000000
+0x10000000000000000
+error: '2' is not a digit in base 2
+error: '1.5' is not an integer
 ```

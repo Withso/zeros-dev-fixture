@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units, matrixModule, numtheory] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units, matrixModule, numtheory, basesModule] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -720,15 +720,17 @@ describe('module layout', () => {
       import('./units.mjs'),
       import('./matrix.mjs'),
       import('./numtheory.mjs'),
+      import('./bases.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
-      'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'MatrixError',
-      'NumberTheoryError', 'NumericError', 'ParseError', 'TokenizeError', 'UnitError', 'binomial', 'calculate', 'compatible',
-      'convert', 'convertQuantity', 'derivative', 'determinant', 'differentiate', 'dimensions', 'eulerPhi', 'evaluate',
-      'factorial', 'fibonacci', 'findRoot', 'findRoots', 'format', 'formatMatrix', 'gcd', 'identityMatrix', 'integrate',
-      'inverse', 'isPrime', 'latex', 'lcm', 'matrixAdd', 'matrixMultiply', 'modInverse', 'modPow', 'nextPrime', 'parse',
-      'parseMatrix', 'parseUnit', 'plot', 'primeFactors', 'primesUpTo', 'rank', 'simplify', 'solveLinear', 'toLatex',
-      'tokenize', 'transpose', 'unitCatalog', 'unparse',
+      'BUILTIN_FUNCTIONS', 'BaseError', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError',
+      'MatrixError', 'NumberTheoryError', 'NumericError', 'ParseError', 'TokenizeError', 'UnitError', 'binomial', 'bitAnd',
+      'bitLength', 'bitNot', 'bitOr', 'bitXor', 'calculate', 'compatible', 'convert', 'convertQuantity', 'derivative',
+      'determinant', 'differentiate', 'dimensions', 'eulerPhi', 'evaluate', 'factorial', 'fibonacci', 'findRoot', 'findRoots',
+      'format', 'formatMatrix', 'fromBase', 'gcd', 'identityMatrix', 'integrate', 'inverse', 'isPrime', 'latex', 'lcm',
+      'matrixAdd', 'matrixMultiply', 'modInverse', 'modPow', 'nextPrime', 'parse', 'parseInteger', 'parseMatrix', 'parseUnit',
+      'plot', 'popcount', 'primeFactors', 'primesUpTo', 'rank', 'shiftLeft', 'shiftRight', 'simplify', 'solveLinear',
+      'toBase', 'toLatex', 'toSigned', 'toUnsigned', 'tokenize', 'transpose', 'unitCatalog', 'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
     assert.equal(calc.parse, parser.parse);
@@ -755,6 +757,10 @@ describe('module layout', () => {
     assert.equal(calc.UnitError, errors.UnitError);
     assert.equal(calc.MatrixError, errors.MatrixError);
     assert.equal(calc.NumberTheoryError, errors.NumberTheoryError);
+    assert.equal(calc.BaseError, errors.BaseError);
+    for (const name of ['toBase', 'fromBase', 'parseInteger', 'toUnsigned', 'toSigned', 'bitAnd', 'bitOr', 'bitXor', 'bitNot', 'shiftLeft', 'shiftRight', 'popcount', 'bitLength']) {
+      assert.equal(calc[name], basesModule[name], name);
+    }
     for (const name of ['gcd', 'lcm', 'factorial', 'binomial', 'fibonacci', 'modPow', 'modInverse', 'isPrime', 'nextPrime', 'primeFactors', 'eulerPhi', 'primesUpTo']) {
       assert.equal(calc[name], numtheory[name], name);
     }

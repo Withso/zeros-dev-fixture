@@ -13,6 +13,7 @@
 //   plot.mjs       plot (ASCII graphs of expressions)
 //   units.mjs      convert, convertQuantity, dimensions, ... (unit conversion)
 //   numtheory.mjs  gcd, lcm, factorial, isPrime, primeFactors, ... (exact integers)
+//   bases.mjs      toBase, fromBase, parseInteger, bitAnd, ... (number bases and bitwise operations)
 //   matrix.mjs     parseMatrix, determinant, inverse, solveLinear, ... (matrices)
 
 import { parse } from './parser.mjs';
@@ -22,7 +23,7 @@ import { differentiate } from './calculus.mjs';
 import { toLatex } from './latex.mjs';
 import { DifferentiationError } from './errors.mjs';
 
-export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError, UnitError, MatrixError, NumberTheoryError } from './errors.mjs';
+export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError, UnitError, MatrixError, NumberTheoryError, BaseError } from './errors.mjs';
 export { tokenize } from './lexer.mjs';
 export { parse } from './parser.mjs';
 export { evaluate, BUILTIN_FUNCTIONS } from './evaluator.mjs';
@@ -33,6 +34,7 @@ export { toLatex } from './latex.mjs';
 export { integrate, findRoot, findRoots } from './numeric.mjs';
 export { plot } from './plot.mjs';
 export { parseMatrix, formatMatrix, identityMatrix, transpose, matrixAdd, matrixMultiply, determinant, inverse, solveLinear, rank } from './matrix.mjs';
+export { toBase, fromBase, parseInteger, toUnsigned, toSigned, bitAnd, bitOr, bitXor, bitNot, shiftLeft, shiftRight, popcount, bitLength } from './bases.mjs';
 export { gcd, lcm, factorial, binomial, fibonacci, modPow, modInverse, isPrime, nextPrime, primeFactors, eulerPhi, primesUpTo } from './numtheory.mjs';
 export { convert, convertQuantity, parseUnit, dimensions, compatible, unitCatalog } from './units.mjs';
 
