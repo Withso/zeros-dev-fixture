@@ -14,6 +14,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `plot.mjs` | ASCII plots (`plot`, `sample`) of one or more expressions |
 | `matrix.mjs` | `Matrix`: exact (fraction) matrices with determinant, inverse, rank, solve, pow |
 | `units.mjs` | Exact unit conversion and dimensional analysis (`convert`, `Unit`, `Quantity`) |
+| `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -475,6 +476,54 @@ Unit.parse('degC/s');          // throws UnitError: "degC" has an offset and can
 Quantity.parse('1 m').add('1 s'); // throws UnitError: Cannot convert s to m (time vs length)
 ```
 
+## Number theory
+
+```js
+import { numtheory } from './calc.mjs';
+const { gcd, lcm, modPow, modInverse, isPrime, nextPrime, primesUpTo, factorize, totient, divisors, formatFactorization, factorial, binomial, fibonacci } = numtheory;
+```
+
+Everything works on arbitrary-size integers and returns BigInts. Arguments may be BigInts,
+safe-integer numbers or integer strings (a number above 2^53 is rejected, so pass
+`'12345678901234567890'` or `12345678901234567890n`).
+
+- `gcd(...)`, `lcm(...)` (any number of arguments), `extendedGcd(a, b)` (`{ g, x, y }` with
+  `a*x + b*y = g`), `modPow(base, exp, m)` (a negative exponent uses the inverse),
+  `modInverse(a, m)`, `isqrt(n)`.
+- `isPrime(n)` is Miller-Rabin with the first 13 primes as bases: exact below
+  3.3 * 10^24 and a strong probable-prime test above that. `nextPrime(n)` is the smallest
+  prime greater than `n`; `primesUpTo(limit)` is a sieve (limit at most 10,000,000).
+- `factorize(n)` returns `[[prime, exponent], ...]` using trial division and Pollard's rho.
+  Prime factors up to roughly 10^10 are found within the default `maxSteps` (300,000);
+  a number that resists (like 2^128 + 1) throws `RangeError` instead of running for
+  minutes. `totient(n)`, `divisors(n)` and `formatFactorization(n)` build on it.
+- `factorial(n)` (n at most 20,000), `binomial(n, k)`, `fibonacci(n)` (n at most 1,000,000).
+
+```js
+gcd(84, 126, 210).toString();                    // => "42"
+lcm(4, 6, 10).toString();                        // => "60"
+modPow(4, 13, 497).toString();                   // => "445"
+modInverse(3, 11).toString();                    // => "4"
+isPrime(2n ** 127n - 1n);                        // => true
+isPrime(2n ** 64n + 1n);                         // => false
+nextPrime(10n ** 18n).toString();                // => "1000000000000000003"
+primesUpTo(30).map(String);                      // => ["2","3","5","7","11","13","17","19","23","29"]
+factorize(360).map(([p, e]) => `${p}^${e}`);     // => ["2^3","3^2","5^1"]
+formatFactorization(2n ** 64n + 1n);             // => "18446744073709551617 = 274177 * 67280421310721"
+totient(36).toString();                          // => "12"
+divisors(36).map(String);                        // => ["1","2","3","4","6","9","12","18","36"]
+factorial(25).toString();                        // => "15511210043330985984000000"
+binomial(52, 5).toString();                      // => "2598960"
+fibonacci(100).toString();                       // => "354224848179261915075"
+```
+
+```js
+modInverse(2, 4);                                // throws RangeError: 2 has no inverse modulo 4
+factorize(0);                                    // throws RangeError: n must be at least 1
+factorize(2n ** 128n + 1n, { maxSteps: 2000 });  // throws RangeError: 340282366920938463463374607431768211457 is too hard to factor
+numtheory.toBigInt(2 ** 60);                     // throws RangeError: value is too large for a number; pass a BigInt or a string
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -501,6 +550,8 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:roots expression [from a to b]` | Roots in `x` (default range -100 to 100) |
 | `:matrix op A [B]` | Exact matrix operation: `det`, `trace`, `rank`, `transpose`, `inv`, `rref` take one matrix; `add`, `sub`, `mul` (matrix or number), `solve`, `pow` (integer) take two. Matrices are written inline as `[[1,2],[3,4]]` |
 | `:convert quantity to unit` | Convert units, e.g. `:convert 5 km/h to m/s` (prints 10 significant digits, or the exact fraction with `--exact`) |
+| `:factor n` | Prime factorization of an integer of any size (`360 = 2^3 * 3^2 * 5`, `97 is prime`) |
+| `:gcd a b ...` / `:lcm a b ...` | Greatest common divisor / least common multiple of two or more integers |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -678,6 +729,27 @@ error: Cannot convert km to kg (length vs mass)
 error: Unit "mi" does not take a prefix ("kmi")
 ```
 
+Integer tools:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:factor 360
+:factor 97
+:factor 600851475143
+:factor 18446744073709551617
+:gcd 84 126 210
+:lcm 4 6 10
+:factor 0
+EOF
+360 = 2^3 * 3^2 * 5
+97 is prime
+600851475143 = 71 * 839 * 1471 * 6857
+18446744073709551617 = 274177 * 67280421310721
+42
+60
+error: n must be at least 1
+```
+
 Exact mode:
 
 ```
@@ -736,6 +808,8 @@ Commands:
   :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several
   :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]
   :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)
+  :factor n                  prime factorization of an integer (any size)
+  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit
 Options (on the command line):

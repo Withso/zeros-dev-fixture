@@ -9,7 +9,8 @@
 //   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>]
 //   :plot <expr>[; <expr> ...] [from <a> to <b>]
 //   :matrix <op> <matrix> [<matrix|number>]
-//   :convert <number> <unit> to <unit> :help :quit
+//   :convert <number> <unit> to <unit>
+//   :factor <n> :gcd <a> <b> ... :lcm <a> <b> ... :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -30,6 +31,7 @@ import {
   Fraction,
   Matrix,
   Quantity,
+  numtheory,
 } from './calc.mjs';
 
 const HELP = [
@@ -48,6 +50,8 @@ const HELP = [
   '  :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several',
   '  :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]',
   '  :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)',
+  '  :factor n                  prime factorization of an integer (any size)',
+  '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
@@ -247,6 +251,27 @@ export function createSession({ exact = false } = {}) {
           try {
             const result = Quantity.parse(m[1]).to(m[2].trim());
             out.push(exact ? result.toString() : `${formatApprox(result.toNumber())} ${result.unit}`);
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':factor':
+        case ':gcd':
+        case ':lcm': {
+          const command = line.split(/\s+/)[0];
+          const args = line.slice(command.length).trim().split(/\s+/).filter(Boolean);
+          const needed = command === ':factor' ? args.length === 1 : args.length >= 2;
+          if (!needed) {
+            err.push(command === ':factor' ? 'error: usage: :factor <integer>' : `error: usage: ${command} <integer> <integer> ...`);
+            break;
+          }
+          try {
+            out.push(
+              command === ':factor'
+                ? numtheory.formatFactorization(args[0])
+                : String((command === ':gcd' ? numtheory.gcd : numtheory.lcm)(...args)),
+            );
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

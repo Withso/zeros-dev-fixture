@@ -4,7 +4,8 @@
 // evaluator.mjs (plus rational.mjs and exact.mjs for exact mode, printer.mjs
 // for formatting, symbolic.mjs for simplify/differentiate,
 // numeric.mjs for integration and root finding, plot.mjs for ASCII plots, matrix.mjs for exact matrices,
-// units.mjs for unit conversion) and are re-exported here unchanged.
+// units.mjs for unit conversion,
+// numtheory.mjs for primes, factoring and modular arithmetic) and are re-exported here unchanged.
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
@@ -21,6 +22,7 @@ export { integrate, bisect, newton, roots } from './numeric.mjs';
 export { plot, sample } from './plot.mjs';
 export { Matrix } from './matrix.mjs';
 export { Unit, Quantity, UnitError, convert, dimensionName } from './units.mjs';
+export * as numtheory from './numtheory.mjs';
 
 export function calculate(source, vars = {}, functions = new Map()) {
   return evaluate(parse(source), vars, functions);
