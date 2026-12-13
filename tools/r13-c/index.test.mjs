@@ -1,0 +1,3 @@
+// Entry point for `node --test tools/r13-c` (see "main" in package.json).
+import './stats.test.mjs';
+import './cli.test.mjs';

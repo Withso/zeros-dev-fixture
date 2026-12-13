@@ -2,5 +2,5 @@
   "name": "r13-c",
   "private": true,
   "type": "module",
-  "main": "stats.test.mjs"
+  "main": "index.test.mjs"
 }
