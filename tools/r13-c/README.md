@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `numerals.mjs` | Roman numerals, English number words (and back), ordinals, digit grouping |
 | `calendar.mjs` | `CalDate`: Gregorian dates (weekdays, ISO weeks, date arithmetic, differences, workdays), `easter`, `calendarMonth` |
 | `logic.mjs` | Boolean logic (exported as `logic`): parsing, truth tables, equivalence, Quine-McCluskey minimisation, DNF/CNF |
 | `probability.mjs` | `Distribution`: exact discrete distributions (dice, binomial, hypergeometric, uniform) with pmf/cdf, mean, variance, convolution |
@@ -1024,6 +1025,61 @@ new CalDate(10000, 1, 1);              // throws RangeError: year must be an int
 CalDate.parse('9999-12-31').addDays(1);   // throws RangeError: The date must be between 1-01-01 and 9999-12-31
 ```
 
+## Numerals (`numerals.mjs`)
+
+```js
+import { toRoman, fromRoman, toWords, fromWords, ordinalWords, ordinalSuffix, formatGrouped } from './calc.mjs';
+```
+
+Integers may be numbers, BigInts or digit strings. `toRoman(n)` writes 1 to 3999 and `fromRoman(text)`
+reads a numeral back (case-insensitive); only the canonical form is accepted, so `IIII`, `IC` and
+`VX` are errors.
+
+```js
+toRoman(1994);              // => "MCMXCIV"
+toRoman(3999);              // => "MMMCMXCIX"
+fromRoman('mcmxciv');       // => 1994
+```
+
+`toWords(n)` spells out any integer below 10^36 in magnitude (up to decillions), and `{ and: true }`
+gives the British style. `fromWords(text)` reads the standard wording back as a BigInt (hyphens
+and "and" are optional, `minus` or `negative` may lead); odd wordings such as `twenty thirty`
+are rejected rather than guessed at.
+
+```js
+toWords(123);                          // => "one hundred twenty-three"
+toWords(-42);                          // => "minus forty-two"
+toWords(1005, { and: true });          // => "one thousand and five"
+toWords(2147483648n);                  // => "two billion one hundred forty-seven million four hundred eighty-three thousand six hundred forty-eight"
+toWords(10n ** 33n);                   // => "one decillion"
+fromWords('one hundred and one').toString();   // => "101"
+fromWords('minus forty-two').toString();       // => "-42"
+```
+
+`ordinalWords(n)` and `ordinalSuffix(n)` give `forty-second` and `42nd`, and
+`formatGrouped(n, { separator, size })` inserts digit separators.
+
+```js
+ordinalWords(42);                      // => "forty-second"
+ordinalWords(100);                     // => "one hundredth"
+ordinalWords(12);                      // => "twelfth"
+ordinalSuffix(11);                     // => "11th"
+ordinalSuffix(112);                    // => "112th"
+ordinalSuffix(23);                     // => "23rd"
+formatGrouped(1234567);                // => "1,234,567"
+formatGrouped(123456789, { size: 4, separator: '_' });   // => "1_2345_6789"
+```
+
+Out-of-range numbers are a `RangeError` and unreadable text a `SyntaxError`:
+
+```js
+toRoman(4000);                         // throws RangeError: Roman numerals cover 1 to 3999
+fromRoman('IIII');                     // throws SyntaxError: Invalid Roman numeral "IIII"
+toWords(10n ** 36n);                   // throws RangeError: Numbers must be below 10^36 in magnitude
+fromWords('twenty thirty');            // throws SyntaxError: "twenty thirty" is not the standard wording of a number (expected "fifty")
+fromWords('banana');                   // throws SyntaxError: Unknown word "banana" in "banana"
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -1062,6 +1118,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:prob [table] dist [at x]` | Exact probabilities: `dist` is `2d6`, `binomial n p`, `hyper N K n`, `bernoulli p` or `uniform a,b,c`; prints the mean and variance, `P(X = x)`, `P(X <= x)` and `P(X >= x)` with `at x`, or the whole table with `table` |
 | `:logic op expr` | Boolean logic: `table`, `simplify`, `check` (tautology / contradiction / satisfiable), `dnf`, `cnf` take one expression; `equiv e1 ; e2` compares two |
 | `:date op ...` | Calendar: `info date`, `add date n day\|week\|month\|year`, `diff date date`, `workdays date date`, `cal year month`, `easter year` (dates are `YYYY-MM-DD`) |
+| `:num op x` | Numerals: `roman` and `words` convert an integer to text or text back to a number; `ordinal n` prints `42nd (forty-second)`; `group n` inserts thousands separators |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1522,6 +1579,31 @@ Mo Tu We Th Fr Sa Su
 error: Invalid date 2023-02-29: February has 28 days in 2023
 ```
 
+Numerals with `:num`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:num roman 1994
+:num roman MCMXCIV
+:num words 123
+:num words one hundred twenty-three
+:num words minus forty-two
+:num ordinal 42
+:num group 1234567
+:num roman 4000
+:num words twenty thirty
+EOF
+MCMXCIV
+1994
+one hundred twenty-three
+123
+-42
+42nd (forty-second)
+1,234,567
+error: Roman numerals cover 1 to 3999
+error: "twenty thirty" is not the standard wording of a number (expected "fifty")
+```
+
 Exact mode:
 
 ```
@@ -1591,6 +1673,7 @@ Commands:
   :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2
   :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b
   :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month
+  :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

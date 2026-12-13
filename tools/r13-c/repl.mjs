@@ -21,6 +21,7 @@
 //   :prob [table] <distribution> [at <x>]
 //   :logic <table|simplify|check|equiv|dnf|cnf> <expression>
 //   :date <info|add|diff|workdays|cal|easter> ...
+//   :num <roman|words|ordinal|group> <number or text>
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -74,6 +75,13 @@ import {
   CalDate,
   easter,
   calendarMonth,
+  toRoman,
+  fromRoman,
+  toWords,
+  fromWords,
+  ordinalWords,
+  ordinalSuffix,
+  formatGrouped,
 } from './calc.mjs';
 
 const HELP = [
@@ -103,6 +111,7 @@ const HELP = [
   '  :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2',
   '  :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b',
   '  :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month',
+  '  :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -329,6 +338,27 @@ function runDate(arg) {
       return calendarMonth(Number(args[0]), Number(args[1])).split('\n');
     default:
       return [`${easter(Number(args[0]))}`];
+  }
+}
+
+// ":num roman 1994", ":num roman MCMXCIV", ":num words 123", ":num words one hundred twenty-three", ":num ordinal 42", ":num group 1234567".
+function runNum(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  const ops = ['roman', 'words', 'ordinal', 'group'];
+  if (!m) throw new Error(`usage: :num <${ops.join('|')}> <number or text>`);
+  const [, op, rest] = m;
+  if (!ops.includes(op)) throw new Error(`unknown numeral operation "${op}" (${ops.join(', ')})`);
+  if (rest === '') throw new Error(`usage: :num ${op} <${op === 'ordinal' || op === 'group' ? 'integer' : 'number or text'}>`);
+  const isInteger = /^[+-]?\d+$/.test(rest);
+  switch (op) {
+    case 'roman': return [isInteger ? toRoman(rest) : String(fromRoman(rest))];
+    case 'words': return [isInteger ? toWords(rest) : String(fromWords(rest))];
+    case 'ordinal':
+      if (!isInteger) throw new Error('usage: :num ordinal <integer>');
+      return [`${ordinalSuffix(rest)} (${ordinalWords(rest)})`];
+    default:
+      if (!isInteger) throw new Error('usage: :num group <integer>');
+      return [formatGrouped(rest)];
   }
 }
 
@@ -572,6 +602,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':num': {
+          try {
+            out.push(...runNum(line.slice(':num'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
