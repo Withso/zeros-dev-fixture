@@ -12,4 +12,5 @@ import './matrix.test.mjs';
 import './units.test.mjs';
 import './numtheory.test.mjs';
 import './polynomial.test.mjs';
+import './complex.test.mjs';
 import './repl.test.mjs';

@@ -11,7 +11,8 @@
 //   :matrix <op> <matrix> [<matrix|number>]
 //   :convert <number> <unit> to <unit>
 //   :factor <n> :gcd <a> <b> ... :lcm <a> <b> ...
-//   :poly <op> <polynomial>[; <polynomial>] :help :quit
+//   :poly <op> <polynomial>[; <polynomial>]
+//   :complex <expression> :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -34,6 +35,7 @@ import {
   Quantity,
   numtheory,
   Polynomial,
+  evaluateComplex,
 } from './calc.mjs';
 
 const HELP = [
@@ -54,6 +56,7 @@ const HELP = [
   '  :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)',
   '  :factor n                  prime factorization of an integer (any size)',
   '  :poly op p                 exact polynomials: expand factor roots diff int eval gcd div',
+  '  :complex expr              exact complex arithmetic; i is the imaginary unit',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -323,6 +326,21 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':complex': {
+          const text = line.slice(':complex'.length).trim();
+          if (text === '') {
+            err.push('error: usage: :complex <expression>');
+            break;
+          }
+          try {
+            const ast = parse(text, { raw: true });
+            const value = evaluateComplex(ast, numericVars(), calc.functions);
+            out.push(ast.type === 'def' ? `defined ${ast.name}(${ast.params.join(', ')})` : value.toString());
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

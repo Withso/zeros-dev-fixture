@@ -16,6 +16,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `units.mjs` | Exact unit conversion and dimensional analysis (`convert`, `Unit`, `Quantity`) |
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
+| `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -579,6 +580,57 @@ new Polynomial().rationalRoots();          // throws PolynomialError: The zero p
 p.divmod(new Polynomial());                // throws RangeError: Division by the zero polynomial
 ```
 
+## Complex numbers
+
+```js
+import { Complex, calculateComplex, evaluateComplex } from './calc.mjs';
+```
+
+`Complex` is an exact Gaussian rational `a + b*i`: both parts are `Fraction`s, and values are
+immutable. `Complex.parse(text)` reads `3+4i`, `-i`, `2*i`, `1/2 - 3/4*i` and `0.5+1.5i`
+(after the first term every term needs a sign); `new Complex(re, im)` and `Complex.from(value)`
+take numbers, BigInts, fractions or text. `toString()` prints calculator syntax, which
+`parse` reads back. Methods: `add`, `sub`, `mul`, `div`, `neg`, `conj`, `norm()` (the exact
+`re^2 + im^2`), `pow(integer)`, `equals`, `isReal`, and the approximations `abs()` and `arg()`.
+
+```js
+Complex.parse('1 + 2i').mul('3 - i').toString();   // => "5 + 5*i"
+Complex.parse('1 + 2i').div('3 - i').toString();   // => "1/10 + 7/10*i"
+Complex.parse('1 + i').pow(-2).toString();         // => "-1/2*i"
+Complex.parse('3 + 4i').conj().toString();         // => "3 - 4*i"
+Complex.parse('3 + 4i').norm().toString();         // => "25"
+Complex.parse('3 + 4i').abs();                     // => 5
+Complex.I.pow(1000000000001n).toString();          // => "i"
+```
+
+`calculateComplex(source, vars, functions)` evaluates a calculator expression with complex
+arithmetic; `i` is the imaginary unit unless `vars` defines it. `evaluateComplex(ast, vars,
+functions)` does the same for a parsed AST (user-defined functions work the same way as in
+`calculate`). `sqrt` is exact when the root is itself a Gaussian rational (principal root),
+`sin` and `cos` only work at 0, and the extra functions `conj`, `re`, `im` and `norm` are
+available.
+
+```js
+calculateComplex('(1 + 2*i)*(3 - i)').toString();                 // => "5 + 5*i"
+calculateComplex('sqrt(-4)').toString();                          // => "2*i"
+calculateComplex('sqrt(3 + 4*i)').toString();                     // => "2 + i"
+calculateComplex('(-2 + sqrt(2^2 - 4*1*5)) / 2').toString();      // => "-1 + 2*i"
+calculateComplex('(1 + i)^8').toString();                         // => "16"
+calculateComplex('re(z)*im(z)', { z: '3+4i' }).toString();        // => "12"
+```
+
+Errors are `CalcEvalError`s (a malformed `Complex.parse` text is a `SyntaxError`). Powers need
+integer exponents, and results beyond 100,000 bits are refused:
+
+```js
+calculateComplex('sqrt(2)');          // throws CalcEvalError: sqrt(2) is not a Gaussian rational
+calculateComplex('min(1, i)');        // throws CalcEvalError: Complex numbers are not ordered, so min and max do not apply
+calculateComplex('1 / (i - i)');      // throws CalcEvalError: Division by zero
+calculateComplex('2^(1/2)');          // throws CalcEvalError: Exponent 1/2 is not an integer (complex mode needs integer exponents)
+calculateComplex('(1+i)^100000000');  // throws CalcEvalError: Result is too large for exact arithmetic
+Complex.parse('1 +');                 // throws SyntaxError: Invalid complex number "1 +"
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -608,6 +660,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:factor n` | Prime factorization of an integer of any size (`360 = 2^3 * 3^2 * 5`, `97 is prime`) |
 | `:gcd a b ...` / `:lcm a b ...` | Greatest common divisor / least common multiple of two or more integers |
 | `:poly op p` | Exact polynomial operation: `expand`, `factor`, `roots`, `diff`, `int` take a polynomial; `eval p at x`; `gcd` and `div` take two separated by `;` |
+| `:complex expr` | Exact complex arithmetic (Gaussian rationals); `i` is the imaginary unit, `sqrt` is exact when the root is a Gaussian rational, `f(z) = ...` defines functions, plus `conj`, `re`, `im`, `norm` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -830,6 +883,33 @@ x - 2
 error: A polynomial can only be divided by a nonzero constant
 ```
 
+Complex numbers with `:complex`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:complex (1+2*i)*(3-i)
+:complex sqrt(-4)
+:complex sqrt(3+4*i)
+:complex (-2 + sqrt(2^2 - 4*1*5))/2
+:complex f(z) = z^2 + 1
+:complex f(i)
+:complex (1+i)^-1
+:complex (1+i)^8
+:complex norm(3+4*i)
+:complex sqrt(2)
+EOF
+5 + 5*i
+2*i
+2 + i
+-1 + 2*i
+defined f(z)
+0
+1/2 - 1/2*i
+16
+25
+error: sqrt(2) is not a Gaussian rational
+```
+
 Exact mode:
 
 ```
@@ -890,6 +970,7 @@ Commands:
   :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)
   :factor n                  prime factorization of an integer (any size)
   :poly op p                 exact polynomials: expand factor roots diff int eval gcd div
+  :complex expr              exact complex arithmetic; i is the imaginary unit
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

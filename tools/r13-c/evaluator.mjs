@@ -120,7 +120,7 @@ export function evaluateWith(arithmetic, ast, vars = {}, functions = new Map()) 
       case 'call':
         return call(node, locals);
       case 'def':
-        if (BUILTINS.has(node.name)) {
+        if (BUILTINS.has(node.name) || arithmetic.builtins.has(node.name)) {
           throw new CalcEvalError(`Cannot redefine built-in function "${node.name}"`);
         }
         functions.set(node.name, { params: node.params, body: node.body });
