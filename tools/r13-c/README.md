@@ -13,6 +13,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numeric.mjs` | Numerical `integrate`, `bisect`, `newton` and `roots` |
 | `plot.mjs` | ASCII plots (`plot`, `sample`) of one or more expressions |
 | `matrix.mjs` | `Matrix`: exact (fraction) matrices with determinant, inverse, rank, solve, pow |
+| `units.mjs` | Exact unit conversion and dimensional analysis (`convert`, `Unit`, `Quantity`) |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -423,6 +424,57 @@ Matrix.from([[1, 2], [3]]);               // throws RangeError: All matrix rows 
 a.mul(Matrix.from([[1, 2, 3]]));          // throws RangeError: Cannot multiply a 2x2 matrix by a 1x3 matrix
 ```
 
+## Units
+
+```js
+import { convert, Unit, Quantity, dimensionName } from './calc.mjs';
+```
+
+Conversion factors are rational, so conversions are exact (`Fraction`s). `convert(value,
+from, to)` converts between unit expressions of the same dimension; `Unit.parse` and
+`Quantity.parse` give you the pieces.
+
+- **Units:** `m g s K L N Pa J W Hz bar cal` take SI prefixes (`T G M k c m u µ n`, so
+  `km`, `kg`, `mL`, `kPa`, `MW`, `GHz`, `µm`); `in ft yd mi nmi lb oz min h day week gal
+  atm psi knot` do not. Temperatures are `K`, `degC` and `degF` (also `°C`, `°F`). A few
+  aliases (`meter`, `inch`, `mile`, `pound`, `hour`, `hr`, `liter`, ...) are accepted.
+  A whole name always wins over prefix + unit, so `min` is the minute and `mi` the mile.
+- **Expressions:** names combined with `*`, `/`, `^` and parentheses: `km/h`, `m/s^2`,
+  `kg*m/s^2`, `W/(m*K)`, `kW*h`, `1/s`. `/` is left-associative, so `m/s*K` is `m*K/s`.
+- **Dimensions** are exponents of length, mass, time and temperature; `convert` refuses
+  to mix different ones. `degC` and `degF` carry an offset, so they cannot appear in
+  compound units (use `K`), and `Quantity.add`/`sub` reject them.
+- `Quantity` holds a `Fraction` value and a `Unit`: `parse('5 km/h')`, `to`, `add`, `sub`
+  (the result is in the left operand's unit), `mul`, `div` (by a quantity or a scalar),
+  `pow`, `cmp`, `equals`, `toNumber`, `toString`.
+
+```js
+convert(5, 'km', 'mi').toString();                         // => "78125/25146"
+convert(5, 'km', 'mi').toNumber().toFixed(6);              // => "3.106856"
+convert(1, 'mi', 'm').toString();                          // => "201168/125"
+convert(90, 'km/h', 'm/s').toString();                     // => "25"
+convert(1, 'kW*h', 'J').toString();                        // => "3600000"
+convert(100, 'degC', 'degF').toString();                   // => "212"
+convert(0, 'degC', 'K').toNumber();                        // => 273.15
+Quantity.parse('2.5 m/s').to('km/h').toString();           // => "9 km/h"
+Quantity.parse('1 km').add('500 m').toString();            // => "3/2 km"
+Quantity.parse('10 km').div('2 h').toString();             // => "5 km/h"
+Quantity.parse('2 kg').mul('3 m/s^2').to('N').toString();  // => "6 N"
+Quantity.parse('1 km').equals('1000 m');                   // => true
+Unit.parse('kg*m/s^2').toString();                         // => "kg*m/s^2"
+dimensionName(Unit.parse('N').dims);                       // => "length*mass/time^2"
+```
+
+Problems throw `UnitError` (wrong argument types throw `TypeError`):
+
+```js
+convert(1, 'km', 'kg');        // throws UnitError: Cannot convert km to kg (length vs mass)
+convert(1, 'foo', 'm');        // throws UnitError: Unknown unit "foo"
+convert(1, 'kmi', 'm');        // throws UnitError: Unit "mi" does not take a prefix ("kmi")
+Unit.parse('degC/s');          // throws UnitError: "degC" has an offset and cannot be combined with other units; use K instead
+Quantity.parse('1 m').add('1 s'); // throws UnitError: Cannot convert s to m (time vs length)
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -448,6 +500,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:integrate expression from a to b` | Numeric integral over `x` (`a` and `b` are single tokens, e.g. `0`, `-2`, `p`) |
 | `:roots expression [from a to b]` | Roots in `x` (default range -100 to 100) |
 | `:matrix op A [B]` | Exact matrix operation: `det`, `trace`, `rank`, `transpose`, `inv`, `rref` take one matrix; `add`, `sub`, `mul` (matrix or number), `solve`, `pow` (integer) take two. Matrices are written inline as `[[1,2],[3,4]]` |
+| `:convert quantity to unit` | Convert units, e.g. `:convert 5 km/h to m/s` (prints 10 significant digits, or the exact fraction with `--exact`) |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -606,6 +659,25 @@ EOF
 error: Matrix is singular
 ```
 
+Unit conversion with `:convert`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:convert 5 km to mi
+:convert 100 degC to degF
+:convert 90 km/h to m/s
+:convert 1 kW*h to J
+:convert 5 km to kg
+:convert 1 kmi to m
+EOF
+3.106855961 mi
+212 degF
+25 m/s
+3600000 J
+error: Cannot convert km to kg (length vs mass)
+error: Unit "mi" does not take a prefix ("kmi")
+```
+
 Exact mode:
 
 ```
@@ -663,6 +735,7 @@ Commands:
   :roots e [from a to b]     roots of e (in x); default range -100 to 100
   :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several
   :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]
+  :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)
   :help            show this help
   :quit            exit
 Options (on the command line):

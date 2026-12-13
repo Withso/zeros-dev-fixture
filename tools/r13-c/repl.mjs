@@ -8,7 +8,8 @@
 //   :vars :history :fmt <expr> :diff <expr> [wrt <var>]
 //   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>]
 //   :plot <expr>[; <expr> ...] [from <a> to <b>]
-//   :matrix <op> <matrix> [<matrix|number>] :help :quit
+//   :matrix <op> <matrix> [<matrix|number>]
+//   :convert <number> <unit> to <unit> :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -28,6 +29,7 @@ import {
   plot,
   Fraction,
   Matrix,
+  Quantity,
 } from './calc.mjs';
 
 const HELP = [
@@ -45,6 +47,7 @@ const HELP = [
   '  :roots e [from a to b]     roots of e (in x); default range -100 to 100',
   '  :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several',
   '  :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]',
+  '  :convert 5 km/h to m/s     convert units (exact; prints an exact fraction with --exact)',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
@@ -230,6 +233,20 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runMatrix(op, operands).split('\n'));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':convert': {
+          const m = /^(.+?)\s+to\s+(.+)$/s.exec(line.slice(':convert'.length).trim());
+          if (!m) {
+            err.push('error: usage: :convert <number> <unit> to <unit>');
+            break;
+          }
+          try {
+            const result = Quantity.parse(m[1]).to(m[2].trim());
+            out.push(exact ? result.toString() : `${formatApprox(result.toNumber())} ${result.unit}`);
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

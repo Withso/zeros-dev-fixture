@@ -9,4 +9,5 @@ import './symbolic.test.mjs';
 import './numeric.test.mjs';
 import './plot.test.mjs';
 import './matrix.test.mjs';
+import './units.test.mjs';
 import './repl.test.mjs';
