@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `cfrac.mjs` | Exact continued fractions: expansion, convergents, best approximations, `sqrt` periods and Pell equations |
 | `bases.mjs` | Number bases 2-36 with repeating digits (`toBase`, `fromBase`) and bit operations (`bits`) |
 | `regression.mjs` | Exact least-squares `fit` (any degree up to 20), `covariance`, `correlation`, `parsePoints` |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
@@ -733,6 +734,64 @@ bits.twos(200, 8);                  // throws RangeError: 200 does not fit in 8 
 bits.popcount(-1);                  // throws RangeError: popcount needs a non-negative integer
 ```
 
+## Continued fractions (`cfrac.mjs`)
+
+```js
+import { continuedFraction, fromContinuedFraction, convergents, approximate } from './calc.mjs';
+import { sqrtContinuedFraction, pell, formatContinuedFraction, formatPeriodic } from './calc.mjs';
+```
+
+`continuedFraction(value)` returns the terms `[a0; a1, a2, ...]` of any rational (a `Fraction`,
+number or text such as `'415/93'` or `'3.14159'`) as BigInts: `a0` is the floor, the rest are at
+least 1, and the last term is above 1 unless there is only one. `fromContinuedFraction(terms)`
+is the inverse and `convergents(value)` lists the successive approximations as exact
+`Fraction`s. `formatContinuedFraction` and `parseContinuedFraction` convert to and from the
+`[4; 2, 6, 7]` notation.
+
+```js
+formatContinuedFraction(continuedFraction('415/93'));    // => "[4; 2, 6, 7]"
+formatContinuedFraction(continuedFraction('-7/3'));      // => "[-3; 1, 2]"
+formatContinuedFraction(continuedFraction('3.14159'));   // => "[3; 7, 15, 1, 25, 1, 7, 4]"
+fromContinuedFraction([4, 2, 6, 7]).toString();          // => "415/93"
+convergents('3.14159265').slice(0, 4).map(String);       // => ["3","22/7","333/106","355/113"]
+```
+
+`approximate(value, maxDenominator)` returns the closest fraction whose denominator is at most
+the limit (it checks the last convergent and the best semiconvergent, and the smaller
+denominator wins a tie).
+
+```js
+approximate('3.14159265', 1000).toString();   // => "355/113"
+approximate('3.14159265', 10).toString();     // => "22/7"
+approximate('0.6', 4).toString();             // => "2/3"
+approximate('0.6180339887', 100).toString();  // => "55/89"
+```
+
+`sqrtContinuedFraction(n)` gives `{ first, period }` for the periodic expansion of the square
+root of an integer (the period is empty for perfect squares; periods longer than 100,000 terms
+are refused), and `pell(n)` finds the least positive solution `{ x, y }` of `x^2 - n*y^2 = 1`
+from the convergents of that expansion.
+
+```js
+formatPeriodic(sqrtContinuedFraction(2));    // => "[1; (2)]"
+formatPeriodic(sqrtContinuedFraction(23));   // => "[4; (1, 3, 1, 8)]"
+formatPeriodic(sqrtContinuedFraction(49));   // => "[7]"
+pell(13).x.toString();                      // => "649"
+pell(13).y.toString();                      // => "180"
+pell(61).x.toString();                       // => "1766319049"
+pell(991).x.toString();                      // => "379516400906811930638014896080"
+```
+
+Bad input is a `RangeError` (terms below 1, a limit below 1, or a `pell` argument that is not a
+positive non-square), a `SyntaxError` for unreadable text, or a `TypeError`:
+
+```js
+fromContinuedFraction([1, 0]);   // throws RangeError: terms after the first must be positive integers
+approximate('1/3', 0);           // throws RangeError: maxDenominator must be at least 1
+pell(4);                         // throws RangeError: n must be a positive non-square integer
+parseContinuedFraction('[1;]');  // throws SyntaxError: Invalid continued fraction "[1;]"
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -766,6 +825,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:fit [degree n] x,y; x,y; ... [at x]` | Exact least-squares fit (default degree 1): prints the equation and `r^2`, plus the exact prediction at `x` if given |
 | `:base number to base` / `:base text from base` | Convert between bases 2-36 (or `bin`, `oct`, `dec`, `hex`); fractions print repeating digits in parentheses, e.g. `1/6` is `0.1(6)` |
 | `:bits op a [b]` | Bit operations on integers (decimal, `0b`, `0o`, `0x`): `and`, `or`, `xor`, `shl`, `shr` take two; `not`, `popcount`, `untwos` take one; `twos a width` |
+| `:cf op argument` | Continued fractions: `expand 415/93`, `convergents 415/93`, `value [4; 2, 6, 7]`, `sqrt 23` (periodic), `approx 3.14159 max 1000` (best fraction with denominator up to the limit), `pell 61` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1077,6 +1137,31 @@ error: base must be an integer from 2 to 36
 error: 200 does not fit in 8 bits
 ```
 
+Continued fractions with `:cf`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:cf expand 415/93
+:cf expand 3.14159
+:cf convergents 415/93
+:cf value [4; 2, 6, 7]
+:cf sqrt 23
+:cf approx 3.14159265 max 1000
+:cf pell 61
+:cf pell 4
+:cf value [1; 0]
+EOF
+[4; 2, 6, 7]
+[3; 7, 15, 1, 25, 1, 7, 4]
+4, 9/2, 58/13, 415/93
+415/93
+[4; (1, 3, 1, 8)]
+355/113
+x = 1766319049, y = 226153980
+error: n must be a positive non-square integer
+error: terms after the first must be positive integers
+```
+
 Exact mode:
 
 ```
@@ -1141,6 +1226,7 @@ Commands:
   :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]
   :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)
   :bits op a [b]             and or xor not shl shr popcount twos untwos on integers
+  :cf op arg                 continued fractions: expand convergents value sqrt approx pell
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

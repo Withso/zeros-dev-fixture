@@ -16,6 +16,7 @@
 //   :fit [degree <n>] <x,y; x,y; ...> [at <x>]
 //   :base <number> to <base> | :base <text> from <base>
 //   :bits <op> <a> [<b>]
+//   :cf <expand|convergents|value|sqrt|approx|pell> <argument>
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -47,6 +48,15 @@ import {
   baseOf,
   parseInteger,
   bits,
+  continuedFraction,
+  fromContinuedFraction,
+  convergents,
+  approximate,
+  sqrtContinuedFraction,
+  pell,
+  formatContinuedFraction,
+  formatPeriodic,
+  parseContinuedFraction,
 } from './calc.mjs';
 
 const HELP = [
@@ -71,6 +81,7 @@ const HELP = [
   '  :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]',
   '  :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)',
   '  :bits op a [b]             and or xor not shl shr popcount twos untwos on integers',
+  '  :cf op arg                 continued fractions: expand convergents value sqrt approx pell',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -143,6 +154,31 @@ function runBits(arg) {
   if (typeof result === 'string' || typeof result === 'number') return [String(result)];
   const binary = `${result < 0n ? '-' : ''}0b${(result < 0n ? -result : result).toString(2)}`;
   return op === 'untwos' ? [String(result)] : [`${result} = ${binary}`];
+}
+
+// ":cf expand 415/93", ":cf value [4; 2, 6, 7]", ":cf sqrt 23", ":cf approx 3.14159 max 1000", ":cf pell 61".
+function runCf(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  const ops = ['expand', 'convergents', 'value', 'sqrt', 'approx', 'pell'];
+  if (!m) throw new Error(`usage: :cf <${ops.join('|')}> <argument>`);
+  const [, op, rest] = m;
+  if (!ops.includes(op)) throw new Error(`unknown continued fraction operation "${op}" (${ops.join(', ')})`);
+  if (rest === '') throw new Error(`usage: :cf ${op} <argument>`);
+  switch (op) {
+    case 'expand': return [formatContinuedFraction(continuedFraction(rest))];
+    case 'convergents': return [convergents(rest).join(', ')];
+    case 'value': return [fromContinuedFraction(parseContinuedFraction(rest)).toString()];
+    case 'sqrt': return [formatPeriodic(sqrtContinuedFraction(rest))];
+    case 'pell': {
+      const { x, y } = pell(rest);
+      return [`x = ${x}, y = ${y}`];
+    }
+    default: {
+      const a = /^(.*\S)\s+max\s+(\S+)$/s.exec(rest);
+      if (!a) throw new Error('usage: :cf approx <number> max <denominator>');
+      return [approximate(a[1], a[2]).toString()];
+    }
+  }
 }
 
 function runPoly(op, arg) {
@@ -385,6 +421,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':cf': {
+          try {
+            out.push(...runCf(line.slice(':cf'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
