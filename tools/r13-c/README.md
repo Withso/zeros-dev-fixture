@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `calendar.mjs` | `CalDate`: Gregorian dates (weekdays, ISO weeks, date arithmetic, differences, workdays), `easter`, `calendarMonth` |
 | `logic.mjs` | Boolean logic (exported as `logic`): parsing, truth tables, equivalence, Quine-McCluskey minimisation, DNF/CNF |
 | `probability.mjs` | `Distribution`: exact discrete distributions (dice, binomial, hypergeometric, uniform) with pmf/cdf, mean, variance, convolution |
 | `series.mjs` | Exact sums and products of expressions, closed-form polynomial sums, geometric/arithmetic series, linear recurrences |
@@ -964,6 +965,65 @@ logic.parseLogic('a $ b');          // throws LogicError: Unexpected character "
 logic.evaluateLogic('a & b', {a: true});   // throws LogicError: No value given for variable "b"
 ```
 
+## Calendar dates (`calendar.mjs`)
+
+```js
+import { CalDate, isLeapYear, daysInMonth, easter, calendarMonth } from './calc.mjs';
+```
+
+`CalDate` is an immutable date in the proleptic Gregorian calendar (years 1 to 9999) computed
+with integers only: no clock and no time zone are involved. `new CalDate(year, month, day)` and
+`CalDate.parse('2024-02-29')` (also `2024/2/29`) validate the date, `CalDate.fromDays(n)` and
+`toDays()` count days since 1970-01-01, and `fromDate` / `toDate` convert to and from a
+JavaScript `Date` (UTC fields). Properties: `weekday` (1 = Monday to 7 = Sunday), `weekdayName`,
+`dayOfYear`, `isLeapYear` and `isoWeek()`.
+
+```js
+const d = CalDate.parse('2024-02-29');
+d.weekdayName;                                   // => "Thursday"
+d.dayOfYear;                                     // => 60
+d.isoWeek();                                     // => {"year":2024,"week":9}
+CalDate.parse('2021-01-03').isoWeek();           // => {"year":2020,"week":53}
+CalDate.parse('2024-12-30').isoWeek();           // => {"year":2025,"week":1}
+d.toDays();                                      // => 19782
+CalDate.fromDays(0).toString();                  // => "1970-01-01"
+isLeapYear(1900);                                // => false
+daysInMonth(2024, 2);                            // => 29
+```
+
+`addDays(n)`, `addMonths(n)` and `addYears(n)` return new dates (month ends are clamped, so
+January 31st plus one month is the last day of February). `daysUntil(other)` is the number
+of days, `difference(other)` splits the gap into calendar years, months and days (with
+`total` and a `negative` flag), and `workdaysUntil(other)` counts Monday to Friday days up to
+but not including `other`.
+
+```js
+CalDate.parse('2024-01-31').addMonths(1).toString();    // => "2024-02-29"
+CalDate.parse('2024-02-29').addYears(1).toString();     // => "2025-02-28"
+CalDate.parse('2024-12-31').addDays(1).toString();      // => "2025-01-01"
+CalDate.parse('2024-01-01').daysUntil('2024-12-25');    // => 359
+CalDate.parse('2024-01-01').difference('2024-12-25');   // => {"years":0,"months":11,"days":24,"total":359,"negative":false}
+CalDate.parse('2024-01-01').workdaysUntil('2025-01-01');   // => 262
+```
+
+`easter(year)` is the Gregorian Easter Sunday and `calendarMonth(year, month)` prints a month
+with weeks starting on Monday.
+
+```js
+easter(2024).toString();                         // => "2024-03-31"
+easter(2025).toString();                         // => "2025-04-20"
+calendarMonth(2024, 2).split('\n');              // => ["   February 2024","Mo Tu We Th Fr Sa Su","          1  2  3  4"," 5  6  7  8  9 10 11","12 13 14 15 16 17 18","19 20 21 22 23 24 25","26 27 28 29"]
+```
+
+Impossible dates are a `RangeError`, unreadable text a `SyntaxError`:
+
+```js
+CalDate.parse('2023-02-29');           // throws RangeError: Invalid date 2023-02-29: February has 28 days in 2023
+CalDate.parse('yesterday');            // throws SyntaxError: Invalid date "yesterday" (expected YYYY-MM-DD)
+new CalDate(10000, 1, 1);              // throws RangeError: year must be an integer from 1 to 9999
+CalDate.parse('9999-12-31').addDays(1);   // throws RangeError: The date must be between 1-01-01 and 9999-12-31
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -1001,6 +1061,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:series op ...` | Exact series: `sum expr for k from a to b`, `product expr for k from a to b`, `closed expr [for k]` (formula for the sum from 1 to n), `recur a0,a1 by c1,c2 term n` or `first n`, `geom first ratio` (infinite sum), `arith first difference terms` |
 | `:prob [table] dist [at x]` | Exact probabilities: `dist` is `2d6`, `binomial n p`, `hyper N K n`, `bernoulli p` or `uniform a,b,c`; prints the mean and variance, `P(X = x)`, `P(X <= x)` and `P(X >= x)` with `at x`, or the whole table with `table` |
 | `:logic op expr` | Boolean logic: `table`, `simplify`, `check` (tautology / contradiction / satisfiable), `dnf`, `cnf` take one expression; `equiv e1 ; e2` compares two |
+| `:date op ...` | Calendar: `info date`, `add date n day\|week\|month\|year`, `diff date date`, `workdays date date`, `cal year month`, `easter year` (dates are `YYYY-MM-DD`) |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1430,6 +1491,37 @@ not equivalent: they differ at a=0, b=1
 error: Unexpected end of input at position 3
 ```
 
+Dates with `:date`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:date info 2024-02-29
+:date add 2024-01-31 1 month
+:date add 2024-12-31 2 weeks
+:date diff 2024-01-01 2024-12-25
+:date diff 2024-12-25 2024-01-01
+:date workdays 2024-01-01 2024-01-08
+:date cal 2024 2
+:date easter 2024
+:date info 2023-02-29
+EOF
+Thursday 2024-02-29, day 60 of 366, ISO week 2024-W09
+2024-02-29
+2025-01-14
+359 days (11 months, 24 days)
+-359 days (earlier by 11 months, 24 days)
+5
+   February 2024
+Mo Tu We Th Fr Sa Su
+          1  2  3  4
+ 5  6  7  8  9 10 11
+12 13 14 15 16 17 18
+19 20 21 22 23 24 25
+26 27 28 29
+2024-03-31
+error: Invalid date 2023-02-29: February has 28 days in 2023
+```
+
 Exact mode:
 
 ```
@@ -1498,6 +1590,7 @@ Commands:
   :series op ...             exact sums: sum product closed recur geom arith (see README)
   :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2
   :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b
+  :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

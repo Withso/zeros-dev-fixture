@@ -20,6 +20,7 @@
 //   :series <sum|product|closed|recur|geom|arith> ...
 //   :prob [table] <distribution> [at <x>]
 //   :logic <table|simplify|check|equiv|dnf|cnf> <expression>
+//   :date <info|add|diff|workdays|cal|easter> ...
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -70,6 +71,9 @@ import {
   characteristicPolynomial,
   Distribution,
   logic,
+  CalDate,
+  easter,
+  calendarMonth,
 } from './calc.mjs';
 
 const HELP = [
@@ -98,6 +102,7 @@ const HELP = [
   '  :series op ...             exact sums: sum product closed recur geom arith (see README)',
   '  :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2',
   '  :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b',
+  '  :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -286,6 +291,44 @@ function runLogic(arg) {
       const diff = logic.counterexample(parts[0], parts[1]);
       return [diff === null ? 'equivalent' : `not equivalent: they differ at ${diff && Object.keys(diff).length ? show(diff) : '(no variables)'}`];
     }
+  }
+}
+
+// ":date info 2024-02-29", ":date add 2024-01-31 1 month", ":date diff a b", ":date cal 2024 2", ":date easter 2024".
+function runDate(arg) {
+  const [op, ...args] = arg.split(/\s+/).filter(Boolean);
+  const ops = { info: 1, add: 3, diff: 2, workdays: 2, cal: 2, easter: 1 };
+  if (op === undefined) throw new Error(`usage: :date <${Object.keys(ops).join('|')}> ...`);
+  if (!(op in ops)) throw new Error(`unknown date operation "${op}" (${Object.keys(ops).join(', ')})`);
+  if (args.length !== ops[op]) throw new Error(`usage: :date ${{ info: 'info <date>', add: 'add <date> <n> <day|week|month|year>', diff: 'diff <date> <date>', workdays: 'workdays <date> <date>', cal: 'cal <year> <month>', easter: 'easter <year>' }[op]}`);
+  const plural = (n, word) => `${n} ${word}${Math.abs(n) === 1 ? '' : 's'}`;
+  switch (op) {
+    case 'info': {
+      const d = CalDate.parse(args[0]);
+      const { year, week } = d.isoWeek();
+      return [`${d.weekdayName} ${d}, day ${d.dayOfYear} of ${d.isLeapYear ? 366 : 365}, ISO week ${year}-W${String(week).padStart(2, '0')}`];
+    }
+    case 'add': {
+      const n = Number(args[1]);
+      const unit = args[2].toLowerCase().replace(/s$/, '');
+      const d = CalDate.parse(args[0]);
+      if (!Number.isInteger(n)) throw new Error(`"${args[1]}" is not a whole number`);
+      const fns = { day: () => d.addDays(n), week: () => d.addDays(7 * n), month: () => d.addMonths(n), year: () => d.addYears(n) };
+      if (!fns[unit]) throw new Error(`unknown unit "${args[2]}" (day, week, month, year)`);
+      return [String(fns[unit]())];
+    }
+    case 'diff': {
+      const diff = CalDate.parse(args[0]).difference(args[1]);
+      const parts = [['year', diff.years], ['month', diff.months], ['day', diff.days]].filter(([, v]) => v > 0).map(([w, v]) => plural(v, w));
+      if (diff.total === 0) return ['0 days'];
+      return [`${plural(diff.total, 'day')} (${diff.negative ? 'earlier by ' : ''}${parts.join(', ') || '0 days'})`];
+    }
+    case 'workdays':
+      return [String(CalDate.parse(args[0]).workdaysUntil(args[1]))];
+    case 'cal':
+      return calendarMonth(Number(args[0]), Number(args[1])).split('\n');
+    default:
+      return [`${easter(Number(args[0]))}`];
   }
 }
 
@@ -529,6 +572,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':date': {
+          try {
+            out.push(...runDate(line.slice(':date'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
