@@ -10,7 +10,7 @@ const isIdentPart = (c) => isIdentStart(c) || isDigit(c);
 
 // Returns tokens:
 //   { type: "num" | "ident" | "op" | "lparen" | "rparen" | "comma" | "assign" | "end", value, pos }.
-// The final token is always "end".
+// Number tokens also carry `text`, the literal exactly as written. The final token is always "end".
 export function tokenize(src) {
   if (typeof src !== "string") {
     throw new TypeError("expected an expression string");
@@ -39,7 +39,7 @@ export function tokenize(src) {
       if (src[i] === "." || isIdentStart(src[i] ?? "")) {
         throw new CalcError(`Malformed number "${src.slice(start, i + 1)}"`, start);
       }
-      tokens.push({ type: "num", value: Number(src.slice(start, i)), pos: start });
+      tokens.push({ type: "num", value: Number(src.slice(start, i)), text: src.slice(start, i), pos: start });
     } else if (isIdentStart(c)) {
       const start = i;
       while (isIdentPart(src[i] ?? "")) i++;

@@ -18,7 +18,8 @@ import { tokenize } from "./lexer.mjs";
 //   { type: "neg", operand } | { type: "bin", op, left, right }
 //   { type: "call", name, args }
 //   { type: "def", name, params, body }          (only as the whole statement)
-export function parse(input) {
+// With { exact: true }, "num" nodes also carry `text`, the literal as written.
+export function parse(input, { exact = false } = {}) {
   const tokens = typeof input === "string" ? tokenize(input) : input;
   if (!Array.isArray(tokens) || tokens.length === 0 || tokens.at(-1).type !== "end") {
     throw new TypeError("expected a string or a token array from tokenize()");
@@ -69,7 +70,11 @@ export function parse(input) {
 
   function primary() {
     const t = next();
-    if (t.type === "num") return { type: "num", value: t.value };
+    if (t.type === "num") {
+      // With `exact`, number nodes keep their source text so the evaluator can read
+      // them as exact decimals instead of rounded doubles.
+      return exact ? { type: "num", value: t.value, text: t.text } : { type: "num", value: t.value };
+    }
     if (t.type === "ident") {
       if (peek().type !== "lparen") return { type: "var", name: t.value };
       next();

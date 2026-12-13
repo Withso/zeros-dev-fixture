@@ -5,27 +5,31 @@
 //   lexer.mjs      tokenize(src)             -> tokens
 //   parser.mjs     parse(srcOrTokens)        -> AST
 //   evaluator.mjs  evaluate(ast, vars, funcs) -> number (or undefined for a definition)
+//   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
 import { evaluate } from "./evaluator.mjs";
 
 export { CalcError } from "./errors.mjs";
+export { Rational } from "./rational.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";
 
-export function calc(src, vars = {}, funcs = {}) {
-  return evaluate(parse(src), vars, funcs);
+// Pass { exact: true } for exact rational arithmetic: the result is then a Rational.
+export function calc(src, vars = {}, funcs = {}, { exact = false } = {}) {
+  return evaluate(parse(src, { exact }), vars, funcs, { exact });
 }
 
 // Keeps variables and user-defined functions between calls to run().
 export class Calculator {
-  constructor({ vars = {}, funcs = {} } = {}) {
+  constructor({ vars = {}, funcs = {}, exact = false } = {}) {
     this.vars = { ...vars };
     this.funcs = { ...funcs };
+    this.exact = exact;
   }
 
   run(src) {
-    return calc(src, this.vars, this.funcs);
+    return calc(src, this.vars, this.funcs, { exact: this.exact });
   }
 }

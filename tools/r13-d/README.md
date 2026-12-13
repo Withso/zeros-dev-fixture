@@ -8,6 +8,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `lexer.mjs` | `tokenize`: source text to tokens |
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
+| `rational.mjs` | `Rational`: exact fractions with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, shared by the three modules above |
 | `repl.mjs` | Interactive REPL built on `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` for arrays of numbers |
@@ -142,12 +143,12 @@ calc(42)                   // throws TypeError
 
 `calc.mjs` exports:
 
-- `tokenize(src)`: array of tokens `{ type, value, pos }`, ending with an `end` token. Types: `num`, `ident`, `op`, `lparen`, `rparen`, `comma`, `assign`, `end`.
+- `tokenize(src)`: array of tokens `{ type, value, pos }`, ending with an `end` token. Types: `num`, `ident`, `op`, `lparen`, `rparen`, `comma`, `assign`, `end`. Number tokens also carry `text`, the literal as written.
 - `parse(srcOrTokens)`: AST node. Kinds: `num`, `var`, `neg`, `bin`, `call`, and `def` (a whole-statement definition).
-- `evaluate(ast, vars = {}, funcs = {})`: number, or `undefined` for a definition.
-- `calc(src, vars = {}, funcs = {})`: `evaluate(parse(src), vars, funcs)`.
-- `Calculator`: keeps `vars` and `funcs` between `run(src)` calls.
-- `CalcError`, and `isBuiltin(name)`.
+- `evaluate(ast, vars = {}, funcs = {}, { exact = false } = {})`: number (a `Rational` in exact mode), or `undefined` for a definition.
+- `calc(src, vars = {}, funcs = {}, { exact = false } = {})`: parses and evaluates in one step.
+- `Calculator`: keeps `vars` and `funcs` between `run(src)` calls; `new Calculator({ exact: true })` runs in exact mode.
+- `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
 tokenize("2*x").map((t) => t.type)  // => ["num", "op", "ident", "end"]
@@ -162,10 +163,65 @@ c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
 ```
 
+## Exact mode
+
+Floating point cannot represent `0.1` or `1/3` exactly. Pass `{ exact: true }` and arithmetic is done on
+`Rational` values (BigInt numerator and denominator, always in lowest terms) instead:
+
+```js
+const exact = (src, vars = {}, funcs = {}) => calc(src, vars, funcs, { exact: true }).toString();
+calc("0.1 + 0.2")                                    // => 0.30000000000000004
+exact("0.1 + 0.2")                                   // => "3/10"
+exact("1/3 + 1/6")                                   // => "1/2"
+exact("1/3*3")                                       // => "1"
+exact("2^-3")                                        // => "1/8"
+exact("(2/3)^3")                                     // => "8/27"
+exact("123456789012345678901234567890 + 1")          // => "123456789012345678901234567891"
+exact("sqrt(16/9)")                                  // => "4/3"
+exact("max(1/3, 0.3, 1/4)")                          // => "1/3"
+exact("x*3", { x: 0.1 })                             // => "3/10"
+```
+
+Differences from the default mode:
+
+- **Literals** are read from their source text, so decimals and integers of any length are exact.
+- **Variables** may be `Rational`s, BigInts or finite numbers. A non-integer number is read as its shortest decimal form, so `0.1` is `1/10`.
+- **Exponents** must be integers (negative ones invert), and `|exponent|` is limited to 10000.
+- **`sqrt`** works only when the result is rational, and **`sin`/`cos`** are unavailable.
+- **Results** are `Rational` objects; use `toString()` (`"7/2"`, or `"3"` for integers) or `toNumber()`.
+
+```js
+const exact = (src, vars = {}) => calc(src, vars, {}, { exact: true });
+exact("sqrt(2)")        // throws /sqrt\(2\) is not rational/
+exact("sin(0)")         // throws /sin is not available in exact mode/
+exact("2^0.5")          // throws /integer/
+exact("2^100000")       // throws /too large/
+exact("1/0")            // throws /Division by zero/
+exact("x", { x: "1" })  // throws /not an exact number/
+```
+
+`Rational` can also be used directly (it is exported from `calc.mjs` and `rational.mjs`):
+
+```js
+const third = new Rational(1n, 3n);
+third.add(new Rational(1n, 6n)).toString()   // => "1/2"
+Rational.parse("0.125").toString()           // => "1/8"
+Rational.from(0.1).toString()                // => "1/10"
+third.compare(0.5)                           // => -1
+new Rational(9n, 4n).sqrt().toString()       // => "3/2"
+new Rational(2n).sqrt()                      // => null
+third.toNumber()                             // => 1 / 3
+```
+
+Methods: `add`, `sub`, `mul`, `div`, `neg`, `pow`, `compare`, `equals`, `sqrt` (exact root or `null`),
+`isInteger`, `toNumber`, `toString`, and the `sign` getter. Division by zero and impossible
+exponents throw `RangeError`; bad input text throws `SyntaxError`; wrong types throw `TypeError`.
+
 ## REPL
 
 ```sh
-node tools/r13-d/repl.mjs
+node tools/r13-d/repl.mjs            # floating point
+node tools/r13-d/repl.mjs --exact    # exact fractions
 ```
 
 Type an expression or a definition per line. Commands:
@@ -183,8 +239,9 @@ Type an expression or a definition per line. Commands:
 
 Details:
 
-- `pi`, `e` and `ans` (the last numeric result) are predefined variables.
-- Results are rounded to 12 significant digits, so `0.1 + 0.2` prints `0.3`.
+- `pi`, `e` and `ans` (the last numeric result) are predefined variables. With `--exact`, only `ans` is predefined (`pi` and `e` are irrational).
+- Results are rounded to 12 significant digits, so `0.1 + 0.2` prints `0.3`. With `--exact` they print as exact fractions such as `3/10`.
+- An unknown option prints a usage line to stderr and exits with status 2.
 - Results go to stdout and errors go to stderr as `error: <message>`; an error does not end the session or change the exit code.
 - When stdin is a terminal the REPL prints a banner and a `> ` prompt and supports line editing and arrow-key history. When stdin is piped it prints only results, which makes it scriptable.
 
@@ -240,6 +297,23 @@ pi = 3.14159265359
 > :quit
 ```
 
+With `--exact`:
+
+```repl-exact
+> 1/3 + 1/6
+1/2
+> 0.1 + 0.2
+3/10
+> :set x 0.75
+x = 3/4
+> x * 4
+3
+> ans / 3
+1
+> sqrt(2)
+error: sqrt(2) is not rational, so it is not available in exact mode
+```
+
 Piped use:
 
 ```sh
@@ -251,6 +325,15 @@ printf '1+2\nsqrt(16)\nf(x) = x^2\nf(7)\n' | node tools/r13-d/repl.mjs
 4
 defined f(x)
 49
+```
+
+```sh
+printf '1/3+1/6\n2^-3\n' | node tools/r13-d/repl.mjs --exact
+```
+
+```text
+1/2
+1/8
 ```
 
 ## Statistics (`stats.mjs`)

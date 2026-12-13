@@ -1,13 +1,14 @@
 // Interactive REPL over calc.mjs.
 //
-//   node tools/r13-d/repl.mjs
+//   node tools/r13-d/repl.mjs            floating-point arithmetic
+//   node tools/r13-d/repl.mjs --exact    exact rational arithmetic (fractions)
 //
 // Results go to stdout and errors to stderr, one line each, so piped use is easy to
 // script. The prompt and banner are only printed when stdin is a terminal.
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, parse, evaluate } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -19,18 +20,25 @@ Commands:
   !!               re-run the previous input
   !N               re-run input number N from :history
   :quit            leave (also :q, :exit, or end of input)
-Predefined variables: pi, e, and ans (the last result).`;
+Predefined variables: pi, e, and ans (the last result).
+With --exact, arithmetic is done on exact fractions (1/3 + 1/6 is 1/2); pi and e are
+not defined, exponents must be integers, sqrt must be exact, and sin/cos are unavailable.`;
 
 export function formatNumber(n) {
   if (!Number.isFinite(n)) return String(n);
   return String(Number(n.toPrecision(12)));
 }
 
+// Numbers are rounded to 12 significant digits; Rationals print exactly ("7/2").
+export function formatValue(v) {
+  return v instanceof Rational ? v.toString() : formatNumber(v);
+}
+
 // A session holds the calculator state and input history. handle() processes one
 // line and returns { out, err, quit }: lines for stdout, lines for stderr, and
 // whether the session has ended.
-export function createSession() {
-  const calculator = new Calculator({ vars: { pi: Math.PI, e: Math.E } });
+export function createSession({ exact = false } = {}) {
+  const calculator = new Calculator({ vars: exact ? {} : { pi: Math.PI, e: Math.E }, exact });
   const history = [];
   let quit = false;
 
@@ -59,13 +67,13 @@ export function createSession() {
     }
 
     try {
-      const ast = parse(line);
-      const value = evaluate(ast, calculator.vars, calculator.funcs);
+      const ast = parse(line, { exact });
+      const value = evaluate(ast, calculator.vars, calculator.funcs, { exact });
       if (ast.type === "def") {
         out.push(`defined ${ast.name}(${ast.params.join(", ")})`);
       } else {
         if (!Number.isNaN(value)) calculator.vars.ans = value;
-        out.push(formatNumber(value));
+        out.push(formatValue(value));
       }
     } catch (e) {
       if (!(e instanceof Error)) throw e;
@@ -87,8 +95,9 @@ export function createSession() {
         break;
       case ":vars":
         for (const key of Object.keys(calculator.vars).sort()) {
-          out.push(`${key} = ${formatNumber(calculator.vars[key])}`);
+          out.push(`${key} = ${formatValue(calculator.vars[key])}`);
         }
+        if (out.length === 0) out.push("(no variables)");
         break;
       case ":funcs": {
         const names = Object.keys(calculator.funcs).sort();
@@ -108,7 +117,7 @@ export function createSession() {
           break;
         }
         try {
-          const value = evaluate(parse(m[2]), calculator.vars, calculator.funcs);
+          const value = evaluate(parse(m[2], { exact }), calculator.vars, calculator.funcs, { exact });
           if (value === undefined) throw new Error("expected an expression, not a definition");
           if (Number.isNaN(value)) throw new Error("result is not a number");
           Object.defineProperty(calculator.vars, m[1], {
@@ -117,7 +126,7 @@ export function createSession() {
             writable: true,
             configurable: true,
           });
-          out.push(`${m[1]} = ${formatNumber(value)}`);
+          out.push(`${m[1]} = ${formatValue(value)}`);
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);
@@ -132,13 +141,31 @@ export function createSession() {
   return { handle, history };
 }
 
-export function main(input = process.stdin, output = process.stdout, errput = process.stderr) {
+// Parses command-line arguments (without node and the script path). Returns
+// { exact } or throws an Error describing the problem.
+export function parseArgs(argv) {
+  const options = { exact: false };
+  for (const arg of argv) {
+    if (arg === "--exact") options.exact = true;
+    else throw new Error(`unknown option "${arg}"`);
+  }
+  return options;
+}
+
+export const USAGE = "usage: node tools/r13-d/repl.mjs [--exact]";
+
+export function main(
+  input = process.stdin,
+  output = process.stdout,
+  errput = process.stderr,
+  { exact = false } = {},
+) {
   const interactive = Boolean(input.isTTY);
-  const session = createSession();
+  const session = createSession({ exact });
   const rl = readline.createInterface({ input, output, terminal: interactive, prompt: "> " });
 
   if (interactive) {
-    output.write("calc REPL. Type :help for commands, :quit to leave.\n");
+    output.write(`calc REPL${exact ? " (exact mode)" : ""}. Type :help for commands, :quit to leave.\n`);
     rl.prompt();
   }
 
@@ -160,5 +187,12 @@ export function main(input = process.stdin, output = process.stdout, errput = pr
 
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
-  main();
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`error: ${e.message}\n${USAGE}\n`);
+    process.exit(2);
+  }
+  main(process.stdin, process.stdout, process.stderr, options);
 }
