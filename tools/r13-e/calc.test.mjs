@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -715,11 +715,12 @@ describe('module layout', () => {
       import('./printer.mjs'),
       import('./calculus.mjs'),
       import('./latex.mjs'),
+      import('./numeric.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
-      'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'ParseError',
-      'TokenizeError', 'calculate', 'derivative', 'differentiate', 'evaluate', 'format', 'latex', 'parse', 'simplify', 'toLatex',
-      'tokenize', 'unparse',
+      'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'NumericError',
+      'ParseError', 'TokenizeError', 'calculate', 'derivative', 'differentiate', 'evaluate', 'findRoot', 'findRoots', 'format',
+      'integrate', 'latex', 'parse', 'simplify', 'toLatex', 'tokenize', 'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
     assert.equal(calc.parse, parser.parse);
@@ -733,6 +734,10 @@ describe('module layout', () => {
     assert.equal(calc.unparse, printer.unparse);
     assert.equal(calc.simplify, calculus.simplify);
     assert.equal(calc.toLatex, latexModule.toLatex);
+    assert.equal(calc.integrate, numeric.integrate);
+    assert.equal(calc.findRoot, numeric.findRoot);
+    assert.equal(calc.findRoots, numeric.findRoots);
+    assert.equal(calc.NumericError, errors.NumericError);
     assert.equal(calc.differentiate, calculus.differentiate);
     assert.equal(calc.DifferentiationError, errors.DifferentiationError);
   });

@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `numeric.mjs` | `integrate`, `findRoot`, `findRoots`: numerical integration and root finding |
 | `latex.mjs` | `toLatex`: syntax trees to LaTeX math source |
 | `calculus.mjs` | `simplify` and `differentiate`: symbolic simplification and derivatives of syntax trees |
 | `printer.mjs` | Pretty-printer: `unparse` turns a syntax tree back into canonical source text |
@@ -301,6 +302,51 @@ How things are written:
 
 The output is checked in the tests two ways: braces and `\left`/`\right` are balanced, and reading the LaTeX back into calculator syntax gives the same value as the original expression.
 
+### Numerical integration and root finding
+
+These work on an expression (a string or a syntax tree) in one variable, `x` unless you pass `{ variable }`. Other variables come from `options.vars` (an object of numbers) and user-defined functions from `options.functions` (the same `Map` you give `calculate`). They always run in float mode.
+
+```js
+import { integrate, findRoot, findRoots } from './calc.mjs';
+
+const round = (n) => Number(n.toFixed(9)) + 0;
+round(integrate('x^2', 0, 3))                        // => 9
+round(integrate('sin(x)', 0, Math.PI))               // => 2
+round(integrate('1 / x', 1, 2))                      // => 0.693147181
+round(integrate('sqrt(x)', 0, 4))                    // => 5.333333333
+round(integrate('x^2', 3, 0))                        // => -9
+round(integrate('a * t^2', 0, 3, { variable: 't', vars: { a: 2 } }))   // => 18
+round(findRoot('x^2 - 2', { guess: 1 }))             // => 1.414213562
+round(findRoot('cos(x) = x', { guess: 1 }))          // => 0.739085133
+round(findRoot('x^3 - x - 2', { from: 1, to: 2 }))   // => 1.521379707
+round(findRoot('2*x + 1 = 0'))                       // => -0.5
+findRoots('x^3 - x', { from: -2, to: 2 }).map(round)               // => [ -1, 0, 1 ]
+findRoots('sin(x)', { from: 0, to: 10 }).map(round)                // => [ 0, 3.141592654, 6.283185307, 9.424777961 ]
+findRoots('x^2 + 1', { from: -3, to: 3 })                          // => []
+```
+
+**`integrate(expr, from, to, options)`** uses adaptive Simpson's rule, starting from eight panels so a symmetric start cannot hide an oscillation. Reversed bounds negate the result and equal bounds give `0`. Options: `tolerance` (default `1e-10`) and `maxEvaluations` (default `100000`), plus `variable`, `vars` and `functions`.
+
+**`findRoot(expr, options)`** finds one root. `expr` may be an equation such as `'cos(x) = x'`, which means `cos(x) - x`.
+
+- With `{ guess }` (default `0`) it runs Newton's method, using the exact symbolic derivative from `differentiate` and falling back to a central difference when the expression cannot be differentiated (`min`, `max`, user-defined functions).
+- With `{ from, to }` it searches that interval, which must contain a sign change. It uses Newton steps safeguarded by bisection, so it always converges there.
+- Other options: `tolerance` (default `1e-12`), `maxIterations` (default `200`), `variable`, `vars`, `functions`.
+
+**`findRoots(expr, options)`** returns every root in `[from, to]` as an ascending array: it samples `samples` steps (default `200`), refines each sign change, ignores sign changes across poles such as `1 / x` at `0`, and skips stretches where the expression is undefined. A root where the curve only touches zero is found only if a sample lands on it; make `samples` even to hit the midpoint.
+
+Problems the numerics cannot solve throw `NumericError` (a `CalcError`): a value that is not finite, no sign change, a zero derivative, no convergence, or an integrand too irregular for the evaluation budget. Evaluation errors (division by zero, an undefined variable) propagate unchanged. Invalid bounds, tolerances or options throw `TypeError` or `RangeError`.
+
+```js
+import { integrate, findRoot } from './calc.mjs';
+
+findRoot('x^2 + 1', { from: -1, to: 1 })         // throws NumericError: no sign change on [-1, 1]
+findRoot('x^2 - 4')                              // throws NumericError: the derivative is zero at x = 0; try another guess
+integrate('sin(1000000 * x)', 0, 1000)           // throws NumericError: integrand is too irregular: evaluation limit reached
+integrate('1 / x', -1, 1)                        // throws EvaluationError: division by zero
+findRoot('x', { from: 2, to: 1 })                // throws RangeError: from must be less than to
+```
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -326,6 +372,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `ParseError` | the syntax is wrong: dangling operators, unbalanced parentheses, bad definitions, nesting deeper than 200 levels |
 | `EvaluationError` | undefined variable or function, wrong argument count, division by zero, no real result, recursion too deep, redefining a built-in |
 | `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
+| `NumericError` | `integrate` / `findRoot` / `findRoots` could not produce a result: non-finite value, no sign change, no convergence |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -363,6 +410,8 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:help` | show usage |
 | `:vars` | list variables (sorted) and user-defined functions |
 | `:fmt EXPR` | print `EXPR` in canonical form (see Pretty-printer) without evaluating it or changing any state |
+| `:integrate EXPR from A to B` | numeric definite integral over `x` (see Numerical integration and root finding); bounds may be expressions |
+| `:solve EQ` | one numeric root in `x` by Newton from 0; `:solve EQ near G` starts from `G`, and `:solve EQ from A to B` lists every root in `[A, B]` |
 | `:latex EXPR` | print `EXPR` as LaTeX (see LaTeX output) |
 | `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
 | `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |
@@ -521,4 +570,19 @@ $ printf ':latex x^2 / (y + 1)\n:latex 2*sin(x)^2\n:latex area(r) = pi*r^2\n:lat
 2\sin^{2}\left(x\right)
 \mathrm{area}\left(r\right) = \pi \cdot r^{2}
 error: unexpected end of input at position 3
+```
+
+### Integrating and solving from the REPL
+
+Variables you have assigned act as constants, and results are rounded to 12 significant digits (also in `--exact` mode, where the numeric commands convert fractions to numbers).
+
+```sh
+$ printf 'a = 2\n:integrate a*x from 0 to 3\n:solve a*x = 6 near 1\n:solve x^3 - x from -2 to 2\n:solve cos(x) = x\n:solve x^2 + 1 from -3 to 3\n:solve x^2 - 4\n' | node tools/r13-e/repl.mjs 2>&1
+a = 2
+9
+3
+-1, 0, 1
+0.739085133215
+(no roots found)
+error: the derivative is zero at x = 0; try another guess
 ```

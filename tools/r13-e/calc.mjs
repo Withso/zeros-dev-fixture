@@ -1,7 +1,7 @@
 // A small expression calculator: tokenizer -> recursive-descent parser -> evaluator.
 //
 // This module is the public entry point and re-exports the pieces:
-//   errors.mjs     CalcError, TokenizeError, ParseError, EvaluationError
+//   errors.mjs     CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError
 //   lexer.mjs      tokenize
 //   parser.mjs     parse (grammar documented there)
 //   evaluator.mjs  evaluate, BUILTIN_FUNCTIONS
@@ -9,6 +9,7 @@
 //   printer.mjs    unparse (syntax tree -> canonical source text)
 //   calculus.mjs   simplify, differentiate (symbolic, on syntax trees)
 //   latex.mjs      toLatex (syntax tree -> LaTeX math)
+//   numeric.mjs    integrate, findRoot, findRoots (numerical analysis)
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
@@ -17,7 +18,7 @@ import { differentiate } from './calculus.mjs';
 import { toLatex } from './latex.mjs';
 import { DifferentiationError } from './errors.mjs';
 
-export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError } from './errors.mjs';
+export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError } from './errors.mjs';
 export { tokenize } from './lexer.mjs';
 export { parse } from './parser.mjs';
 export { evaluate, BUILTIN_FUNCTIONS } from './evaluator.mjs';
@@ -25,6 +26,7 @@ export { Fraction, FractionError } from './fraction.mjs';
 export { unparse } from './printer.mjs';
 export { simplify, differentiate } from './calculus.mjs';
 export { toLatex } from './latex.mjs';
+export { integrate, findRoot, findRoots } from './numeric.mjs';
 
 // Pass { exact: true } for exact rational arithmetic: the result is a Fraction, not a number.
 export function calculate(src, vars = {}, functions = new Map(), options = {}) {

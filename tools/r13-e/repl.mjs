@@ -18,6 +18,10 @@ import {
   simplify,
   derivative,
   latex as latexSource,
+  integrate,
+  findRoot,
+  findRoots,
+  calculate,
   CalcError,
   BUILTIN_FUNCTIONS,
 } from './calc.mjs';
@@ -38,6 +42,8 @@ const helpLines = (exact) => [
   '  :history         list previous lines; re-run one with !N, or the last with !!',
   '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
   '  :latex EXPR      print EXPR as LaTeX math',
+  '  :integrate EXPR from A to B   numeric definite integral over x; variables you assigned act as constants',
+  '  :solve EQ [near G | from A to B]   numeric root(s) in x: one root by Newton from G (default 0), or all roots in [A, B]',
   '  :simplify EXPR   fold constants and apply identities, e.g. 2*(3*x) + 0 -> 6 * x',
   '  :diff EXPR       derivative with respect to x; use :diff EXPR wrt y for another variable',
   '  :quit            exit (also :q, :exit, or Ctrl-D)',
@@ -81,6 +87,39 @@ export function createSession({ exact = false } = {}) {
   const functions = new Map();
   const definitions = new Map(); // function name -> display text
   const history = [];
+
+  // :integrate and :solve work in floating point; assigned variables (Fractions in exact mode)
+  // are passed as plain numbers.
+  const numericVars = () => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, typeof value === 'number' ? value : value.toNumber()]));
+  const bound = (text) => calculate(text, numericVars(), functions);
+  const RANGE = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/;
+
+  // Bad bounds or options are the user's mistake, not an internal error.
+  const asUserError = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof TypeError || e instanceof RangeError) throw new CalcError(e.message);
+      throw e;
+    }
+  };
+
+  function integrateText(source) {
+    const m = RANGE.exec(source);
+    if (!m) throw new CalcError('usage: :integrate <expression> from <a> to <b>');
+    return asUserError(() => format(integrate(m[1], bound(m[2]), bound(m[3]), { vars: numericVars(), functions })));
+  }
+
+  function solveText(source) {
+    const options = { vars: numericVars(), functions };
+    const range = RANGE.exec(source);
+    if (range) {
+      const roots = asUserError(() => findRoots(range[1], { ...options, from: bound(range[2]), to: bound(range[3]) }));
+      return roots.length > 0 ? roots.map(format).join(', ') : '(no roots found)';
+    }
+    const near = /^(.*\S)\s+near\s+(.+)$/.exec(source);
+    return asUserError(() => format(findRoot(near ? near[1] : source, near ? { ...options, guess: bound(near[2]) } : options)));
+  }
 
   function listVars(out) {
     const names = Object.keys(vars).sort();
@@ -145,6 +184,12 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':fmt':
           textCommand(command, line, ':fmt <expression>', formatSource, out, err);
+          break;
+        case ':integrate':
+          textCommand(command, line, ':integrate <expression> from <a> to <b>', integrateText, out, err);
+          break;
+        case ':solve':
+          textCommand(command, line, ':solve <expression or equation> [near <guess> | from <a> to <b>]', solveText, out, err);
           break;
         case ':latex':
           textCommand(command, line, ':latex <expression>', latexSource, out, err);
