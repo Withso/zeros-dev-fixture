@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -21,6 +21,7 @@ Commands:
   :solve NAME GUESS EXPR    find a root of EXPR near GUESS (Newton's method)
   :solve NAME [A, B] EXPR   find a root of EXPR between A and B (bisection)
   :int NAME [A, B] EXPR     integrate EXPR over NAME from A to B
+  :plot NAME [A, B] EXPR    draw EXPR over NAME from A to B as an ASCII graph
   :history         list previous inputs
   !!               re-run the previous input
   !N               re-run input number N from :history
@@ -42,7 +43,7 @@ function splitBounds(text) {
 
 const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
 const NUMERIC_COMMAND = new RegExp(
-  String.raw`^:(solve|int)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:\[(.*)\]|(${NUMBER}))\s+(.+)$`,
+  String.raw`^:(solve|int|plot)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:\[(.*)\]|(${NUMBER}))\s+(.+)$`,
 );
 
 export function formatNumber(n) {
@@ -183,12 +184,15 @@ export function createSession({ exact = false } = {}) {
         break;
       }
       case ":solve":
-      case ":int": {
+      case ":int":
+      case ":plot": {
         const m = NUMERIC_COMMAND.exec(line);
         const bounds = m?.[3] === undefined ? null : splitBounds(m[3]);
-        if (!m || (m[3] !== undefined && !bounds) || (name === ":int" && m[3] === undefined)) {
+        if (!m || (m[3] !== undefined && !bounds) || (name !== ":solve" && m[3] === undefined)) {
           err.push(
-            name === ":solve" ? "error: usage: :solve NAME GUESS|[A, B] EXPR" : "error: usage: :int NAME [A, B] EXPR",
+            name === ":solve"
+              ? "error: usage: :solve NAME GUESS|[A, B] EXPR"
+              : `error: usage: ${name} NAME [A, B] EXPR`,
           );
           break;
         }
@@ -205,7 +209,10 @@ export function createSession({ exact = false } = {}) {
           };
           const expr = m[5];
           let result;
-          if (name === ":int") {
+          if (name === ":plot") {
+            out.push(plot(expr, { variable: m[2], from: bound(bounds[0]), to: bound(bounds[1]), vars, funcs }));
+            break;
+          } else if (name === ":int") {
             result = integrate(expr, m[2], bound(bounds[0]), bound(bounds[1]), { vars, funcs });
           } else if (bounds) {
             result = findRoot(expr, { variable: m[2], bracket: [bound(bounds[0]), bound(bounds[1])], vars, funcs });

@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
 | `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
+| `plot.mjs` | `plot`: draws an expression as an ASCII graph |
 | `numeric.mjs` | `findRoot` and `integrate`: root finding and definite integrals of expressions |
 | `format.mjs` | `format`: pretty-printer from AST (or source) back to text with minimal parentheses |
 | `rational.mjs` | `Rational`: exact fractions with BigInt numerator and denominator, used by exact mode |
@@ -158,6 +159,7 @@ calc(42)                   // throws TypeError
 - `format(astOrSource, { spaces = true } = {})`: source text with the fewest parentheses (see below).
 - `derivative(astOrSource, variable = "x")`: the symbolic derivative as an AST (see below).
 - `findRoot(astOrSource, options)` and `integrate(astOrSource, variable, a, b, options)`: numeric root finding and integration (see below).
+- `plot(astOrSource, options)`: an ASCII graph as a string (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -172,6 +174,39 @@ const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
 ```
+
+## Plotting
+
+`plot(expr, options)` draws an expression as text: one `*` per column, the y axis (`|`) and x axis (`-`, with
+`+` where they cross) wherever zero falls inside the view, y labels on the top, bottom and zero rows, and x
+labels underneath. Labels are rounded to four significant digits, and the result is a string without a
+trailing newline.
+
+```js
+const lines = (options, src = "x") => plot(src, options).split("\n");
+lines({ from: 0, to: 4, width: 5, height: 5 })  // => ["4 |   *", "  |  * ", "  | *  ", "  |*   ", "0 *----", "  0   4"]
+lines({ from: -2, to: 2, width: 9, height: 5 }, "x^2")  // => ["4 *   |   *", "      |    ", "   *  |  * ", "    * | *  ", "0 ---***---", "  -2      2"]
+lines().length                          // => 21
+lines({ width: 30, height: 8 }).length  // => 9
+```
+
+Options: `variable` (default `"x"`), `from` and `to` (default -10 and 10), `width` (default 60, 2 to 1000),
+`height` (default 20, 2 to 500), `yMin` and `yMax` (give both or neither; the default fits the data, and points
+outside an explicit range are not drawn), `vars` and `funcs`.
+
+Points where the expression is undefined (`ln` of a negative number, a division by zero) are left blank. If no
+point has a finite value, `plot` throws a `CalcError` that says why; bad options throw a `TypeError`.
+
+```js
+plot("ln(x)", { from: -2, to: 2, width: 5, height: 5 }).split("*").length - 1   // => 2
+plot("y + x")                       // throws /Nothing to plot: Undefined variable "y"/
+plot("exp(1000 + x)")               // throws /Nothing to plot: the expression has no finite values/
+plot("x", { from: 2, to: 1 })       // throws TypeError
+plot("x", { yMin: 0 })              // throws TypeError
+```
+
+In the REPL, `:plot NAME [A, B] EXPR` draws a 60 by 20 graph; the bounds are expressions, so `pi`, variables and
+calls work (`:plot x [-pi, pi] sin(x)`).
 
 ## Roots and integrals
 
@@ -410,6 +445,7 @@ Type an expression or a definition per line. Commands:
 | `:solve NAME GUESS EXPR` | find a root of `EXPR` near `GUESS` (Newton's method) |
 | `:solve NAME [A, B] EXPR` | find a root of `EXPR` between `A` and `B` (bisection) |
 | `:int NAME [A, B] EXPR` | integrate `EXPR` over `NAME` from `A` to `B` |
+| `:plot NAME [A, B] EXPR` | draw `EXPR` over `NAME` from `A` to `B` as a 60 by 20 ASCII graph |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |

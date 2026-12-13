@@ -8,6 +8,7 @@
 //   format.mjs     format(astOrSource)       -> source text with minimal parentheses
 //   derivative.mjs derivative(astOrSource, v) -> AST of d/dv, simplified
 //   numeric.mjs    findRoot(expr, opts), integrate(expr, v, a, b) -> number
+//   plot.mjs       plot(expr, opts)         -> ASCII graph as a string
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -18,6 +19,7 @@ export { Rational } from "./rational.mjs";
 export { format } from "./format.mjs";
 export { derivative } from "./derivative.mjs";
 export { findRoot, integrate } from "./numeric.mjs";
+export { plot } from "./plot.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";
