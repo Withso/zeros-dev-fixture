@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   graph.mjs      Graph: shortest paths, spanning trees, components, topological order
 //   geometry.mjs   exact plane geometry: Point, areas, convex hull, intersections, circumcircle
 //   formatting.mjs toRadix/fromRadix (repeating digits), toRoman/fromRoman, toWords, toOrdinal
 //   probability.mjs exact distributions (binomial, hypergeometric, Distribution) and the normal distribution
@@ -35,6 +36,7 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import { Graph } from './graph.mjs';
 import {
   Point, centroid, circumcircle, convexHull, cross, distance, distance2, isConvex, lineIntersection, orientation, perimeter,
   pointInPolygon, polygonArea, segmentIntersection, signedArea,
@@ -57,6 +59,7 @@ export {
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
 };
+export { Graph };
 export {
   Point, centroid, circumcircle, convexHull, cross, distance, distance2, isConvex, lineIntersection, orientation, perimeter,
   pointInPolygon, polygonArea, segmentIntersection, signedArea,

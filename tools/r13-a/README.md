@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `graph.mjs` | `Graph`: exact-weight shortest paths, spanning trees, components, topological order |
 | `geometry.mjs` | Exact plane geometry: `Point`, polygon area and centroid, convex hull, point in polygon, intersections, circumcircle |
 | `formatting.mjs` | Exact radix expansions with repeating digits, Roman numerals, English words and ordinals |
 | `probability.mjs` | Exact binomial, hypergeometric and geometric probabilities, finite `Distribution`s, the normal distribution |
@@ -839,6 +840,77 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Graphs
+
+`Graph` is a graph with exact rational edge weights. Nodes are strings or finite numbers; weights may be numbers, decimal strings, `'1/2'`-style strings or `Fraction`s, and an edge given no weight has weight 1. A graph is undirected unless created with `{ directed: true }`. Adding an edge that already exists replaces its weight (there are no parallel edges).
+
+```js
+import { Graph } from './calc.mjs';
+
+const g = Graph.fromEdges([['a', 'b', 4], ['a', 'c', 1], ['c', 'b', 2], ['b', 'd', 5], ['c', 'd', '17/2']]);
+g.nodes;                                          // => ['a', 'b', 'c', 'd']
+g.neighbors('a');                                 // => ['b', 'c']
+g.degree('c');                                    // => 3
+g.weight('c', 'd').toString();                    // => '17/2'
+g.weight('d', 'c').toString();                    // => '17/2'
+g.hasEdge('b', 'a');                              // => true
+g.edges.length;                                   // => 5
+new Graph({ directed: true }).addEdge('a', 'b').hasEdge('b', 'a');   // => false
+g.neighbors('zzz');                               // throws: Unknown node
+```
+
+Build one with `new Graph(options)` and chain `addNode(n)`, `addEdge(from, to, weight = 1)` and `removeEdge(from, to)`, or in one call with `Graph.fromEdges(list, options)` where each entry is `[from, to]` or `[from, to, weight]`. `nodes` and `neighbors(n)` come back in insertion order, `edges` lists `{ from, to, weight }` (an undirected edge appears once), and `weight(from, to)` is `undefined` when there is no edge. Unknown nodes throw `RangeError`.
+
+### Traversal and shortest paths
+
+```js
+import { Graph } from './calc.mjs';
+
+const g = Graph.fromEdges([['a', 'b', 4], ['a', 'c', 1], ['c', 'b', 2], ['b', 'd', 5], ['c', 'd', '17/2']]);
+const tree = Graph.fromEdges([['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'e'], ['d', 'f']]);
+tree.bfs('a');                                    // => ['a', 'b', 'c', 'd', 'e', 'f']
+tree.dfs('a');                                    // => ['a', 'b', 'd', 'f', 'c', 'e']
+
+g.shortestPath('a', 'd').distance.toString();     // => '8'
+g.shortestPath('a', 'd').path;                    // => ['a', 'c', 'b', 'd']
+[...g.distances('a')].map(([n, d]) => `${n}=${d}`);   // => ['a=0', 'b=3', 'c=1', 'd=8']
+Graph.fromEdges([['a', 'b']], { directed: true }).shortestPath('b', 'a');   // => null
+
+const negative = Graph.fromEdges([['a', 'b', 4], ['a', 'c', 5], ['c', 'b', -3]], { directed: true });
+negative.bellmanFord('a').get('b').toString();    // => '2'
+negative.shortestPath('a', 'b');                  // throws: non-negative weights
+```
+
+- `bfs(start)` and `dfs(start)` return the nodes reachable from `start`, taking neighbors in insertion order.
+- `shortestPath(from, to)` uses Dijkstra's algorithm and returns `{ distance, path }` with an exact `Fraction` distance, or `null` if `to` is unreachable. Ties are broken by insertion order, so the result is deterministic. `distances(from)` is a `Map` of every reachable node to its distance. Both need non-negative weights and throw `RangeError` otherwise.
+- `bellmanFord(from)` returns the same kind of `Map` but allows negative weights. It throws `RangeError` if a negative cycle is reachable (an undirected edge with negative weight is one).
+
+### Structure
+
+```js
+import { Graph } from './calc.mjs';
+
+const g = Graph.fromEdges([['a', 'b', 4], ['a', 'c', 1], ['c', 'b', 2], ['b', 'd', 5], ['c', 'd', '17/2']]);
+const deps = Graph.fromEdges([['shirt', 'tie'], ['tie', 'jacket'], ['pants', 'shoes'], ['pants', 'belt'], ['belt', 'jacket']], { directed: true });
+deps.topologicalSort();                           // => ['shirt', 'pants', 'tie', 'shoes', 'belt', 'jacket']
+deps.hasCycle();                                  // => false
+Graph.fromEdges([['a', 'b'], ['b', 'c'], ['c', 'a']], { directed: true }).topologicalSort();   // throws: has a cycle
+
+Graph.fromEdges([['a', 'b'], ['c', 'd'], ['d', 'e']]).addNode('lone').connectedComponents();   // => [['a', 'b'], ['c', 'd', 'e'], ['lone']]
+Graph.fromEdges([['x', 'y'], ['y', 'z'], ['z', 'x'], ['z', 'w']], { directed: true }).stronglyConnectedComponents();   // => [['x', 'y', 'z'], ['w']]
+
+const mst = g.minimumSpanningTree();
+mst.edges.map((e) => `${e.from}${e.to}`);         // => ['ac', 'bc', 'bd']
+mst.weight.toString();                            // => '8'
+Graph.fromEdges([['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']]).isBipartite();   // => true
+Graph.fromEdges([['a', 'b'], ['b', 'c'], ['c', 'a']]).isBipartite();               // => false
+```
+
+- `topologicalSort()` (directed graphs) lists the nodes so every edge points forward; ties keep insertion order. It throws `RangeError` on a cycle and `TypeError` for an undirected graph. `hasCycle()` works for both kinds (a self-loop counts).
+- `connectedComponents()` groups nodes joined by edges, ignoring direction, with each group in insertion order and the groups ordered by their first node. `stronglyConnectedComponents()` (directed only) groups nodes that can all reach each other, using Kosaraju's algorithm with no recursion, so large graphs are fine.
+- `minimumSpanningTree()` (undirected only) uses Kruskal's algorithm and returns `{ edges, weight }`; for a disconnected graph it returns a spanning forest.
+- `isBipartite()` says whether the nodes split into two groups with every edge between them (direction ignored; a self-loop rules it out).
 
 ## Geometry
 
