@@ -3,7 +3,7 @@
 // This module is the public API; the pieces live in lexer.mjs, parser.mjs and
 // evaluator.mjs (plus rational.mjs and exact.mjs for exact mode, printer.mjs
 // for formatting, symbolic.mjs for simplify/differentiate,
-// numeric.mjs for integration and root finding) and are re-exported here unchanged.
+// numeric.mjs for integration and root finding, plot.mjs for ASCII plots) and are re-exported here unchanged.
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
@@ -17,6 +17,7 @@ export { evaluateExact } from './exact.mjs';
 export { format, formatSource } from './printer.mjs';
 export { simplify, differentiate, derivative, dependsOn } from './symbolic.mjs';
 export { integrate, bisect, newton, roots } from './numeric.mjs';
+export { plot, sample } from './plot.mjs';
 
 export function calculate(source, vars = {}, functions = new Map()) {
   return evaluate(parse(source), vars, functions);

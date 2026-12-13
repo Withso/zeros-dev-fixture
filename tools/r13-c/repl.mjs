@@ -6,7 +6,8 @@
 //   f(x, y) = <expr>    define a function
 //   !! / !n             repeat the previous line / history entry n
 //   :vars :history :fmt <expr> :diff <expr> [wrt <var>]
-//   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>] :help :quit
+//   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>]
+//   :plot <expr>[; <expr> ...] [from <a> to <b>] :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -23,6 +24,7 @@ import {
   differentiate,
   integrate,
   roots,
+  plot,
   Fraction,
 } from './calc.mjs';
 
@@ -39,6 +41,7 @@ const HELP = [
   '  :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)',
   '  :integrate e from a to b   integral of e (in x) from a to b',
   '  :roots e [from a to b]     roots of e (in x); default range -100 to 100',
+  '  :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
@@ -65,6 +68,9 @@ export function createSession({ exact = false } = {}) {
   const calc = createCalculator({}, { exact });
   const evalAst = exact ? evaluateExact : evaluate;
   const parseLine = (text) => parse(text, { raw: exact });
+  // Variables as plain numbers, for the numeric commands (Fractions are converted).
+  const numericVars = () =>
+    Object.fromEntries(Object.entries(calc.vars).map(([k, v]) => [k, v instanceof Fraction ? v.toNumber() : v]));
   const history = [];
 
   function runLine(line) {
@@ -147,9 +153,7 @@ export function createSession({ exact = false } = {}) {
             break;
           }
           try {
-            const vars = Object.fromEntries(
-              Object.entries(calc.vars).map(([k, v]) => [k, v instanceof Fraction ? v.toNumber() : v]),
-            );
+            const vars = numericVars();
             const options = { vars, functions: calc.functions };
             const bound = (text) => evaluate(parse(text), vars, calc.functions);
             if (command === ':integrate') {
@@ -159,6 +163,25 @@ export function createSession({ exact = false } = {}) {
               const found = roots(exprText, { ...options, ...span });
               out.push(found.length === 0 ? '(no roots)' : found.map(formatApprox).join(', '));
             }
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':plot': {
+          const rest = line.slice(':plot'.length).trim();
+          const range = RANGE.exec(rest);
+          const exprText = range ? range[1] : rest;
+          if (exprText === '') {
+            err.push('error: usage: :plot <expression>[; <expression> ...] [from <a> to <b>]');
+            break;
+          }
+          try {
+            const vars = numericVars();
+            const bound = (text) => evaluate(parse(text), vars, calc.functions);
+            const span = range ? { from: bound(range[2]), to: bound(range[3]) } : {};
+            const exprs = exprText.split(';').map((e) => e.trim());
+            out.push(...plot(exprs, { vars, functions: calc.functions, ...span }).split('\n'));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

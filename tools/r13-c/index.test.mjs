@@ -7,4 +7,5 @@ import './exact.test.mjs';
 import './printer.test.mjs';
 import './symbolic.test.mjs';
 import './numeric.test.mjs';
+import './plot.test.mjs';
 import './repl.test.mjs';

@@ -11,6 +11,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `printer.mjs` | Pretty-printer (`format`, `formatSource`): AST back to source with minimal parentheses |
 | `symbolic.mjs` | `simplify` and symbolic `differentiate` / `derivative` on ASTs |
 | `numeric.mjs` | Numerical `integrate`, `bisect`, `newton` and `roots` |
+| `plot.mjs` | ASCII plots (`plot`, `sample`) of one or more expressions |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -356,6 +357,33 @@ newton('x^2 + 1', 0);          // throws CalcEvalError: Derivative is zero at x 
 roots('x + nope');             // throws CalcEvalError: Undefined variable "nope"
 ```
 
+## ASCII plots
+
+```js
+import { plot, sample } from './calc.mjs';
+```
+
+`plot(expr | [expr, ...], options)` returns a multi-line string; `sample(expr, options)`
+returns the underlying `{ x, y }` points (`y` is `undefined` where the expression has
+no value, such as `sqrt(x)` for negative `x`).
+
+Options: `from` (-10), `to` (10), `width` (60 columns), `height` (15 rows), `ymin` and
+`ymax` (default: the range of the data; points outside are clipped), `axes` (true), and
+the usual `variable`, `vars` and `functions`. One to six expressions can share a plot;
+they get the markers `*`, `o`, `x`, `#`, `@`, `%` and a legend line. The grid is
+labelled with the y range on the first and last rows and the x range underneath, the
+axes are drawn where zero is inside the range (`+` marks the origin, and a curve
+passing through a cell overwrites the axis), and columns where the expression is
+undefined stay blank. An expression with no values at all in the range is a
+`CalcEvalError`; other mistakes in the expression (an unknown variable) are never hidden.
+
+```js
+plot('x', { from: -2, to: 2, width: 5, height: 5 }).split('\n');  // => [" 2   | *","     |*","   --*--","    *|","-2 * |","   -2  2"]
+plot('sqrt(x)', { from: -4, to: 4, width: 9, height: 5 }).split('\n'); // => ["2     |   *","      | **","      |*","      |","0 ----*----","  -4      4"]
+plot(['x', '-x'], { from: -2, to: 2, width: 5, height: 5 }).split('\n').at(-1); // => "* x   o -x"
+sample('x^2', { from: 0, to: 4, points: 5 }).map((p) => p.y);   // => [0,1,4,9,16]
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -380,6 +408,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:diff expression [wrt var]` | Print the derivative with respect to `x`, or to `var` |
 | `:integrate expression from a to b` | Numeric integral over `x` (`a` and `b` are single tokens, e.g. `0`, `-2`, `p`) |
 | `:roots expression [from a to b]` | Roots in `x` (default range -100 to 100) |
+| `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
 
@@ -489,6 +518,31 @@ p = 3.14159265358979
 (no roots)
 ```
 
+Plots use the session's variables and functions too:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+:plot sin(x); cos(x) from -6 to 6
+EOF
+  0.999 o    ****                   oooo    ****                   o
+         o  *    *                 o  | o **    *                 o
+          o*      *               o   |  o       *               o
+          *o       *             o    |   o       *             o
+         *  o       *           o     | *  o       *           o
+        *    o                 o      |*    o                 o
+                     *                *             *
+        ------o-------*-------o-------+------o-------*-------o------
+               o       *     o       *|       o       *     o
+                o           o       * |        o           o       *
+                        *          *  |                *          *
+                 o       * o          |         o       * o      *
+                  o       o       *   |          o       o      *
+                   oo   oo *    **    |           oo   oo *    *
+-0.9999              ooo    ****      |             ooo    ****
+        -6                                                         6
+* sin(x)   o cos(x)
+```
+
 Exact mode:
 
 ```
@@ -544,6 +598,7 @@ Commands:
   :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)
   :integrate e from a to b   integral of e (in x) from a to b
   :roots e [from a to b]     roots of e (in x); default range -100 to 100
+  :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several
   :help            show this help
   :quit            exit
 Options (on the command line):

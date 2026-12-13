@@ -15,7 +15,7 @@ import { differentiate } from './symbolic.mjs';
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-function prepare(input, { variable = 'x', vars = {}, functions = new Map() } = {}) {
+export function prepare(input, { variable = 'x', vars = {}, functions = new Map() } = {}) {
   if (typeof variable !== 'string' || !IDENT.test(variable)) {
     throw new TypeError('variable must be an identifier');
   }
@@ -33,7 +33,7 @@ function prepare(input, { variable = 'x', vars = {}, functions = new Map() } = {
 
 // Errors that only mean "the expression has no value at this point" (as
 // opposed to mistakes such as an unknown variable, which must not be hidden).
-const isDomainError = (e) =>
+export const isDomainError = (e) =>
   e instanceof CalcEvalError && /^Division by zero$|^Result of .+ is not a finite number$/.test(e.message);
 
 function requireFinite(value, name) {
