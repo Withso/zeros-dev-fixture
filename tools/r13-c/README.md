@@ -12,6 +12,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `symbolic.mjs` | `simplify` and symbolic `differentiate` / `derivative` on ASTs |
 | `numeric.mjs` | Numerical `integrate`, `bisect`, `newton` and `roots` |
 | `plot.mjs` | ASCII plots (`plot`, `sample`) of one or more expressions |
+| `matrix.mjs` | `Matrix`: exact (fraction) matrices with determinant, inverse, rank, solve, pow |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -384,6 +385,44 @@ plot(['x', '-x'], { from: -2, to: 2, width: 5, height: 5 }).split('\n').at(-1); 
 sample('x^2', { from: 0, to: 4, points: 5 }).map((p) => p.y);   // => [0,1,4,9,16]
 ```
 
+## Exact matrices
+
+```js
+import { Matrix } from './calc.mjs';
+```
+
+`Matrix` stores every entry as a `Fraction`, so determinants, inverses and linear
+solves are exact. Build one with `Matrix.from(rows)` (entries may be numbers, BigInts,
+`Fraction`s or text such as `'1/2'`), `Matrix.parse('[[1, 2], [3, 4]]')` (or
+`'1 2; 3 4'`), `Matrix.identity(n)` or `Matrix.zeros(rows, cols)`. Matrices are
+immutable. Methods: `add`, `sub`, `mul` (a matrix or a scalar), `pow` (integer
+exponent, negative uses the inverse), `transpose`, `trace`, `determinant`, `rank`,
+`rref`, `inverse`, `solve(b)` (a matrix, or an array for a single column), `equals`,
+`get(i, j)`, `toArray()`, `toString()` and `pretty()`. Shape problems (mismatched
+sizes, non-square input to `determinant`/`inverse`/`trace`/`pow`/`solve`, singular
+matrices) throw `RangeError`; wrongly typed arguments throw `TypeError`.
+
+```js
+const a = Matrix.from([[4, 7], [2, 6]]);
+a.determinant();                          // => "10"
+a.inverse().toString();                   // => "[[3/5, -7/10], [-1/5, 2/5]]"
+a.mul(a.inverse()).toString();            // => "[[1, 0], [0, 1]]"
+a.mul('1/2').toString();                  // => "[[2, 7/2], [1, 3]]"
+a.transpose().toString();                 // => "[[4, 2], [7, 6]]"
+a.solve([1, 2]).toString();               // => "[[-4/5], [3/5]]"
+Matrix.parse('1 2; 3 4').rank();          // => 2
+Matrix.parse('[[1,2,3],[4,5,6],[7,8,9]]').rref().toString(); // => "[[1, 0, -1], [0, 1, 2], [0, 0, 0]]"
+Matrix.from([[1, 1], [1, 0]]).pow(90).get(0, 0);             // => "4660046610375530309"
+Matrix.from([[1, '1/2'], [-3, 4]]).pretty().split('\n');     // => ["[  1  1/2 ]","[ -3    4 ]"]
+```
+
+```js
+Matrix.from([[1, 2], [2, 4]]).inverse();  // throws RangeError: Matrix is singular
+Matrix.from([[1, 2, 3]]).determinant();   // throws RangeError: determinant needs a square matrix, got 1x3
+Matrix.from([[1, 2], [3]]);               // throws RangeError: All matrix rows must have the same length
+a.mul(Matrix.from([[1, 2, 3]]));          // throws RangeError: Cannot multiply a 2x2 matrix by a 1x3 matrix
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -408,6 +447,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:diff expression [wrt var]` | Print the derivative with respect to `x`, or to `var` |
 | `:integrate expression from a to b` | Numeric integral over `x` (`a` and `b` are single tokens, e.g. `0`, `-2`, `p`) |
 | `:roots expression [from a to b]` | Roots in `x` (default range -100 to 100) |
+| `:matrix op A [B]` | Exact matrix operation: `det`, `trace`, `rank`, `transpose`, `inv`, `rref` take one matrix; `add`, `sub`, `mul` (matrix or number), `solve`, `pow` (integer) take two. Matrices are written inline as `[[1,2],[3,4]]` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -543,6 +583,29 @@ EOF
 * sin(x)   o cos(x)
 ```
 
+Exact matrices with `:matrix` (results are fractions; errors go to stderr):
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:matrix det [[1, 2], [3, 4]]
+:matrix inv [[4,7],[2,6]]
+:matrix mul [[1,2],[3,4]] 1/2
+:matrix pow [[1,1],[1,0]] 10
+:matrix solve [[2,1],[1,3]] [[3],[5]]
+:matrix inv [[1,2],[2,4]]
+EOF
+-2
+[  3/5  -7/10 ]
+[ -1/5    2/5 ]
+[ 1/2  1 ]
+[ 3/2  2 ]
+[ 89  55 ]
+[ 55  34 ]
+[ 4/5 ]
+[ 7/5 ]
+error: Matrix is singular
+```
+
 Exact mode:
 
 ```
@@ -599,6 +662,7 @@ Commands:
   :integrate e from a to b   integral of e (in x) from a to b
   :roots e [from a to b]     roots of e (in x); default range -100 to 100
   :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several
+  :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]
   :help            show this help
   :quit            exit
 Options (on the command line):

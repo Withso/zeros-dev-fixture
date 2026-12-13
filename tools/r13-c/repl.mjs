@@ -7,7 +7,8 @@
 //   !! / !n             repeat the previous line / history entry n
 //   :vars :history :fmt <expr> :diff <expr> [wrt <var>]
 //   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>]
-//   :plot <expr>[; <expr> ...] [from <a> to <b>] :help :quit
+//   :plot <expr>[; <expr> ...] [from <a> to <b>]
+//   :matrix <op> <matrix> [<matrix|number>] :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -26,6 +27,7 @@ import {
   roots,
   plot,
   Fraction,
+  Matrix,
 } from './calc.mjs';
 
 const HELP = [
@@ -42,11 +44,44 @@ const HELP = [
   '  :integrate e from a to b   integral of e (in x) from a to b',
   '  :roots e [from a to b]     roots of e (in x); default range -100 to 100',
   '  :plot e [from a to b]      ASCII plot of e (in x), default -10 to 10; use ; for several',
+  '  :matrix op A [B]           exact matrix op, e.g. :matrix inv [[1,2],[3,4]]',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
   '  --exact          exact rational arithmetic: 0.1 + 0.2 is 3/10',
 ];
+
+// Exact matrix operations for `:matrix <op> A [B]`: [operand count, implementation].
+const MATRIX_OPS = {
+  det: [1, (a) => a.determinant()],
+  trace: [1, (a) => a.trace()],
+  rank: [1, (a) => a.rank()],
+  transpose: [1, (a) => a.transpose()],
+  inv: [1, (a) => a.inverse()],
+  rref: [1, (a) => a.rref()],
+  add: [2, (a, b) => a.add(Matrix.parse(b))],
+  sub: [2, (a, b) => a.sub(Matrix.parse(b))],
+  mul: [2, (a, b) => a.mul(b.startsWith('[') ? Matrix.parse(b) : b)],
+  solve: [2, (a, b) => a.solve(Matrix.parse(b))],
+  pow: [
+    2,
+    (a, n) => {
+      if (!/^[+-]?\d+$/.test(n)) throw new Error(`exponent must be an integer, got "${n}"`);
+      return a.pow(BigInt(n));
+    },
+  ],
+};
+
+function runMatrix(op, operands) {
+  const spec = Object.hasOwn(MATRIX_OPS, op) ? MATRIX_OPS[op] : undefined;
+  if (!spec) throw new Error(`unknown matrix operation "${op}" (${Object.keys(MATRIX_OPS).join(', ')})`);
+  const [count, fn] = spec;
+  if (operands.length !== count) {
+    throw new Error(`"${op}" needs ${count} operand${count === 1 ? '' : 's'}, got ${operands.length}`);
+  }
+  const result = fn(Matrix.parse(operands[0]), ...operands.slice(1));
+  return result instanceof Matrix ? result.pretty() : String(result);
+}
 
 const RANGE = /^(.*?)\s+from\s+(\S+)\s+to\s+(\S+)$/s;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
@@ -182,6 +217,19 @@ export function createSession({ exact = false } = {}) {
             const span = range ? { from: bound(range[2]), to: bound(range[3]) } : {};
             const exprs = exprText.split(';').map((e) => e.trim());
             out.push(...plot(exprs, { vars, functions: calc.functions, ...span }).split('\n'));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':matrix': {
+          const [op, ...operands] = [...line.slice(':matrix'.length).matchAll(/\[\[.*?\]\]|\S+/g)].map((m) => m[0]);
+          if (op === undefined) {
+            err.push('error: usage: :matrix <op> <matrix> [<matrix|number>]');
+            break;
+          }
+          try {
+            out.push(...runMatrix(op, operands).split('\n'));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
