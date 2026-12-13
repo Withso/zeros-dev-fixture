@@ -20,6 +20,14 @@
 import { CalcError } from './errors.mjs';
 import { tokenize } from './lexer.mjs';
 
+// The literal's source text rides along as a non-enumerable `raw` property, so the
+// AST still compares equal to { type: 'num', value } but exact mode can read it.
+function numNode(token) {
+  const node = { type: 'num', value: token.value };
+  Object.defineProperty(node, 'raw', { value: token.raw });
+  return node;
+}
+
 function describe(token) {
   return token.type === 'eof' ? 'end of input' : `"${token.value}" at position ${token.pos}`;
 }
@@ -96,7 +104,7 @@ function parseTokens(tokens, start = 0) {
 
   function parsePrimary() {
     const token = next();
-    if (token.type === 'number') return { type: 'num', value: token.value };
+    if (token.type === 'number') return numNode(token);
     if (token.type === 'ident') {
       return peek().type === 'lparen' ? parseCall(token.value) : { type: 'var', name: token.value };
     }

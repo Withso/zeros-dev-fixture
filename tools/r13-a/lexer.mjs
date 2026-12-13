@@ -2,6 +2,7 @@
 //
 // Token: { type, value, pos } where type is one of
 //   number, ident, op (+ - * / ^), lparen, rparen, comma, assign (=), eof.
+// Number tokens also carry `raw`, the literal's source text (used by exact mode).
 // The list always ends with an 'eof' token.
 
 import { CalcError } from './errors.mjs';
@@ -30,7 +31,7 @@ export function tokenize(src) {
     }
     const num = matchAt(NUMBER_RE, src, pos);
     if (num !== null) {
-      tokens.push({ type: 'number', value: Number(num), pos });
+      tokens.push({ type: 'number', value: Number(num), pos, raw: num });
       pos += num.length;
       continue;
     }

@@ -7,13 +7,16 @@
 //   !! / !n          re-run the previous / n-th history entry
 //   :help :vars :history :quit
 //
+// Start with --exact for exact rational arithmetic: results are fractions such as
+// 1/3 instead of rounded floating point numbers.
+//
 // Results go to stdout, errors to stderr. The prompt and banner are only shown
 // when stdin is a terminal, so piped input produces clean output.
 
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { Calculator, BUILTIN_FUNCTIONS, CalcError, evaluate, parse, parseStatement } from './calc.mjs';
+import { Calculator, BUILTIN_FUNCTIONS, CalcError, Fraction, evaluate, parse, parseStatement } from './calc.mjs';
 
 const ASSIGN_RE = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/s;
 const RECALL_RE = /^!(?:!|\d+)$/;
@@ -24,6 +27,7 @@ const HELP = [
   '  f(x) = x * 2      define a function; call it as f(4)',
   `  ${BUILTIN_FUNCTIONS.join(' ')}   built-in functions (min and max take any number of arguments)`,
   '  !!  !n            re-run the previous / n-th history entry',
+  'Start with --exact for exact fractions (1/3 + 1/6 = 1/2); sin, cos and sqrt then need exact results.',
   'Commands:',
   '  :help             show this help',
   '  :vars             list variables and functions',
@@ -32,13 +36,14 @@ const HELP = [
 ];
 
 function format(value) {
+  if (value instanceof Fraction) return String(value);
   // Trim floating point noise for display (0.1 + 0.2 -> 0.3); ans keeps the exact value.
   return String(Number(value.toPrecision(12)));
 }
 
 export class Repl {
-  constructor() {
-    this.calculator = new Calculator(Object.create(null));
+  constructor({ exact = false } = {}) {
+    this.calculator = new Calculator(Object.create(null), { exact });
     this.history = [];
   }
 
@@ -77,7 +82,7 @@ export class Repl {
       if (assign) {
         const [, name, rhs] = assign;
         if (name === 'ans') throw new CalcError('"ans" is read-only');
-        const value = evaluate(parse(rhs), vars, functions);
+        const value = evaluate(parse(rhs), vars, functions, { exact: this.calculator.exact });
         vars[name] = value;
         vars.ans = value;
         out.push(`${name} = ${format(value)}`);
@@ -89,7 +94,7 @@ export class Repl {
         out.push(`defined ${statement.name}(${statement.params.join(', ')})`);
         return;
       }
-      const value = evaluate(statement, vars, functions);
+      const value = evaluate(statement, vars, functions, { exact: this.calculator.exact });
       vars.ans = value;
       out.push(format(value));
     } catch (error) {
@@ -128,8 +133,16 @@ export class Repl {
 }
 
 function main() {
+  const args = process.argv.slice(2);
+  const unknown = args.find((arg) => arg !== '--exact');
+  if (unknown !== undefined) {
+    console.error(`error: unknown option ${JSON.stringify(unknown)}`);
+    console.error('usage: node repl.mjs [--exact]');
+    process.exit(1);
+  }
+  const exact = args.includes('--exact');
   const tty = Boolean(process.stdin.isTTY);
-  const repl = new Repl();
+  const repl = new Repl({ exact });
   const rl = createInterface({
     input: process.stdin,
     output: tty ? process.stdout : undefined,
@@ -138,7 +151,7 @@ function main() {
   let done = false;
 
   if (tty) {
-    console.log('calc REPL: :help for help, :quit to exit');
+    console.log(`calc REPL${exact ? ' (exact mode)' : ''}: :help for help, :quit to exit`);
     rl.prompt();
   }
   rl.on('line', (line) => {

@@ -3,7 +3,9 @@
 //   lexer.mjs      source text -> tokens        (tokenize)
 //   parser.mjs     tokens -> AST                (parse, parseStatement)
 //   evaluator.mjs  AST -> number                (evaluate, BUILTIN_FUNCTIONS)
-//   errors.mjs     CalcError, shared by all three
+//   exact.mjs      exact rational arithmetic for the evaluator (options.exact)
+//   fraction.mjs   the Fraction class (BigInt numerator and denominator)
+//   errors.mjs     CalcError, shared by the stages
 // calc.mjs re-exports their public API and adds calc() and Calculator, which
 // combine the stages.
 
@@ -11,26 +13,32 @@ import { CalcError } from './errors.mjs';
 import { tokenize } from './lexer.mjs';
 import { parse, parseStatement } from './parser.mjs';
 import { BUILTIN_FUNCTIONS, evaluate, isBuiltin } from './evaluator.mjs';
+import { Fraction } from './fraction.mjs';
 
-export { CalcError, tokenize, parse, parseStatement, evaluate, BUILTIN_FUNCTIONS };
+export { CalcError, Fraction, tokenize, parse, parseStatement, evaluate, BUILTIN_FUNCTIONS };
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** Parses and evaluates an expression in one step. */
-export function calc(src, vars = {}, funcs = {}) {
-  return evaluate(parse(src), vars, funcs);
+/** Parses and evaluates an expression in one step. Pass { exact: true } for Fraction results. */
+export function calc(src, vars = {}, funcs = {}, options = {}) {
+  return evaluate(parse(src), vars, funcs, options);
 }
 
 /**
  * Holds variables and user-defined functions across statements.
  * run() returns the value of an expression, or undefined for a definition.
+ * With { exact: true } every result is a Fraction.
  */
 export class Calculator {
-  constructor(vars = {}) {
+  constructor(vars = {}, options = {}) {
     if (vars === null || typeof vars !== 'object') {
       throw new TypeError('Expected variables to be an object');
     }
+    if (options === null || typeof options !== 'object') {
+      throw new TypeError('Expected options to be an object');
+    }
     this.vars = vars;
+    this.exact = Boolean(options.exact);
     this.functions = Object.create(null);
   }
 
@@ -58,6 +66,6 @@ export class Calculator {
       this.define(statement.name, statement.params, statement.body);
       return undefined;
     }
-    return evaluate(statement, this.vars, this.functions);
+    return evaluate(statement, this.vars, this.functions, { exact: this.exact });
   }
 }
