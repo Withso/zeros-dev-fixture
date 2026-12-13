@@ -6,7 +6,7 @@
 // numeric.mjs for integration and root finding, plot.mjs for ASCII plots, matrix.mjs for exact matrices,
 // units.mjs for unit conversion,
 // numtheory.mjs for primes, factoring and modular arithmetic,
-// polynomial.mjs for exact polynomials,
+// polynomial.mjs for exact polynomials, regression.mjs for exact least-squares fits,
 // complex.mjs for exact complex numbers) and are re-exported here unchanged.
 
 import { parse } from './parser.mjs';
@@ -27,6 +27,7 @@ export { Unit, Quantity, UnitError, convert, dimensionName } from './units.mjs';
 export * as numtheory from './numtheory.mjs';
 export { Polynomial, PolynomialError } from './polynomial.mjs';
 export { Complex, evaluateComplex, calculateComplex } from './complex.mjs';
+export { fit, Fit, RegressionError, parsePoints, covariance, correlation, correlationSquared, meanOf } from './regression.mjs';
 
 export function calculate(source, vars = {}, functions = new Map()) {
   return evaluate(parse(source), vars, functions);

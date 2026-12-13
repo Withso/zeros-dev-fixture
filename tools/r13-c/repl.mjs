@@ -12,7 +12,9 @@
 //   :convert <number> <unit> to <unit>
 //   :factor <n> :gcd <a> <b> ... :lcm <a> <b> ...
 //   :poly <op> <polynomial>[; <polynomial>]
-//   :complex <expression> :help :quit
+//   :complex <expression>
+//   :fit [degree <n>] <x,y; x,y; ...> [at <x>]
+//   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -36,6 +38,8 @@ import {
   numtheory,
   Polynomial,
   evaluateComplex,
+  fit,
+  parsePoints,
 } from './calc.mjs';
 
 const HELP = [
@@ -57,6 +61,7 @@ const HELP = [
   '  :factor n                  prime factorization of an integer (any size)',
   '  :poly op p                 exact polynomials: expand factor roots diff int eval gcd div',
   '  :complex expr              exact complex arithmetic; i is the imaginary unit',
+  '  :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -86,6 +91,29 @@ const MATRIX_OPS = {
 };
 
 // Exact polynomial operations for `:poly <op> <polynomial>[; <polynomial>]`.
+// ":fit [degree n] x,y; x,y; ... [at x]": exact least-squares polynomial fit.
+function runFit(arg) {
+  let rest = arg;
+  let degree = 1;
+  const d = /^degree\s+(\S+)\s*/.exec(rest);
+  if (d) {
+    degree = Number(d[1]);
+    rest = rest.slice(d[0].length);
+  }
+  let at = null;
+  const a = /\s+at\s+(\S+)$/.exec(rest);
+  if (a) {
+    at = a[1];
+    rest = rest.slice(0, a.index);
+  }
+  if (rest.trim() === '') throw new Error('usage: :fit [degree <n>] <x,y; x,y; ...> [at <x>]');
+  const result = fit(parsePoints(rest), degree);
+  const r2 = result.rSquared;
+  const lines = [result.toString(), `r^2 = ${r2.isInteger ? r2 : `${r2} (${Number(r2.toNumber().toPrecision(6))})`}`];
+  if (at !== null) lines.push(`at ${at}: ${result.predict(at)}`);
+  return lines;
+}
+
 function runPoly(op, arg) {
   const P = (text) => Polynomial.parse(text);
   const pair = () => {
@@ -326,6 +354,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':fit': {
+          try {
+            out.push(...runFit(line.slice(':fit'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

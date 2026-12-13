@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `regression.mjs` | Exact least-squares `fit` (any degree up to 20), `covariance`, `correlation`, `parsePoints` |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -631,6 +632,51 @@ calculateComplex('(1+i)^100000000');  // throws CalcEvalError: Result is too lar
 Complex.parse('1 +');                 // throws SyntaxError: Invalid complex number "1 +"
 ```
 
+## Regression (`regression.mjs`)
+
+```js
+import { fit, parsePoints, covariance, correlation } from './calc.mjs';
+```
+
+`fit(points, degree = 1)` finds the least-squares polynomial through `[x, y]` pairs (numbers,
+decimals, fractions or text) by solving the normal equations with exact fractions, so there is
+no rounding: points on a line give that line back with `r^2 = 1`. The result is an immutable
+`Fit` with `coefficients` (`Fraction`s, constant term first), `polynomial` (a `Polynomial`),
+`sse`, `sst` and `rSquared` (all exact), `predict(x)`, `residuals()` and `toString()`.
+Degrees from 0 to 20 are supported, with at most 10,000 points.
+
+```js
+const f = fit([[1, 2], [2, 4], [3, 7], [4, 8]]);
+f.toString();                   // => "y = (21/10)*x"
+f.rSquared.toString();          // => "63/65"
+f.sse.toString();               // => "7/10"
+f.predict(10).toString();       // => "21"
+f.residuals().map(String);      // => ["-1/10","-1/5","7/10","-2/5"]
+fit([[-1, 6], [0, 2], [1, 0], [2, 0]], 2).toString();   // => "y = x^2 - 3*x + 2"
+fit(parsePoints('0,1; 1,3; 2,5')).toString();           // => "y = 2*x + 1"
+```
+
+`parsePoints(text)` reads `1,2; 2,4`, `(1, 2) (2, 4)` or one `x y` pair per line.
+`covariance(xs, ys, { sample })` is exact (population by default), `correlationSquared` is
+exact, and `correlation` returns the Pearson coefficient as a double.
+
+```js
+covariance([1, 2, 3], [2, 4, 6]).toString();                     // => "4/3"
+covariance([1, 2, 3], [2, 4, 6], { sample: true }).toString();   // => "2"
+correlation([1, 2, 3, 4], [9, 7, 5, 3]);                         // => -1
+```
+
+Problems with the data are a `RegressionError`; bad arguments are `RangeError` or `TypeError`,
+and unreadable text is a `SyntaxError`:
+
+```js
+fit([[1, 1], [1, 2]]);                 // throws RegressionError: A degree 1 fit needs at least 2 distinct x values
+fit([[1, 1], [2, 2]], 21);             // throws RangeError: degree must be an integer from 0 to 20
+correlation([1, 2, 3], [4, 4, 4]);     // throws RegressionError: The correlation is undefined when a series is constant
+covariance([1, 2], [1]);               // throws RegressionError: xs has 2 values but ys has 1
+parsePoints('1,2; 3');                 // throws SyntaxError: Invalid point "3" (expected "x, y")
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -661,6 +707,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:gcd a b ...` / `:lcm a b ...` | Greatest common divisor / least common multiple of two or more integers |
 | `:poly op p` | Exact polynomial operation: `expand`, `factor`, `roots`, `diff`, `int` take a polynomial; `eval p at x`; `gcd` and `div` take two separated by `;` |
 | `:complex expr` | Exact complex arithmetic (Gaussian rationals); `i` is the imaginary unit, `sqrt` is exact when the root is a Gaussian rational, `f(z) = ...` defines functions, plus `conj`, `re`, `im`, `norm` |
+| `:fit [degree n] x,y; x,y; ... [at x]` | Exact least-squares fit (default degree 1): prints the equation and `r^2`, plus the exact prediction at `x` if given |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -910,6 +957,31 @@ defined f(z)
 error: sqrt(2) is not a Gaussian rational
 ```
 
+Least-squares fits with `:fit`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:fit 1,2; 2,4; 3,7; 4,8
+:fit 0,1; 1,3; 2,5 at 10
+:fit degree 2 1,1; 2,4; 3,9 at 10
+:fit degree 0 1,2; 2,4; 3,9
+:fit 1,1; 1,2
+:fit 1,2; 3
+EOF
+y = (21/10)*x
+r^2 = 63/65 (0.969231)
+y = 2*x + 1
+r^2 = 1
+at 10: 21
+y = x^2
+r^2 = 1
+at 10: 100
+y = 5
+r^2 = 0
+error: A degree 1 fit needs at least 2 distinct x values
+error: Invalid point "3" (expected "x, y")
+```
+
 Exact mode:
 
 ```
@@ -971,6 +1043,7 @@ Commands:
   :factor n                  prime factorization of an integer (any size)
   :poly op p                 exact polynomials: expand factor roots diff int eval gcd div
   :complex expr              exact complex arithmetic; i is the imaginary unit
+  :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit
