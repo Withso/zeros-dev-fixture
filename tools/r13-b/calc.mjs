@@ -8,6 +8,7 @@
 //   derive.mjs     simplify / differentiate  AST    -> AST
 //   numeric.mjs    compile / integrate / solve / table  numeric analysis
 //   matrix.mjs     Matrix: exact matrix arithmetic, determinant, inverse, solve
+//   complex.mjs    Complex numbers, quadraticRoots
 //   units.mjs      convert / convertExact / parseUnit: exact unit conversion
 //
 // plus `calculate` (all three in one call) and `Calculator` (state: variables
@@ -34,6 +35,7 @@ export {
 } from './evaluator.mjs';
 export { Fraction } from './fraction.mjs';
 export { MAX_MATRIX_SIZE, Matrix, MatrixError } from './matrix.mjs';
+export { Complex, ComplexError, quadraticRoots } from './complex.mjs';
 export {
   UNIT_PREFIXES,
   UnitError,

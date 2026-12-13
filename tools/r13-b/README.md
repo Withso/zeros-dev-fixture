@@ -13,6 +13,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
 | `numeric.mjs` | Numeric analysis: `compile`, `integrate`, `bisect`, `newton`, `solve`, `table`, `freeVariables`, `NumericError` |
 | `matrix.mjs` | Exact matrix arithmetic: `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` |
+| `complex.mjs` | Complex numbers: `Complex`, `ComplexError`, `quadraticRoots` |
 | `units.mjs` | Exact unit conversion: `convert`, `convertExact`, `convertQuantity`, `parseUnit`, `UnitError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `covariance`, `correlation`, `linearRegression`, `zScores` |
@@ -711,6 +712,60 @@ Error: Cannot convert 'm' to 's' (length vs time)
 12
 ```
 
+## Complex numbers
+
+`Complex` (in `complex.mjs`, also exported from `calc.mjs`) is an immutable complex number with double-precision `re` and `im` parts. It is a library class; the calculator language itself has no complex values.
+
+| Member | Result |
+| --- | --- |
+| `new Complex(re, im = 0)` | the parts must be finite numbers (`-0` becomes `0`) |
+| `Complex.parse(text)`, `Complex.from(value)` | from `'3+4i'`, `'-2i'`, `'i'`, `'1.5'`, `'1e3-2.5e-1i'` (`j` works as well as `i`; spaces may surround `+`/`-` and precede the `i`), or from a number or a `Complex` |
+| `Complex.polar(r, theta)` | `r * (cos theta + i sin theta)` |
+| `add`, `sub`, `mul`, `div`, `neg`, `conj` | arithmetic; operands may be a `Complex`, a number or a string |
+| `abs()`, `arg()` | modulus; argument in `(-pi, pi]` |
+| `exp()`, `ln()`, `sqrt()` | principal values (`sqrt` has a non-negative real part) |
+| `pow(w)` | an integer exponent is exact repeated multiplication (negative allowed); any other real or complex exponent is the principal `exp(w * ln z)` |
+| `nthRoots(n)` | all `n` roots, the principal one first, counter-clockwise |
+| `equals(other, tolerance = 0)`, `isReal()` | comparison; `equals` needs another `Complex` |
+| `toString()`, `format(digits = 12)` | `toString` is the shortest text that `parse` reads back exactly; `format` rounds to `digits` significant digits and shows a part that is only rounding noise next to the other (smaller than `|z| * 10^-digits`) as 0 |
+| `quadraticRoots(a, b, c)` | both roots of `a*x^2 + b*x + c` for real coefficients: two real roots in descending order, or a conjugate pair with the positive imaginary part first; computed without cancellation, so `x^2 - 1e8*x + 1` keeps its small root |
+
+Division by zero, `ln(0)`, `0` to a negative power (or to a power whose real part is not positive) and any result that is not finite are a `ComplexError` (a `CalcError`). The wrong JavaScript type is a `TypeError`, text that is not a complex number a `SyntaxError`, and a bad `digits` or root count a `RangeError`. `0^0` is `1`.
+
+```js
+import { Complex, ComplexError, quadraticRoots } from './calc.mjs'
+
+const z = new Complex(3, 4)
+String(z) // => '3+4i'
+z.abs() // => 5
+String(z.conj()) // => '3-4i'
+String(z.mul('1+2i')) // => '-5+10i'
+String(new Complex(1, 2).div(z)) // => '0.44+0.08i'
+String(new Complex(0, 1).pow(2)) // => '-1'
+String(new Complex(1, 1).pow(8)) // => '16'
+String(new Complex(1, 2).pow(3)) // => '-11-2i'
+String(new Complex(1, 1).pow(-2)) // => '-0.5i'
+String(new Complex(-4).sqrt()) // => '2i'
+String(new Complex(3, 4).sqrt()) // => '2+i'
+Complex.parse('-2.5i').im // => -2.5
+Complex.parse(' 3 + 4 j ').re // => 3
+Complex.polar(2, Math.PI / 2).format() // => '2i'
+new Complex(0, Math.PI).exp().format() // => '-1'
+new Complex(-1).ln().format(6) // => '3.14159i'
+new Complex(0, 1).pow(new Complex(0, 1)).format(6) // => '0.20788'
+new Complex(1).nthRoots(4).map((root) => root.format(6)) // => ['1', 'i', '-1', '-i']
+new Complex(1, 2).equals(new Complex(1.0001, 2), 0.001) // => true
+quadraticRoots(1, -3, 2).map(String) // => ['2', '1']
+quadraticRoots(1, 2, 5).map(String) // => ['-1+2i', '-1-2i']
+quadraticRoots(1, 0, 1).map(String) // => ['i', '-i']
+new Complex(1).div(0) // throws ComplexError
+new Complex(0).ln() // throws ComplexError
+Complex.parse('2 3') // throws SyntaxError
+quadraticRoots(0, 1, 1) // throws ComplexError
+```
+
+Floating-point rounding applies, except for integer powers and the field operations on small integer parts: `Complex.polar(1, Math.PI)` is `-1+1.2246467991473532e-16i`, which `format()` shows as `-1`.
+
 ## Library API
 
 `calc.mjs` exports:
@@ -727,6 +782,7 @@ Error: Cannot convert 'm' to 's' (length vs time)
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
 | `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` | exact matrices (see "Matrices") |
+| `Complex`, `ComplexError`, `quadraticRoots` | complex numbers (see "Complex numbers") |
 | `convert`, `convertExact`, `convertQuantity`, `parseQuantity`, `parseUnit`, `dimensionOf`, `listUnits`, `UNIT_PREFIXES`, `UnitError` | unit conversion (see "Units") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `CONSTANTS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
