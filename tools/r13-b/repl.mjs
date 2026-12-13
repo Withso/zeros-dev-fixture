@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // An interactive REPL over calc.mjs.
 //
-//   node tools/r13-b/repl.mjs
+//   node tools/r13-b/repl.mjs            floating-point arithmetic
+//   node tools/r13-b/repl.mjs --exact    exact rational arithmetic
 //
 // Each line is a calculator statement (see calc.mjs) or a command starting
 // with ':'. Results go to stdout, errors to stderr. Prompts and the banner are
@@ -15,6 +16,10 @@
 //   !!   !<n>          re-run the previous / n-th history entry
 //
 // Commands: :help  :vars  :funcs  :history  :quit (or :q, :exit)
+//
+// With --exact every value is a fraction (BigInt numerator and denominator):
+// 0.1 + 0.2 is exactly 3/10, 1/3 stays 1/3. Non-integer results are shown with
+// a decimal approximation, e.g. `1/3 ≈ 0.333333333333`.
 
 import { realpathSync } from 'node:fs';
 import readline from 'node:readline';
@@ -35,6 +40,13 @@ export const HELP = [
   '  :funcs              list user-defined functions',
   '  :history            list previous inputs',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
+  'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
+];
+
+export const USAGE = [
+  'Usage: node repl.mjs [--exact] [--help]',
+  '  --exact   exact rational arithmetic (fractions) instead of floating point',
+  '  --help    show this message',
 ];
 
 class ReplError extends Error {}
@@ -45,21 +57,31 @@ export function formatNumber(value) {
 }
 
 /**
+ * Format an exact result: an integer as is, any other fraction followed by its
+ * decimal approximation ("1/3 ≈ 0.333333333333").
+ */
+export function formatFraction(value) {
+  return value.isInteger() ? String(value) : `${value} ≈ ${formatNumber(value.toNumber())}`;
+}
+
+/**
  * Create a REPL session. `handle(line)` processes one input line and returns
  * `{ out, err, quit }`: lines for stdout, lines for stderr, and whether the
- * user asked to quit.
+ * user asked to quit. With `{ exact: true }` the session does exact rational
+ * arithmetic.
  */
-export function createSession() {
-  const calc = new Calculator();
+export function createSession({ exact = false } = {}) {
+  const calc = new Calculator({}, { exact });
+  const format = exact ? formatFraction : formatNumber;
   const history = [];
   const sources = new Map(); // function name -> definition text
 
   function evaluateExpression(text) {
-    const ast = parse(text);
+    const ast = parse(text, { exact });
     if (ast.type === 'def') {
       throw new EvaluationError('A function definition cannot be used as a value');
     }
-    return evaluate(ast, calc.vars, calc.functions);
+    return evaluate(ast, calc.vars, calc.functions, { exact });
   }
 
   function expandHistory(line, out) {
@@ -85,19 +107,19 @@ export function createSession() {
       const [, name, expression] = assignment;
       const value = evaluateExpression(expression);
       calc.vars[name] = value;
-      out.push(`${name} = ${formatNumber(value)}`);
+      out.push(`${name} = ${format(value)}`);
       return;
     }
-    const ast = parse(line);
+    const ast = parse(line, { exact });
     if (ast.type === 'def') {
       calc.define(ast.name, ast.params, ast.body);
       sources.set(ast.name, line);
       out.push(`defined ${ast.name}(${ast.params.join(', ')})`);
       return;
     }
-    const value = evaluate(ast, calc.vars, calc.functions);
+    const value = evaluate(ast, calc.vars, calc.functions, { exact });
     calc.vars.ans = value;
-    out.push(formatNumber(value));
+    out.push(format(value));
   }
 
   // Returns true when the command asks to quit.
@@ -109,7 +131,7 @@ export function createSession() {
         return false;
       case 'vars': {
         const names = Object.keys(calc.vars).sort();
-        out.push(...(names.length > 0 ? names.map((k) => `${k} = ${formatNumber(calc.vars[k])}`) : ['(no variables)']));
+        out.push(...(names.length > 0 ? names.map((k) => `${k} = ${format(calc.vars[k])}`) : ['(no variables)']));
         return false;
       }
       case 'funcs': {
@@ -152,9 +174,30 @@ export function createSession() {
   return { handle };
 }
 
+/** Parse command-line flags: `{ exact, help }`, or `{ unknown }` for an unrecognised one. */
+export function parseArgs(argv) {
+  const options = { exact: false, help: false };
+  for (const arg of argv) {
+    if (arg === '--exact') options.exact = true;
+    else if (arg === '--help' || arg === '-h') options.help = true;
+    else return { unknown: arg };
+  }
+  return options;
+}
+
 async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.unknown !== undefined) {
+    process.stderr.write(`Unknown option '${args.unknown}'\n${USAGE.join('\n')}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (args.help) {
+    process.stdout.write(`${USAGE.join('\n')}\n`);
+    return;
+  }
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const session = createSession();
+  const session = createSession({ exact: args.exact });
   const rl = readline.createInterface({
     input: process.stdin,
     output: interactive ? process.stdout : undefined,
@@ -164,7 +207,7 @@ async function main() {
   });
 
   if (interactive) {
-    process.stdout.write('calc REPL: type :help for help, :quit to exit\n');
+    process.stdout.write(`calc REPL${args.exact ? ' (exact fractions)' : ''}: type :help for help, :quit to exit\n`);
     rl.prompt();
   }
   let quit = false;

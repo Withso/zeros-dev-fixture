@@ -29,14 +29,14 @@ export const MAX_DEPTH = 500;
 
 /**
  * Parse a string (or an array of tokens from `tokenize`) into an AST made of:
- *   { type: 'num', value }
+ *   { type: 'num', value }          // plus `text`, the literal as written, with `{ exact: true }`
  *   { type: 'var', name }
  *   { type: 'unary', op: '-', arg }
  *   { type: 'binary', op: '+' | '-' | '*' | '/' | '^', left, right }
  *   { type: 'call', name, args: [node, ...] }
  *   { type: 'def', name, params: [string, ...], body: node }   // `f(x) = ...`
  */
-export function parse(input) {
+export function parse(input, { exact = false } = {}) {
   const tokens = typeof input === 'string' ? tokenize(input) : input;
   if (!Array.isArray(tokens)) {
     throw new TypeError('input must be a string or an array of tokens');
@@ -166,7 +166,8 @@ export function parse(input) {
     switch (token.type) {
       case 'number':
         index++;
-        return { type: 'num', value: token.value };
+        // Exact evaluation reads the literal from its text, not from the double.
+        return exact ? { type: 'num', value: token.value, text: token.text } : { type: 'num', value: token.value };
       case 'ident': {
         index++;
         const open = peek();
