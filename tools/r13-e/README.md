@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `polynomial.mjs` | `toPolynomial`, `polyMultiply`, `polyDivide`, `polyRoots`, ...: polynomials as coefficient arrays, with real and complex roots |
 | `bases.mjs` | `toBase`, `fromBase`, `parseInteger`, `bitAnd`, `shiftLeft`, `popcount`, ...: number bases, two's complement and bitwise operations with BigInt |
 | `numtheory.mjs` | `gcd`, `lcm`, `factorial`, `binomial`, `fibonacci`, `modPow`, `isPrime`, `primeFactors`, ...: exact integer number theory with BigInt |
 | `matrix.mjs` | `parseMatrix`, `determinant`, `inverse`, `solveLinear`, `rank`, ...: matrices as arrays of rows |
@@ -474,6 +475,67 @@ parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, 
 convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
 ```
 
+### Polynomials
+
+`polynomial.mjs` works on polynomials in one variable stored as coefficient arrays, lowest degree first: `x^2 - 3*x + 2` is `[2, -3, 1]`. There are never trailing zero coefficients, and the zero polynomial is `[0]`. `toPolynomial(source, { variable = 'x', vars = {} })` expands an expression (text or a syntax tree). Anything that does not mention the variable is simply evaluated, so constants, other variables from `vars` and calls such as `sqrt(4)` all work; the variable itself may only appear in `+`, `-`, `*`, unary signs, division by a constant, and powers with a non-negative integer exponent of at most 100. The calculator has no implicit multiplication, so write `3*x`, not `3x`.
+
+```js
+import { toPolynomial, polyToString, polyEvaluate } from './calc.mjs';
+
+toPolynomial('x^2 - 3*x + 2')   // => [ 2, -3, 1 ]
+toPolynomial('(x + 1)^3')   // => [ 1, 3, 3, 1 ]
+toPolynomial('a*x^2 + sqrt(4)', { vars: { a: 3 } })   // => [ 2, 0, 3 ]
+toPolynomial('t^2 + 1', { variable: 't' })   // => [ 1, 0, 1 ]
+toPolynomial('x - x')   // => [ 0 ]
+polyToString([2, -3, 1])   // => 'x ^ 2 - 3 * x + 2'
+polyToString([-1, 0, 0, 2.5])   // => '2.5 * x ^ 3 - 1'
+polyEvaluate([2, -3, 1], 5)   // => 12
+```
+
+`polyToString(coefficients, { variable })` prints the canonical style used by the pretty-printer, and the text parses back to the same coefficients. `polyEvaluate` uses Horner's rule.
+
+Arithmetic on coefficient arrays: `polyAdd`, `polySubtract`, `polyMultiply` (degrees above 200 are refused), `polyDivide` (long division, returning `{ quotient, remainder }` with the remainder of lower degree than the divisor), `polyDerivative`, and `polyIntegral(coefficients, constant = 0)`. The functions never modify their arguments.
+
+```js
+import { polyAdd, polySubtract, polyMultiply, polyDivide, polyDerivative, polyIntegral } from './calc.mjs';
+
+polyAdd([1, 2], [3, 4, 5])   // => [ 4, 6, 5 ]
+polySubtract([1, 2, 3], [1, 2, 3])   // => [ 0 ]
+polyMultiply([1, 1], [-1, 1])   // => [ -1, 0, 1 ]
+polyDivide([1, 0, 1], [1, 1])   // => { quotient: [ -1, 1 ], remainder: [ 2 ] }
+polyDerivative([2, -3, 1])   // => [ -3, 2 ]
+polyIntegral([2, -3, 1])   // => [ 0, 2, -1.5, 0.3333333333333333 ]
+polyIntegral([1], 4)   // => [ 4, 1 ]
+```
+
+`polyRoots(coefficients)` returns every root, repeated by multiplicity, as `{ re, im }` objects sorted by real part and then imaginary part. Linear and quadratic polynomials use closed forms, roots at zero are found exactly, and higher degrees use Durand-Kerner iteration followed by Newton polishing. A part that is within rounding noise of zero relative to the other part is returned as `0`. Distinct roots are accurate to near machine precision; a root of multiplicity `m` is only accurate to about the `m`-th root of the machine epsilon (around 1e-5 for a triple root) and may come back with a tiny imaginary part. A non-zero constant has no roots (`[]`).
+
+```js
+import { polyRoots } from './calc.mjs';
+
+polyRoots([2, -3, 1])   // => [ { re: 1, im: 0 }, { re: 2, im: 0 } ]
+polyRoots([1, 0, 1])   // => [ { re: 0, im: -1 }, { re: 0, im: 1 } ]
+polyRoots([5, 2, 1])   // => [ { re: -1, im: -2 }, { re: -1, im: 2 } ]
+polyRoots([-1, 0, 0, 0, 1])   // => [ { re: -1, im: 0 }, { re: 0, im: -1 }, { re: 0, im: 1 }, { re: 1, im: 0 } ]
+polyRoots([0, 0, 1, -3])   // => [ { re: 0, im: 0 }, { re: 0, im: 0 }, { re: 0.3333333333333333, im: 0 } ]
+polyRoots([5])   // => []
+```
+
+An expression that is not a polynomial, a division by zero, the zero polynomial's roots, or a search that fails to converge throw `PolynomialError`, a `CalcError`. Syntax errors and an undefined variable in a constant part keep their usual `ParseError` and `EvaluationError`, and coefficient arrays that are not arrays of finite numbers throw `TypeError`.
+
+```js
+import { toPolynomial, polyDivide, polyRoots } from './calc.mjs';
+
+toPolynomial('sin(x)')   // throws PolynomialError: not a polynomial: function 'sin' of 'x'
+toPolynomial('x^x')   // throws PolynomialError: not a polynomial: the exponent contains 'x'
+toPolynomial('x^-1')   // throws PolynomialError: not a polynomial: the exponent must be a non-negative integer, got -1
+toPolynomial('1 / x')   // throws PolynomialError: not a polynomial: cannot divide by an expression containing 'x'
+toPolynomial('x^101')   // throws PolynomialError: exponent 101 is above 100
+toPolynomial('a * x')   // throws EvaluationError: undefined variable 'a'
+polyDivide([1, 2], [0])   // throws PolynomialError: division by the zero polynomial
+polyRoots([0])   // throws PolynomialError: every number is a root of the zero polynomial
+```
+
 ### Number bases and bitwise operations
 
 `bases.mjs` converts integers between bases and does bit arithmetic on exact integers. Like the number-theory functions it accepts numbers (safe integers) or BigInts and returns BigInts, except `toBase`, which returns text.
@@ -638,6 +700,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `MatrixError` | a matrix that is empty, ragged, the wrong shape for the operation, or singular, or text that is not a matrix |
 | `NumberTheoryError` | a number-theory function got a value it does not support: negative, over a limit, a number beyond the safe integer range, or no modular inverse |
 | `BaseError` | a `bases.mjs` function got text that is not a number in the base, a base, width or shift count out of range, or a negative argument where none is allowed |
+| `PolynomialError` | an expression that is not a polynomial, division by the zero polynomial, roots of the zero polynomial, or a root search that did not converge |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -680,6 +743,9 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
 | `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
 | `:units` | list the known units by kind; `*` marks those that take SI prefixes |
+| `:poly EXPR` | expand `EXPR` as a polynomial in `x` and print it in canonical form (see Polynomials); assigned variables act as constants |
+| `:roots EXPR` | every root of the polynomial `EXPR` in `x`, complex ones as `a + bi`, comma-separated |
+| `:polydiv A by B` | divide polynomial `A` by `B`; prints the quotient and the remainder |
 | `:hex N`, `:bin N`, `:oct N`, `:dec N` | show an integer in another base (`:hex 255` prints `0xff`); `N` is a `0x`, `0b` or `0o` literal, digits or an expression (see Number bases and bitwise operations) |
 | `:factor N` | prime factorization, e.g. `2^3 * 3^2 * 5`; `N` is digits, a `0x`/`0b`/`0o` literal or an expression, below 2^64 (see Number theory) |
 | `:prime N` | say whether `N` is prime |
@@ -941,4 +1007,24 @@ k = 3
 0x10000000000000000
 error: '2' is not a digit in base 2
 error: '1.5' is not an integer
+```
+
+### Polynomials from the REPL
+
+The expressions are polynomials in `x`; assigned variables act as constants (also in `--exact` mode, where the arithmetic is still floating point), and results are rounded to 12 significant digits. The commands do not change `ans`.
+
+```sh
+$ printf 'k = 3\n:poly (x+1)^3\n:poly k*x^2 - k\n:roots x^2 - 3*x + 2\n:roots x^2 + 1\n:roots x^2 + 2*x + 5\n:roots x^4 - 1\n:roots 5\n:polydiv x^2 + 1 by x + 1\n:poly sin(x)\n:roots 0\n' | node tools/r13-e/repl.mjs 2>&1
+k = 3
+x ^ 3 + 3 * x ^ 2 + 3 * x + 1
+3 * x ^ 2 - 3
+1, 2
+-i, i
+-1 - 2i, -1 + 2i
+-1, -i, i, 1
+(no roots)
+quotient: x - 1
+remainder: 2
+error: not a polynomial: function 'sin' of 'x'
+error: every number is a root of the zero polynomial
 ```

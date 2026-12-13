@@ -23,6 +23,10 @@ import {
   findRoots,
   plot,
   convertQuantity,
+  toPolynomial,
+  polyToString,
+  polyDivide,
+  polyRoots,
   toBase,
   parseInteger,
   gcd,
@@ -62,6 +66,8 @@ const helpLines = (exact) => [
   '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
   '  :units           list the known units',
   '  :factor N        prime factorization, e.g. :factor 360 -> 2^3 * 3^2 * 5; :prime N tests primality (N below 2^64)',
+  '  :poly EXPR       expand EXPR as a polynomial in x; :roots EXPR lists all its roots, complex ones too',
+  '  :polydiv A by B  divide polynomials, e.g. :polydiv x^2 - 1 by x - 1',
   '  :hex N | :bin N | :oct N | :dec N   show an integer in another base; N may be 0xff, 0b1010, 0o17, digits or an expression',
   '  :gcd A, B, ...   greatest common divisor; :lcm A, B, ... least common multiple',
   '  :det M | :inv M | :transpose M | :rank M   matrix operations, e.g. :det [1, 2; 3, 4]',
@@ -138,6 +144,33 @@ function integerReader(numericVars, functions) {
   };
 }
 
+// :poly expands an expression in x into a polynomial, :polydiv divides two of them and :roots lists
+// every root, complex ones included. Assigned variables act as constants.
+function polynomialCommands(numericVars) {
+  const read = (text) => toPolynomial(text, { vars: numericVars() });
+  const number = (n) => String(Number(n.toPrecision(12)) + 0);
+  const root = ({ re, im }) => {
+    if (im === 0) return number(re);
+    const size = number(Math.abs(im));
+    const imaginary = size === '1' ? 'i' : `${size}i`;
+    if (re === 0) return im < 0 ? `-${imaginary}` : imaginary;
+    return `${number(re)} ${im < 0 ? '-' : '+'} ${imaginary}`;
+  };
+  return {
+    poly: (source) => polyToString(read(source)),
+    roots: (source) => {
+      const roots = polyRoots(read(source));
+      return roots.length === 0 ? '(no roots)' : roots.map(root).join(', ');
+    },
+    polydiv: (source) => {
+      const parts = /^(.*\S)\s+by\s+(.*\S)$/.exec(source);
+      if (!parts) throw new CalcError('expected "<polynomial> by <polynomial>", for example "x^2 - 1 by x - 1"');
+      const { quotient, remainder } = polyDivide(read(parts[1]), read(parts[2]));
+      return `quotient: ${polyToString(quotient)}\nremainder: ${polyToString(remainder)}`;
+    },
+  };
+}
+
 // :hex, :bin, :oct and :dec show one integer in another base.
 function baseCommands(integer) {
   const show = (base) => (source) => toBase(integer(source), base, { prefix: base !== 10 });
@@ -187,6 +220,7 @@ export function createSession({ exact = false } = {}) {
   const numericVars = () => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, typeof value === 'number' ? value : value.toNumber()]));
   const bound = (text) => calculate(text, numericVars(), functions);
   const matrix = matrixCommands(numericVars, functions);
+  const polynomials = polynomialCommands(numericVars);
   const integer = integerReader(numericVars, functions);
   const numbers = numberTheoryCommands(integer);
   const bases = baseCommands(integer);
@@ -315,6 +349,15 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':prime':
           textCommand(command, line, ':prime <integer>', numbers.prime, out, err);
+          break;
+        case ':poly':
+          textCommand(command, line, ':poly <expression in x>', polynomials.poly, out, err);
+          break;
+        case ':roots':
+          textCommand(command, line, ':roots <expression in x>', polynomials.roots, out, err);
+          break;
+        case ':polydiv':
+          textCommand(command, line, ':polydiv <polynomial> by <polynomial>', polynomials.polydiv, out, err);
           break;
         case ':hex':
           textCommand(command, line, ':hex <integer>', bases.hex, out, err);
