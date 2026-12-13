@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `logic.mjs` | Boolean logic: parsing, truth tables, equivalence, canonical forms, minimal sums of products (Quine-McCluskey) |
 | `interval.mjs` | Exact `Interval` arithmetic, rigorous `enclosure` of expressions, certified `refineRoot` and `isolateRoots` |
 | `linprog.mjs` | Exact linear programming: two-phase simplex over `Fraction`s (Bland's rule, no cycling) |
 | `combinatorics.mjs` | Lazy permutations, combinations and partitions; exact Stirling, Bell, Catalan numbers; permutation ranking |
@@ -843,6 +844,80 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Boolean logic
+
+Boolean expressions over named variables: parsing, evaluation, truth tables, equivalence checking and minimization. Variables are names (letters, digits and underscores, not starting with a digit); `1`/`true` and `0`/`false` are constants. Operators, from loosest to tightest:
+
+| Operator | Meaning | Also accepted |
+| --- | --- | --- |
+| `<->` | if and only if (left-associative) | `<=>` |
+| `->` | implies (right-associative: `a -> b -> c` is `a -> (b -> c)`) | `=>` |
+| `\|` | or | `or`, `\|\|` |
+| `^` | exclusive or | `xor` |
+| `&` | and | `and`, `&&` |
+| `!` | not | `not`, `~` |
+
+`parseLogic(text)` returns a tree of `{ type: 'var' | 'const' | 'not' | 'and' | 'or' | 'xor' | 'implies' | 'iff' }` nodes, and `unparseLogic(tree)` prints it back with the fewest parentheses that parse to the same tree. Every function below also accepts the text directly. Malformed input throws `CalcError`, naming what was expected and where.
+
+```js
+import { parseLogic, unparseLogic, evalLogic, logicVariables } from './calc.mjs';
+
+unparseLogic(parseLogic('a and not b or c'));          // => 'a & !b | c'
+unparseLogic(parseLogic('(a | b) & c'));               // => '(a | b) & c'
+unparseLogic(parseLogic('a -> (b -> c)'));             // => 'a -> b -> c'
+unparseLogic(parseLogic('(a -> b) -> c'));             // => '(a -> b) -> c'
+logicVariables('c & (a | c) -> b');                    // => ['c', 'a', 'b']
+evalLogic('a -> b', { a: true, b: false });            // => false
+evalLogic('a ^ b', { a: true, b: false });             // => true
+evalLogic('a & b', { a: true });                       // throws: Undefined variable "b"
+parseLogic('a &');                                     // throws: found the end of the input
+parseLogic('a # b');                                   // throws: Unexpected character "#" at position 2
+```
+
+`logicVariables(expr)` lists the names in order of first appearance. `evalLogic(expr, assignment)` evaluates under `{ name: boolean }` (truthy values count as true) and throws `CalcError` for a name with no value.
+
+### Truth tables, tautologies and equivalence
+
+`truthTable(expr, { variables })` returns `{ variables, rows }`, each row being `{ values, result }`. Rows run in binary order with the first variable varying slowest and false before true; `variables` fixes the order (and may add variables the expression does not use). Up to 16 variables are supported. `minterms(expr)` gives the row numbers where the expression is true.
+
+```js
+import { truthTable, minterms, isTautology, isContradiction, isSatisfiable, equivalent } from './calc.mjs';
+
+truthTable('a -> b').rows.map((r) => `${r.values.map(Number).join('')}=${Number(r.result)}`);   // => ['00=1', '01=1', '10=0', '11=1']
+minterms('a ^ b');                                     // => [1, 2]
+minterms('a | b', { variables: ['b', 'a'] });          // => [1, 2, 3]
+isTautology('((a -> b) -> a) -> a');                   // => true
+isContradiction('(a ^ b) & (a <-> b)');                // => true
+isSatisfiable('a & !a');                               // => false
+equivalent('!(a & b)', '!a | !b');                     // => true
+equivalent('a -> b', 'b -> a');                        // => false
+equivalent('a ^ b', '(a | b) & !(a & b)');             // => true
+truthTable('a & b', { variables: ['a'] });             // throws: leaves out b
+```
+
+`isTautology`, `isContradiction` and `isSatisfiable` check every row; `equivalent(a, b)` compares two expressions over the union of their variables.
+
+### Normal forms and minimization
+
+`toDNF` and `toCNF` give the canonical forms: one product of all the variables for each true row, or one clause of all the variables for each false row. `simplifyLogic` finds a minimal sum of products with the Quine-McCluskey algorithm followed by an exact minimum cover, so the result has the fewest products and, among those, the fewest literals. Constant results print as `1` or `0`. `toDNF`, `toCNF` and `simplifyLogic` support up to 10 variables and take `{ variables }` to fix the order; products are listed starting with those that fix the leading variables.
+
+```js
+import { toDNF, toCNF, simplifyLogic } from './calc.mjs';
+
+toDNF('a ^ b');                                        // => '(!a & b) | (a & !b)'
+toCNF('a ^ b');                                        // => '(a | b) & (!a | !b)'
+toCNF('a -> b');                                       // => '!a | b'
+simplifyLogic('a & b | a & !b');                       // => 'a'
+simplifyLogic('a | a & b');                            // => 'a'
+simplifyLogic('!(a & b)');                             // => '!a | !b'
+simplifyLogic('(a -> b) & (b -> a)');                  // => '!a & !b | a & b'
+simplifyLogic('a & b | !a & c | b & c');               // => '!a & c | a & b'
+simplifyLogic('a | !a');                               // => '1'
+simplifyLogic('!a&!b&!c&!d | !a&!b&!c&d | !a&!b&c&d | !a&b&!c&d | !a&b&c&d | a&!b&c&d | a&b&c&d');   // => '!a & !b & !c | !a & d | c & d'
+```
+
+The last example is a standard four-variable Karnaugh-map problem; the third example shows the consensus term `b & c` being dropped because the other two products already cover it.
 
 ## Interval arithmetic
 
