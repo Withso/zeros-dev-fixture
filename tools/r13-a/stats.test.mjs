@@ -132,3 +132,35 @@ test('percentile validates values and p', () => {
   assert.throws(() => percentile([1, 2], '50'), TypeError);
   assert.throws(() => percentile([1, 2], NaN), TypeError);
 });
+
+const BAD_CONTAINERS = [undefined, null, 5, 'abc', {}, { length: 2, 0: 1, 1: 2 }, new Set([1, 2]), new Float64Array([1, 2])];
+const BAD_ENTRIES = [undefined, null, '1', true, {}, [], 1n, Symbol('x'), NaN, new Number(1)];
+const ALL_FUNCTIONS = {
+  mean,
+  median,
+  mode,
+  variance,
+  stddev,
+  percentile: (values) => percentile(values, 50),
+};
+
+for (const [name, fn] of Object.entries(ALL_FUNCTIONS)) {
+  test(`${name} throws TypeError for non-array input`, () => {
+    for (const bad of BAD_CONTAINERS) {
+      assert.throws(() => fn(bad), TypeError, `${name}(${String(bad)})`);
+    }
+  });
+
+  test(`${name} throws TypeError for non-number entries`, () => {
+    for (const bad of BAD_ENTRIES) {
+      assert.throws(() => fn([1, bad, 3]), TypeError, `${name}([1, ${String(bad)}, 3])`);
+    }
+    // sparse array holes count as non-numbers too
+    assert.throws(() => fn([1, , 3]), TypeError);
+  });
+}
+
+test('sample option does not bypass type checks', () => {
+  assert.throws(() => variance('abc', { sample: true }), TypeError);
+  assert.throws(() => stddev([1, '2'], { sample: true }), TypeError);
+});
