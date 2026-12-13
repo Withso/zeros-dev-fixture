@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
 | `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
+| `matrix.mjs` | Exact matrix algebra: determinant, inverse, rank, row reduction, linear systems |
 | `latex.mjs` | `toLatex`: LaTeX output for an AST or expression |
 | `taylor.mjs` | `taylor`: Taylor polynomials of expressions |
 | `plot.mjs` | `plot`: draws an expression as an ASCII graph |
@@ -164,6 +165,7 @@ calc(42)                   // throws TypeError
 - `plot(astOrSource, options)`: an ASCII graph as a string (see below).
 - `taylor(astOrSource, options)`: a Taylor polynomial as an AST (see below).
 - `toLatex(astOrSource, { wrap })`: LaTeX math for an expression (see below).
+- `matrix`: a namespace of exact matrix functions (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -177,6 +179,85 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## Matrices
+
+`matrix.mjs` (also available as the `matrix` namespace exported by `calc.mjs`) does exact linear algebra over
+`Rational` numbers, so nothing is rounded and "is this zero?" is never a tolerance question. A matrix is an array of
+equal-length arrays whose entries are numbers, BigInts or `Rational`s; results are fresh arrays of `Rational`s and inputs
+are never modified. A number with decimals is read through its decimal form, so `0.5` is `1/2` and `0.1` is `1/10`.
+
+| Function | Result |
+| --- | --- |
+| `toMatrix(rows)` | validated copy as Rationals |
+| `identity(n)`, `transpose(a)` | the identity matrix, the transpose |
+| `add(a, b)`, `subtract(a, b)`, `scale(a, k)`, `multiply(a, b)` | the usual operations |
+| `determinant(a)`, `inverse(a)` | for square matrices |
+| `rank(a)`, `rref(a)` | rank; `{ matrix, pivots }` for the reduced row echelon form |
+| `solveLinear(a, b)` | the unique solution of `a x = b` as a list (`b` is a list or a one-column matrix) |
+| `formatMatrix(m)`, `formatVector(v)` | `"[[1, 2], [3, 4]]"` and `"[1, 3]"` |
+| `parseBrackets(text)` | splits `"[[1, 2], [3, max(4, 5)]] [6]"` into nested arrays of entry strings |
+
+```js
+const show = (m) => matrix.formatMatrix(matrix.toMatrix(m));
+matrix.determinant([[1, 2], [3, 4]]).toString()                     // => "-2"
+matrix.determinant([[6, 1, 1], [4, -2, 5], [2, 8, 7]]).toString()   // => "-306"
+show(matrix.inverse([[1, 2], [3, 4]]))                              // => "[[-2, 1], [3/2, -1/2]]"
+show(matrix.multiply([[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10], [11, 12]]))   // => "[[58, 64], [139, 154]]"
+show(matrix.transpose([[1, 2, 3], [4, 5, 6]]))                     // => "[[1, 4], [2, 5], [3, 6]]"
+show(matrix.scale([[1, 2], [3, 4]], new Rational(1n, 2n)))          // => "[[1/2, 1], [3/2, 2]]"
+matrix.rank([[1, 2, 3], [4, 5, 6], [7, 8, 9]])                      // => 2
+show(matrix.rref([[1, 2, 3], [4, 5, 6]]).matrix)                    // => "[[1, 0, -1], [0, 1, 2]]"
+matrix.rref([[1, 2, 3], [4, 5, 6]]).pivots                          // => [0, 1]
+matrix.formatVector(matrix.solveLinear([[2, 1], [1, 3]], [5, 10]))  // => "[1, 3]"
+matrix.formatVector(matrix.solveLinear([[2, 1, -1], [-3, -1, 2], [-2, 1, 2]], [8, -11, -3]))   // => "[2, 3, -1]"
+matrix.parseBrackets("[[1, 2], [3, max(4, 5)]] [6]")                // => [[["1", "2"], ["3", "max(4, 5)"]], ["6"]]
+```
+
+Exactness is what makes results such as the Hilbert matrix come out right: its 5x5 determinant is exactly
+`1/266716800000`, and the inverse of the 4x4 one has the well-known integer entries.
+
+```js
+const hilbert = (n) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => new Rational(1n, BigInt(i + j + 1))));
+matrix.determinant(hilbert(5)).toString()                           // => "1/266716800000"
+matrix.formatMatrix(matrix.inverse(hilbert(4)))                     // => "[[16, -120, 240, -140], [-120, 1200, -2700, 1680], [240, -2700, 6480, -4200], [-140, 1680, -4200, 2800]]"
+```
+
+Mathematical failures throw a `RangeError` (a singular matrix, a size mismatch, a system without a unique
+solution); input that is not a matrix throws a `TypeError`; `parseBrackets` throws a `SyntaxError`.
+
+```js
+matrix.inverse([[1, 2], [2, 4]])                  // throws /Matrix is singular/
+matrix.determinant([[1, 2, 3], [4, 5, 6]])        // throws /must be square/
+matrix.multiply([[1, 2]], [[1, 2]])               // throws /Cannot multiply a 1x2 and a 1x2 matrix/
+matrix.solveLinear([[1, 2], [2, 4]], [3, 6])      // throws /no unique solution/
+matrix.toMatrix([[1], [1, 2]])                    // throws TypeError
+matrix.parseBrackets("[1, 2")                     // throws SyntaxError
+```
+
+In the REPL the entries are calculator expressions, always evaluated exactly (even without `--exact`), so they can use
+fractions, variables and functions:
+
+```repl
+> :det [[1, 2], [3, 4]]
+-2
+> :inv [[1, 2], [3, 4]]
+[[-2, 1], [3/2, -1/2]]
+> :det [[1/2, 1/3], [1/4, 1/5]]
+1/60
+> :linsolve [[2, 1], [1, 3]] [5, 10]
+[1, 3]
+> :set k 2
+k = 2
+> :det [[k, 0], [0, sqrt(4)]]
+4
+> :mul [[1, 2], [3, 4]] [[0, 1], [1, 0]]
+[[2, 1], [4, 3]]
+> :inv [[1, 2], [2, 4]]
+error: Matrix is singular
+> :det [[sin(1)]]
+error: sin is not available in exact mode
 ```
 
 ## LaTeX output
@@ -554,6 +635,9 @@ Type an expression or a definition per line. Commands:
 | `:plot NAME [A, B] EXPR` | draw `EXPR` over `NAME` from `A` to `B` as a 60 by 20 ASCII graph |
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:latex EXPR` | print an expression as LaTeX, without evaluating it |
+| `:det M`, `:inv M`, `:rank M`, `:transpose M`, `:rref M` | matrix operations, e.g. `:det [[1, 2], [3, 4]]` |
+| `:add M N`, `:sub M N`, `:mul M N` | matrix sum, difference and product |
+| `:linsolve M V` | solve `M x = V`, e.g. `:linsolve [[2, 1], [1, 3]] [5, 10]` |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |

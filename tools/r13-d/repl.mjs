@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -18,6 +18,10 @@ Commands:
   :set NAME EXPR   set a variable to the value of an expression
   :fmt EXPR        print an expression with minimal parentheses
   :latex EXPR      print an expression as LaTeX
+  :det M  :inv M  :rank M  :transpose M  :rref M   matrix operations, e.g. :det [[1, 2], [3, 4]]
+  :add M N  :sub M N  :mul M N                      matrix sum, difference and product
+  :linsolve M V    solve M x = V, e.g. :linsolve [[2, 1], [1, 3]] [5, 10]
+                   (matrix entries are expressions, evaluated exactly: [[1/2, k], [sqrt(4), 0]])
   :diff NAME EXPR  print the derivative of an expression with respect to NAME
   :solve NAME GUESS EXPR    find a root of EXPR near GUESS (Newton's method)
   :solve NAME [A, B] EXPR   find a root of EXPR between A and B (bisection)
@@ -47,6 +51,20 @@ const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
 const NUMERIC_COMMAND = new RegExp(
   String.raw`^:(solve|int|plot)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:\[(.*)\]|(${NUMBER}))\s+(.+)$`,
 );
+
+// Commands on matrix literals. `usage` names the arguments; `run` gets one evaluated
+// matrix (nested arrays of Rationals) per argument and returns the text to print.
+const MATRIX_COMMANDS = {
+  ":det": { usage: "MATRIX", run: ([a]) => String(matrix.determinant(a)) },
+  ":inv": { usage: "MATRIX", run: ([a]) => matrix.formatMatrix(matrix.inverse(a)) },
+  ":rank": { usage: "MATRIX", run: ([a]) => String(matrix.rank(a)) },
+  ":transpose": { usage: "MATRIX", run: ([a]) => matrix.formatMatrix(matrix.transpose(a)) },
+  ":rref": { usage: "MATRIX", run: ([a]) => matrix.formatMatrix(matrix.rref(a).matrix) },
+  ":add": { usage: "MATRIX MATRIX", run: ([a, b]) => matrix.formatMatrix(matrix.add(a, b)) },
+  ":sub": { usage: "MATRIX MATRIX", run: ([a, b]) => matrix.formatMatrix(matrix.subtract(a, b)) },
+  ":mul": { usage: "MATRIX MATRIX", run: ([a, b]) => matrix.formatMatrix(matrix.multiply(a, b)) },
+  ":linsolve": { usage: "MATRIX VECTOR", run: ([a, b]) => matrix.formatVector(matrix.solveLinear(a, b)) },
+};
 
 const TAYLOR_COMMAND = new RegExp(String.raw`^:taylor\s+([A-Za-z_][A-Za-z0-9_]*)\s+(${NUMBER})\s+(\d+)\s+(.+)$`);
 
@@ -113,6 +131,34 @@ export function createSession({ exact = false } = {}) {
     return Object.fromEntries(
       Object.entries(calculator.vars).map(([k, v]) => [k, v instanceof Rational ? v.toNumber() : v]),
     );
+  }
+
+  // Matrix entries are calculator expressions, always evaluated exactly.
+  function runMatrixCommand(name, line, out, err) {
+    const spec = MATRIX_COMMANDS[name];
+    const usage = `error: usage: ${name} ${spec.usage}`;
+    const text = line.slice(name.length);
+    if (text.trim() === "") {
+      err.push(usage);
+      return;
+    }
+    try {
+      const groups = matrix.parseBrackets(text);
+      if (groups.length !== spec.usage.split(" ").length) {
+        err.push(usage);
+        return;
+      }
+      const cell = (entry) => {
+        if (Array.isArray(entry)) return entry.map(cell);
+        const ast = parse(entry, { exact: true });
+        if (ast.type === "def") throw new Error("matrix entries must be expressions, not definitions");
+        return evaluate(ast, calculator.vars, calculator.funcs, { exact: true });
+      };
+      out.push(spec.run(groups.map(cell)));
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      err.push(`error: ${e.message}`);
+    }
   }
 
   function runCommand(line, out, err) {
@@ -270,7 +316,8 @@ export function createSession({ exact = false } = {}) {
         break;
       }
       default:
-        err.push(`error: unknown command "${name}" (try :help)`);
+        if (Object.hasOwn(MATRIX_COMMANDS, name)) runMatrixCommand(name, line, out, err);
+        else err.push(`error: unknown command "${name}" (try :help)`);
     }
   }
 
