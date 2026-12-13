@@ -12,3 +12,4 @@ export class ParseError extends CalcError {}
 export class EvaluationError extends CalcError {}
 export class DifferentiationError extends CalcError {}
 export class NumericError extends CalcError {}
+export class UnitError extends CalcError {}

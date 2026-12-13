@@ -8,13 +8,14 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 | `lexer.mjs` | Tokenizer used by `calc.mjs` |
 | `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
 | `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `units.mjs` | `convert`, `convertQuantity`, `parseUnit`, `dimensions`, `compatible`, `unitCatalog`: unit conversion with SI and binary prefixes |
 | `plot.mjs` | `plot`: ASCII graphs of one or more expressions |
 | `numeric.mjs` | `integrate`, `findRoot`, `findRoots`: numerical integration and root finding |
 | `latex.mjs` | `toLatex`: syntax trees to LaTeX math source |
 | `calculus.mjs` | `simplify` and `differentiate`: symbolic simplification and derivatives of syntax trees |
 | `printer.mjs` | Pretty-printer: `unparse` turns a syntax tree back into canonical source text |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator, used by exact mode |
-| `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` shared by the modules |
+| `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` and the other error classes shared by the modules |
 | `repl.mjs` | Interactive REPL over `calc.mjs` (`--exact` for fraction arithmetic) |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` for arrays of numbers |
 | `*.test.mjs` | `node:test` suites for each of the above |
@@ -416,6 +417,60 @@ Options: `from` and `to` (default `-10` and `10`), `width` and `height` (default
 - A constant expression is drawn in a range of one either side of it.
 - An undefined variable or function throws `EvaluationError` instead of drawing an empty plot, `NumericError` is thrown when the expression is undefined everywhere in the range or is a function definition, and bad options throw `TypeError` or `RangeError`.
 
+### Unit conversion
+
+`convert(value, from, to)` converts a number between units. A unit is a name such as `km`, or an expression built from names with `*`, `/`, `^` (integer exponents only, at most 20 in size), parentheses and the number `1`: `kg*m/s^2`, `W/(m*K)`, `1/s`. The text is read by the calculator's own parser, so `/` and `*` associate left to right: `W/m*K` means `(W/m)*K`. Anything else (`2*m`, `m+m`, `m^2.5`) is a `UnitError`. Spaces around the text are ignored, and a space between two names is not a product (write `kg*m`).
+
+```js
+import { convert, convertQuantity } from './calc.mjs';
+
+convert(1, 'mi', 'km')   // => 1.609344
+convert(60, 'mi/h', 'm/s')   // => 26.8224
+convert(1, 'KiB', 'B')   // => 1024
+convert(1, 'kB', 'B')   // => 1000
+convert(1, 'hp', 'W')   // => 745.6998715822702
+convertQuantity('5 km to mi')   // => { value: 3.1068559611866697, unit: 'mi' }
+convertQuantity('5 min to s')   // => { value: 300, unit: 's' }
+```
+
+`convertQuantity(text)` reads `<number> <unit> to <unit>` and returns `{ value, unit }` with the target unit as written.
+
+Names are case-sensitive and follow the usual symbols: `m in ft yd mi nmi`, `ha acre`, `L gal qt pt cup floz tbsp tsp`, `g lb oz tonne`, `s min h day week yr`, `K degC degF` (also `C` and `F`), `A mol`, `bit B`, `rad deg turn`, `mph kn`, `N lbf`, `Pa bar atm psi mmHg torr`, `J cal Wh eV BTU`, `W hp`, `Hz V ohm`, plus a few spelled-out aliases (`inch`, `foot`, `hr`, `byte`, `knot`, `l`). `unitCatalog()` lists them all by kind. The imperial and US customary units are the ones defined exactly in SI terms (`gal` is the US gallon, `cup` the US cup, `yr` the 365.25-day Julian year, `cal` the thermochemical calorie).
+
+Units marked as taking SI prefixes accept `Y Z E P T G M k h da d c m u n p y`, so `km`, `mL`, `GHz`, `ug`, `kWh` and `mmol` all work, and `bit` and `B` also take the binary prefixes `Ki Mi Gi Ti Pi Ei` (`KiB` is 1024 bytes, `kB` is 1000). A name that is itself a unit always wins over a prefix reading, so `min` is the minute (not milli-inch), `mi` is the mile, `ha` the hectare, `Pa` the pascal, `pt` the pint and `h` the hour. Only units that are marked take prefixes: `kin` and `mmin` are unknown.
+
+Temperatures convert as offset scales when a unit stands alone: `convert(100, 'C', 'F')` is `212` and `convert(0, 'C', 'K')` is `273.15`. Inside a product, quotient or power a degree is an interval instead, so `W/degC` and `W/K` are the same unit and `J/degF` is 1.8 times `J/K`. Temperatures below absolute zero are rejected.
+
+```js
+import { convert, parseUnit, dimensions, compatible } from './calc.mjs';
+
+convert(100, 'C', 'F')   // => 212
+convert(0, 'C', 'K')   // => 273.15
+convert(1, 'W/degC', 'W/K')   // => 1
+parseUnit('km')   // => { factor: 1000, dims: { length: 1 }, affine: null }
+parseUnit('degF')   // => { factor: 0.5555555555555556, dims: { temperature: 1 }, affine: 'F' }
+dimensions('N')   // => { length: 1, mass: 1, time: -2 }
+dimensions('W/(m*K)')   // => { length: 1, mass: 1, time: -3, temperature: -1 }
+compatible('J', 'N*m')   // => true
+compatible('J', 'N')   // => false
+```
+
+`parseUnit(text)` gives the factor to SI base units (metre, kilogram, second, kelvin, ampere, mole, bit), the non-zero base-dimension exponents, and `affine` (`'C'`, `'F'` or `null`, set only for a lone Celsius or Fahrenheit unit). `dimensions` and `compatible` build on it. Angles are dimensionless, so `rad`, `deg` and `1` are all compatible.
+
+Problems throw `UnitError` (a `CalcError`): an unknown unit, incompatible dimensions, a malformed unit expression, or a temperature below absolute zero. A value that is not a finite number, or a unit or text that is not a string, throws `TypeError`. Syntax errors inside a unit expression (`m*`, `(m`) are the usual `ParseError` or `TokenizeError`.
+
+```js
+import { convert, parseUnit, convertQuantity } from './calc.mjs';
+
+convert(1, 'm', 's')   // throws UnitError: cannot convert 'm' to 's': incompatible dimensions (length vs time)
+convert(1, 'furlong', 'm')   // throws UnitError: unknown unit 'furlong'
+convert(1, 'KM', 'm')   // throws UnitError: unknown unit 'KM'
+convert(-300, 'C', 'K')   // throws UnitError: -300 C is below absolute zero
+parseUnit('m^2.5')   // throws UnitError: unit exponents must be integers
+parseUnit('2*m')   // throws UnitError: only the number 1 may appear in a unit, not 2
+convertQuantity('km to mi')   // throws UnitError: expected "<number> <unit> to <unit>", for example "5 km to mi"
+```
+
 ### Tokens and syntax trees
 
 `tokenize(src)` returns tokens of the form `{ type, value, pos }` and always ends with an `eof` token. Types are `number`, `ident`, `op`, `lparen`, `rparen`, `comma`, `eq` and `eof`.
@@ -442,6 +497,7 @@ Every error thrown for bad expressions extends `CalcError` (which extends `Error
 | `EvaluationError` | undefined variable or function, wrong argument count, division by zero, no real result, recursion too deep, redefining a built-in |
 | `DifferentiationError` | `derivative` / `differentiate` met something it cannot differentiate |
 | `NumericError` | `integrate` / `findRoot` / `findRoots` could not produce a result: non-finite value, no sign change, no convergence |
+| `UnitError` | `convert` / `convertQuantity` / `parseUnit` met an unknown unit, incompatible dimensions, a malformed unit expression or a temperature below absolute zero |
 
 ```js
 import { tokenize, parse, calculate } from './calc.mjs';
@@ -482,6 +538,8 @@ Type an expression and press Enter. Variables, functions and history last for th
 | `:integrate EXPR from A to B` | numeric definite integral over `x` (see Numerical integration and root finding); bounds may be expressions |
 | `:solve EQ` | one numeric root in `x` by Newton from 0; `:solve EQ near G` starts from `G`, and `:solve EQ from A to B` lists every root in `[A, B]` |
 | `:plot EXPR [; EXPR2 ...] [from A to B]` | ASCII graph in `x` (default range -10 to 10), 60 by 16 characters; assigned variables act as constants |
+| `:convert N UNIT to UNIT` | convert a quantity between units (see Unit conversion); the result is rounded to 12 significant digits and printed with the target unit |
+| `:units` | list the known units by kind; `*` marks those that take SI prefixes |
 | `:latex EXPR` | print `EXPR` as LaTeX (see LaTeX output) |
 | `:simplify EXPR` | print `EXPR` simplified (see Simplification and derivatives) |
 | `:diff EXPR` | print the derivative of `EXPR` with respect to `x`; `:diff EXPR wrt y` uses another variable |
@@ -655,4 +713,27 @@ a = 2
 0.739085133215
 (no roots found)
 error: the derivative is zero at x = 0; try another guess
+```
+
+### Converting units from the REPL
+
+`:convert` takes a plain number (not an expression), the unit to convert from, `to`, and the unit to convert to; it always works in floating point, also with `--exact`. It does not change `ans` or the variables.
+
+```sh
+$ printf ':convert 5 km to mi\n:convert 60 mi/h to m/s\n:convert 100 C to F\n:convert 1 W/degC to W/K\n:convert 5 kg to m\n:convert 5 furlong to m\n' | node tools/r13-e/repl.mjs 2>&1
+3.10685596119 mi
+26.8224 m/s
+212 F
+1 W/K
+error: cannot convert 'kg' to 'm': incompatible dimensions (mass vs length)
+error: unknown unit 'furlong'
+```
+
+`:units` prints one line per kind of unit:
+
+```sh
+$ printf ':units\n' | node tools/r13-e/repl.mjs | head -n 3
+length: m*, in, ft, yd, mi, nmi
+area: ha, acre
+volume: L*, gal, qt, pt, cup, floz, tbsp, tsp
 ```

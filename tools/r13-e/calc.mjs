@@ -11,6 +11,7 @@
 //   latex.mjs      toLatex (syntax tree -> LaTeX math)
 //   numeric.mjs    integrate, findRoot, findRoots (numerical analysis)
 //   plot.mjs       plot (ASCII graphs of expressions)
+//   units.mjs      convert, convertQuantity, dimensions, ... (unit conversion)
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
@@ -19,7 +20,7 @@ import { differentiate } from './calculus.mjs';
 import { toLatex } from './latex.mjs';
 import { DifferentiationError } from './errors.mjs';
 
-export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError } from './errors.mjs';
+export { CalcError, TokenizeError, ParseError, EvaluationError, DifferentiationError, NumericError, UnitError } from './errors.mjs';
 export { tokenize } from './lexer.mjs';
 export { parse } from './parser.mjs';
 export { evaluate, BUILTIN_FUNCTIONS } from './evaluator.mjs';
@@ -29,6 +30,7 @@ export { simplify, differentiate } from './calculus.mjs';
 export { toLatex } from './latex.mjs';
 export { integrate, findRoot, findRoots } from './numeric.mjs';
 export { plot } from './plot.mjs';
+export { convert, convertQuantity, parseUnit, dimensions, compatible, unitCatalog } from './units.mjs';
 
 // Pass { exact: true } for exact rational arithmetic: the result is a Fraction, not a number.
 export function calculate(src, vars = {}, functions = new Map(), options = {}) {

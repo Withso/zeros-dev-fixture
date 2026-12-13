@@ -22,6 +22,8 @@ import {
   findRoot,
   findRoots,
   plot,
+  convertQuantity,
+  unitCatalog,
   calculate,
   CalcError,
   BUILTIN_FUNCTIONS,
@@ -43,6 +45,8 @@ const helpLines = (exact) => [
   '  :history         list previous lines; re-run one with !N, or the last with !!',
   '  :fmt EXPR        print EXPR in canonical form (spacing, minimal parentheses) without evaluating it',
   '  :latex EXPR      print EXPR as LaTeX math',
+  '  :convert N UNIT to UNIT   convert a quantity, e.g. :convert 60 mi/h to m/s',
+  '  :units           list the known units',
   '  :plot EXPR [; EXPR2 ...] [from A to B]   ASCII graph in x (default -10 to 10); assigned variables act as constants',
   '  :integrate EXPR from A to B   numeric definite integral over x; variables you assigned act as constants',
   '  :solve EQ [near G | from A to B]   numeric root(s) in x: one root by Newton from G (default 0), or all roots in [A, B]',
@@ -67,6 +71,20 @@ function textCommand(command, line, usage, transform, out, err) {
   } catch (e) {
     err.push(e instanceof CalcError ? `error: ${e.message}` : `internal error: ${e.message}`);
   }
+}
+
+function convertText(source) {
+  const { value, unit } = convertQuantity(source);
+  return `${format(value)} ${unit}`;
+}
+
+// One line per kind of unit; * marks units that take SI prefixes.
+function unitLines() {
+  const lines = unitCatalog().map(
+    ({ group, units }) => `${group}: ${units.map((u) => `${u.name}${u.prefixable ? '*' : ''}`).join(', ')}`,
+  );
+  lines.push('* takes SI prefixes (k, m, u, G, ...); bit and B also take Ki, Mi, Gi, ...');
+  return lines;
 }
 
 function simplifyText(source) {
@@ -207,6 +225,12 @@ export function createSession({ exact = false } = {}) {
           break;
         case ':plot':
           textCommand(command, line, ':plot <expression> [; <expression> ...] [from <a> to <b>]', plotText, out, err);
+          break;
+        case ':convert':
+          textCommand(command, line, ':convert <number> <unit> to <unit>', convertText, out, err);
+          break;
+        case ':units':
+          out.push(...unitLines());
           break;
         case ':latex':
           textCommand(command, line, ':latex <expression>', latexSource, out, err);

@@ -705,7 +705,7 @@ describe('user-defined functions', () => {
 
 describe('module layout', () => {
   test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
-    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule] = await Promise.all([
+    const [calc, lexer, parser, evaluator, errors, fraction, printer, calculus, latexModule, numeric, plotModule, units] = await Promise.all([
       import('./calc.mjs'),
       import('./lexer.mjs'),
       import('./parser.mjs'),
@@ -717,11 +717,13 @@ describe('module layout', () => {
       import('./latex.mjs'),
       import('./numeric.mjs'),
       import('./plot.mjs'),
+      import('./units.mjs'),
     ]);
     assert.deepEqual(Object.keys(calc).sort(), [
       'BUILTIN_FUNCTIONS', 'CalcError', 'DifferentiationError', 'EvaluationError', 'Fraction', 'FractionError', 'NumericError',
-      'ParseError', 'TokenizeError', 'calculate', 'derivative', 'differentiate', 'evaluate', 'findRoot', 'findRoots', 'format',
-      'integrate', 'latex', 'parse', 'plot', 'simplify', 'toLatex', 'tokenize', 'unparse',
+      'ParseError', 'TokenizeError', 'UnitError', 'calculate', 'compatible', 'convert', 'convertQuantity', 'derivative',
+      'differentiate', 'dimensions', 'evaluate', 'findRoot', 'findRoots', 'format', 'integrate', 'latex', 'parse', 'parseUnit',
+      'plot', 'simplify', 'toLatex', 'tokenize', 'unitCatalog', 'unparse',
     ]);
     assert.equal(calc.tokenize, lexer.tokenize);
     assert.equal(calc.parse, parser.parse);
@@ -739,6 +741,13 @@ describe('module layout', () => {
     assert.equal(calc.findRoot, numeric.findRoot);
     assert.equal(calc.findRoots, numeric.findRoots);
     assert.equal(calc.plot, plotModule.plot);
+    assert.equal(calc.convert, units.convert);
+    assert.equal(calc.convertQuantity, units.convertQuantity);
+    assert.equal(calc.parseUnit, units.parseUnit);
+    assert.equal(calc.dimensions, units.dimensions);
+    assert.equal(calc.compatible, units.compatible);
+    assert.equal(calc.unitCatalog, units.unitCatalog);
+    assert.equal(calc.UnitError, errors.UnitError);
     assert.equal(calc.NumericError, errors.NumericError);
     assert.equal(calc.differentiate, calculus.differentiate);
     assert.equal(calc.DifferentiationError, errors.DifferentiationError);
