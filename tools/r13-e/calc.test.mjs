@@ -702,3 +702,26 @@ describe('user-defined functions', () => {
     }
   });
 });
+
+describe('module layout', () => {
+  test('calc.mjs re-exports the public API of the lexer, parser, evaluator and errors modules', async () => {
+    const [calc, lexer, parser, evaluator, errors] = await Promise.all([
+      import('./calc.mjs'),
+      import('./lexer.mjs'),
+      import('./parser.mjs'),
+      import('./evaluator.mjs'),
+      import('./errors.mjs'),
+    ]);
+    assert.deepEqual(Object.keys(calc).sort(), [
+      'BUILTIN_FUNCTIONS', 'CalcError', 'EvaluationError', 'ParseError', 'TokenizeError',
+      'calculate', 'evaluate', 'parse', 'tokenize',
+    ]);
+    assert.equal(calc.tokenize, lexer.tokenize);
+    assert.equal(calc.parse, parser.parse);
+    assert.equal(calc.evaluate, evaluator.evaluate);
+    assert.equal(calc.BUILTIN_FUNCTIONS, evaluator.BUILTIN_FUNCTIONS);
+    for (const name of ['CalcError', 'TokenizeError', 'ParseError', 'EvaluationError']) {
+      assert.equal(calc[name], errors[name]);
+    }
+  });
+});

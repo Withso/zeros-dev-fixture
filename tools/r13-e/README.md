@@ -4,7 +4,11 @@ Small, dependency-free JavaScript (ES modules, Node's built-in test runner).
 
 | File | What it is |
 | --- | --- |
-| `calc.mjs` | Expression calculator library: tokenizer, recursive-descent parser, evaluator |
+| `calc.mjs` | Expression calculator library; the public entry point (`tokenize`, `parse`, `evaluate`, `calculate`, error classes) |
+| `lexer.mjs` | Tokenizer used by `calc.mjs` |
+| `parser.mjs` | Recursive-descent parser used by `calc.mjs` (the grammar is documented at its top) |
+| `evaluator.mjs` | Evaluator, built-in functions and user-defined functions used by `calc.mjs` |
+| `errors.mjs` | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` shared by the modules |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` for arrays of numbers |
 | `*.test.mjs` | `node:test` suites for each of the above |
