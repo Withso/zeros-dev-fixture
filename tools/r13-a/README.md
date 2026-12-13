@@ -12,8 +12,9 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `number-theory.mjs` | BigInt number theory: gcd/lcm, modular arithmetic, primes, factorization, CRT, binomials, continued fractions |
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
+| `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
-| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:convert`, `:factor`, `:prime`, `:gcd`, `:lcm`) |
+| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:expand`, `:roots`, `:convert`, `:factor`, `:prime`, `:gcd`, `:lcm`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
@@ -721,6 +722,119 @@ Quantity.parse('km');                  // throws: Expected a number at the start
 Quantity.parse('5 m').add(Quantity.parse('3 s'));   // throws: Cannot add quantities with dimensions m and s
 ```
 
+## Polynomials
+
+`Polynomial` is an immutable polynomial in one variable with exact rational coefficients (`Fraction`s, stored lowest power first, trailing zeros removed). `expand(text)` is the one-line form: it expands an expression into descending-power text.
+
+```js
+import { Polynomial, expand } from './calc.mjs';
+
+expand('(x + 1)^3');                    // => 'x ^ 3 + 3 * x ^ 2 + 3 * x + 1'
+expand('(x - 1) * (x + 1)');            // => 'x ^ 2 - 1'
+expand('-(x - 2)^2');                   // => '-x ^ 2 + 4 * x - 4'
+expand('0.1 * x + 0.2 * x');            // => '3 * x / 10'
+expand('(x^2 + 2*x + 1) / 4');          // => 'x ^ 2 / 4 + x / 2 + 1 / 4'
+expand('(t + 1)^2', 't');               // => 't ^ 2 + 2 * t + 1'
+expand('(x + a)^2', 'x', { a: 3 });     // => 'x ^ 2 + 6 * x + 9'
+```
+
+Parsing accepts `+ - *`, unary minus, parentheses, `^` with a non-negative integer constant exponent (up to 1000) and `/` by a nonzero constant. Anything else (another variable that has no value, a function call, `1 / x`, `x ^ -1`, `x ^ 0.5`) throws a `CalcError`, as does a result of degree above 10000.
+
+### Building and inspecting
+
+```js
+const p = Polynomial.parse('2*x^3 - 3*x^2 - 3*x + 2');
+p.degree;                                     // => 3
+p.coefficients.map(String);                   // => ['2', '-3', '-3', '2']
+p.leadingCoefficient.toString();              // => '2'
+p.evaluate(2).toString();                     // => '0'
+p.evaluate('1/2').toString();                 // => '0'
+new Polynomial([1, '1/2']).toString();        // => 'x / 2 + 1'
+new Polynomial([]).degree;                    // => -Infinity
+Polynomial.fromRoots([1, 2, 3]).toString();   // => 'x ^ 3 - 6 * x ^ 2 + 11 * x - 6'
+Polynomial.x().pow(3).toString();             // => 'x ^ 3'
+```
+
+The constructor takes the coefficients constant term first (Fractions, BigInts, numbers or strings such as `'1/2'`). `toString(variable = 'x')` prints highest power first and parses back to the same polynomial; `toAst()` returns the same text as an expression tree for `evaluate` or `unparse`.
+
+### Arithmetic
+
+```js
+const a = Polynomial.parse('x^2 + 1');
+const b = Polynomial.parse('x - 3');
+a.add(b).toString();                          // => 'x ^ 2 + x - 2'
+a.sub(b).toString();                          // => 'x ^ 2 - x + 4'
+a.mul(b).toString();                          // => 'x ^ 3 - 3 * x ^ 2 + x - 3'
+a.neg().toString();                           // => '-x ^ 2 - 1'
+a.scale('1/2').toString();                    // => 'x ^ 2 / 2 + 1 / 2'
+a.pow(2).toString();                          // => 'x ^ 4 + 2 * x ^ 2 + 1'
+a.compose(Polynomial.parse('x + 1')).toString();   // => 'x ^ 2 + 2 * x + 2'
+a.derivative().toString();                    // => '2 * x'
+a.integral().toString();                      // => 'x ^ 3 / 3 + x'
+Polynomial.parse('x^3 - 2*x^2 - 4').divmod(b).quotient.toString();    // => 'x ^ 2 + x + 3'
+Polynomial.parse('x^3 - 2*x^2 - 4').divmod(b).remainder.toString();   // => '5'
+```
+
+`divmod(d)` is long division: `this = quotient * d + remainder`, with the remainder of lower degree than `d`. Dividing by the zero polynomial throws `RangeError`.
+
+### GCD, content and repeated roots
+
+```js
+const f = Polynomial.parse('x^2 - 1');
+f.gcd(Polynomial.parse('x^2 + 2*x + 1')).toString();              // => 'x + 1'
+Polynomial.parse('6*x + 4').content().toString();                 // => '2'
+Polynomial.parse('x / 2 + 1 / 3').primitive().toString();         // => '3 * x + 2'
+Polynomial.parse('(x - 1)^3 * (x + 2)').squareFree().toString();  // => 'x ^ 2 + x - 2'
+```
+
+`gcd` is monic. `content()` is the positive rational `c` for which `this / c` has coprime integer coefficients, and `primitive()` is that quotient. `squareFree()` removes repeated roots (it returns the monic product of the distinct factors).
+
+### Rational roots and factoring
+
+`rationalRoots()` finds every rational root with its multiplicity, using the rational root theorem with exact verification. Roots that are irrational or complex are not reported. `factorLinear()` splits the polynomial into its content, those roots and a monic remainder with no rational roots. `factorString()` prints a factored form with integer linear factors that parses back to the same polynomial.
+
+```js
+const g = Polynomial.parse('2*x^3 - 3*x^2 - 3*x + 2');
+g.rationalRoots().map(({ root, multiplicity }) => `${root}^${multiplicity}`);   // => ['-1^1', '1/2^1', '2^1']
+g.factorString();                                                               // => '(x + 1) * (2 * x - 1) * (x - 2)'
+Polynomial.parse('x^4 - 1').factorString();                                     // => '(x + 1) * (x - 1) * (x ^ 2 + 1)'
+Polynomial.parse('3*x^2 - 3').factorString();                                   // => '3 * (x + 1) * (x - 1)'
+Polynomial.parse('x^2 - 2').rationalRoots().length;                             // => 0
+Polynomial.parse('x^2 * (x - 1)').factorLinear().factors.map((f) => f.multiplicity);   // => [2, 1]
+Polynomial.parse('6 * (x - 1)^2 * (x^2 + 1)').factorLinear().rest.toString();   // => 'x ^ 2 + 1'
+Polynomial.parse(g.factorString()).equals(g);                                   // => true
+new Polynomial([]).rationalRoots();   // throws: The zero polynomial has every number as a root
+```
+
+The zero polynomial throws `RangeError` from `rationalRoots`, and a polynomial whose leading and constant coefficients have too many divisors (over 200000 candidate pairs) is refused rather than searched.
+
+In the REPL, `:expand` and `:roots` do the same (`:roots` accepts `lhs = rhs` and moves everything to one side):
+
+```repl
+> :expand (x + 1)^3 - x^3
+3 * x ^ 2 + 3 * x + 1
+> a = 2
+a = 2
+> :expand (x + a)^2
+x ^ 2 + 4 * x + 4
+> :roots 2*x^3 - 3*x^2 - 3*x + 2
+(x + 1) * (2 * x - 1) * (x - 2)
+roots: -1, 1/2, 2
+> :roots (x - 1)^2 * (x^2 + 1)
+(x - 1) ^ 2 * (x ^ 2 + 1)
+roots: 1 (multiplicity 2)
+remaining factor without rational roots: x ^ 2 + 1
+> :roots x^2 = 2
+x ^ 2 - 2
+no rational roots
+remaining factor without rational roots: x ^ 2 - 2
+> :roots (u - 1) * (u + 4) ; wrt u
+(u + 4) * (u - 1)
+roots: -4, 1
+> :expand sin(x)
+error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
 ## Number theory
 
 Exact integer arithmetic on BigInt. Integer arguments may be BigInts, safe-integer numbers or digit strings (`'123456789012345678901234567890'`); results are BigInts, except where noted. A non-integer or unsafe number throws `RangeError` (pass a BigInt instead), other non-integers throw `TypeError`.
@@ -916,6 +1030,8 @@ The REPL also exposes the pretty-printer, derivatives, solver, tables and plots.
 | `:plot <expr>` | `in <from> <to>`, `size <w> <h>`, `y <min> <max>`, `wrt <var>` | an ASCII graph; defaults are `-10` to `10`, 60 x 20 |
 | `:int <expr>` | `in <from> <to>` (required), `wrt <var>` | the definite integral |
 | `:taylor <expr>` | `order <n>` (5), `at <point>` (0), `float`, `wrt <var>` | the Taylor polynomial; exact fractions unless `float` is given |
+| `:expand <expr>` | `wrt <var>` | the expression expanded to an exact polynomial, see [Polynomials](#polynomials) |
+| `:roots <expr or equation>` | `wrt <var>` | the factored form and every rational root of a polynomial |
 | `:convert <number> <unit> to <unit>` | none | the exact converted value, see [Units](#units) |
 | `:factor <n>`, `:prime <n>` | none | the prime factorization / whether `n` is prime (and the next prime if not) |
 | `:gcd <a> <b> ...`, `:lcm <a> <b> ...` | none | the greatest common divisor / least common multiple |

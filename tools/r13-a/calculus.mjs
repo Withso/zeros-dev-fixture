@@ -16,6 +16,7 @@ import { differentiate } from './derivative.mjs';
 import { Fraction } from './fraction.mjs';
 import { unparse } from './format.mjs';
 import { parse } from './parser.mjs';
+import { bin, intNode, num } from './ast-helpers.mjs';
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_EVALUATIONS = 2_000_000;
@@ -113,16 +114,6 @@ export function integrate(source, options = {}) {
 }
 
 // ----------------------------------------------------------------- taylor
-
-const num = (value) => ({ type: 'num', value });
-const bin = (op, left, right) => ({ type: 'binary', op, left, right });
-
-// An integer literal that stays exact however large it is.
-function intNode(value) {
-  const node = num(Number(value));
-  Object.defineProperty(node, 'raw', { value: value.toString() });
-  return node;
-}
 
 function factorial(n) {
   let result = 1n;

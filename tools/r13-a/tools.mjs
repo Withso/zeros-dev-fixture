@@ -1,4 +1,4 @@
-// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int, :taylor, :convert, :factor, :gcd, :lcm and :prime.
+// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int, :taylor, :expand, :roots, :convert, :factor, :gcd, :lcm and :prime.
 //
 // Syntax: the expression comes first, then ";"-separated clauses (a semicolon keeps
 // the clause words from clashing with variable names):
@@ -10,6 +10,8 @@
 //   :plot  <expr> [; in <from> <to>] [; size <w> <h>] [; y <min> <max>] [; wrt <var>]
 //   :int   <expr> ; in <from> <to> [; wrt <var>]
 //   :taylor <expr> [; order <n>] [; at <point>] [; float] [; wrt <var>]
+//   :expand <expr> [; wrt <var>]              exact expansion of a polynomial expression
+//   :roots  <expr or equation> [; wrt <var>]  factored form and every rational root
 //   :convert <number> <unit> to <unit>        exact unit conversion (no clauses)
 //   :factor <n> | :prime <n> | :gcd <a> <b> ... | :lcm <a> <b> ...   integers of any size (no clauses)
 //
@@ -24,6 +26,7 @@ import { findRoots, newton } from './solve.mjs';
 import { plot, table } from './plot.mjs';
 import { integrate, taylor } from './calculus.mjs';
 import { Quantity, formatValue } from './units.mjs';
+import { Polynomial } from './polynomial.mjs';
 import { factorize, factorString, gcd, isPrime, lcm, nextPrime, toBigInt } from './number-theory.mjs';
 
 const CLAUSE_ARITY = { in: 2, near: 1, size: 2, wrt: 1, steps: 1, y: 2, order: 1, at: 1, float: 0 };
@@ -35,6 +38,8 @@ const ALLOWED = {
   plot: ['in', 'size', 'y', 'wrt'],
   int: ['in', 'wrt'],
   taylor: ['order', 'at', 'float', 'wrt'],
+  expand: ['wrt'],
+  roots: ['wrt'],
   convert: [],
   factor: [],
   prime: [],
@@ -85,6 +90,29 @@ function floatVars(vars) {
   return result;
 }
 
+// Variables as exact constants for :expand and :roots (numbers go through their shortest decimal form).
+function exactVars(vars) {
+  const result = Object.create(null);
+  for (const name of Object.keys(vars)) {
+    const value = vars[name];
+    if (value instanceof Fraction || (typeof value === 'number' && Number.isFinite(value))) result[name] = value;
+  }
+  return result;
+}
+
+function rootsReport(polynomial, variable) {
+  if (polynomial.isZero()) throw new CalcError('The zero polynomial has every number as a root');
+  const { factors, rest } = polynomial.factorLinear();
+  const lines = [polynomial.factorString(variable)];
+  lines.push(
+    factors.length === 0
+      ? 'no rational roots'
+      : `roots: ${factors.map(({ root, multiplicity }) => `${root}${multiplicity > 1 ? ` (multiplicity ${multiplicity})` : ''}`).join(', ')}`,
+  );
+  if (rest.degree > 0) lines.push(`remaining factor without rational roots: ${rest.primitive().toString(variable)}`);
+  return lines;
+}
+
 /** Runs a tool command and returns the output lines. Throws on bad input. */
 export function runTool(command, rest, { vars, functions }) {
   const [expression, ...parts] = rest.split(';').map((part) => part.trim());
@@ -113,6 +141,15 @@ export function runTool(command, rest, { vars, functions }) {
   }
 
   const variable = clauses.get('wrt')?.[0] ?? 'x';
+  if (command === 'expand' || command === 'roots') {
+    const sides = expression.split('=');
+    if (sides.length > 2) throw new CalcError('Expected at most one "=" in the equation');
+    const source = command === 'roots' && sides.length === 2 ? `(${sides[0]}) - (${sides[1]})` : expression;
+    if (command === 'expand' && sides.length > 1) throw new CalcError(':expand takes an expression, not an equation');
+    const polynomial = Polynomial.parse(source, variable, exactVars(vars));
+    if (command === 'expand') return [polynomial.toString(variable)];
+    return rootsReport(polynomial, variable);
+  }
   if (command === 'd') return [derivative(expression, variable)];
 
   if (command === 'taylor') {
