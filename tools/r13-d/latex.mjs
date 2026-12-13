@@ -4,7 +4,9 @@
 //   // \frac{-b + \sqrt{b^{2} - 4a c}}{2a}
 //
 // Division becomes \frac, powers use braces, sqrt and exp become \sqrt{...} and e^{...},
-// sin, cos, ln, min and max become the matching LaTeX operators, and Greek names
+// abs, floor and ceil become |x|, \lfloor x \rfloor and \lceil x \rceil, fact(n) becomes n! and
+// choose(n, k) becomes \binom{n}{k}, sin, cos, ln, min, max and gcd become the matching
+// LaTeX operators (round, sign, mod and lcm use \operatorname), and Greek names
 // (pi, alpha, Gamma, ...) become Greek letters. A product is written without a sign
 // when that is unambiguous (2x, x y) and with \cdot when the right factor starts with
 // a digit (2 \cdot 3). Parentheses appear only where the tree needs them, and the
@@ -18,7 +20,8 @@ const GREEK = new Set(
     "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega"
   ).split(" "),
 );
-const OPERATOR_NAMES = new Set(["sin", "cos", "ln", "min", "max"]);
+const OPERATOR_NAMES = new Set(["sin", "cos", "ln", "min", "max", "gcd"]);
+const NAMED_OPERATORS = new Set(["sign", "round", "mod", "lcm"]); // \operatorname{...}
 
 const paren = (s) => `\\left(${s}\\right)`;
 const escapeUnderscore = (s) => s.replaceAll("_", "\\_");
@@ -93,7 +96,7 @@ function renderBinary({ op, left, right }) {
     case "^": {
       const base = render(left);
       const needsParens =
-        left.type === "bin" || isNegative(left) || (left.type === "call" && left.name === "exp" && left.args.length === 1);
+        left.type === "bin" || isNegative(left) || (left.type === "call" && ["exp", "fact"].includes(left.name) && left.args.length === 1);
       return `${needsParens ? paren(base) : base}^{${render(right)}}`;
     }
   }
@@ -102,9 +105,31 @@ function renderBinary({ op, left, right }) {
 
 function renderCall({ name, args }) {
   const rendered = args.map(render);
-  if (name === "sqrt" && args.length === 1) return `\\sqrt{${rendered[0]}}`;
-  if (name === "exp" && args.length === 1) return `e^{${rendered[0]}}`;
-  const head = OPERATOR_NAMES.has(name) ? `\\${name}` : variableName(name);
+  if (args.length === 1) {
+    const [arg] = rendered;
+    switch (name) {
+      case "sqrt":
+        return `\\sqrt{${arg}}`;
+      case "exp":
+        return `e^{${arg}}`;
+      case "abs":
+        return `\\left|${arg}\\right|`;
+      case "floor":
+        return `\\left\\lfloor ${arg}\\right\\rfloor`;
+      case "ceil":
+        return `\\left\\lceil ${arg}\\right\\rceil`;
+      case "fact": {
+        const simple = (args[0].type === "num" && !isNegativeNumber(args[0])) || args[0].type === "var";
+        return simple ? `${arg}!` : `${paren(arg)}!`;
+      }
+    }
+  }
+  if (name === "choose" && args.length === 2) return `\\binom{${rendered[0]}}{${rendered[1]}}`;
+  const head = OPERATOR_NAMES.has(name)
+    ? `\\${name}`
+    : NAMED_OPERATORS.has(name)
+      ? `\\operatorname{${name}}`
+      : variableName(name);
   return `${head}${paren(rendered.join(", "))}`;
 }
 

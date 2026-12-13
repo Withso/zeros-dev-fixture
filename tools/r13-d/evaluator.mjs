@@ -6,13 +6,15 @@
 //     is exactly 3/10. Exponents must be integers, sqrt must have a rational result,
 //     and sin/cos are unavailable.
 //
-// Built-in functions: sin(x), cos(x), sqrt(x), exp(x), ln(x), min(a, ...), max(a, ...).
+// Built-in functions: sin(x), cos(x), sqrt(x), exp(x), ln(x), min(a, ...), max(a, ...),
+// abs(x), sign(x), floor(x), ceil(x), round(x), mod(a, b), gcd(a, b, ...), lcm(a, b, ...),
+// fact(n) and choose(n, k).
 // User-defined functions are declared with `f(x, y) = x*y` and are looked up by
 // name when called, so they may refer to global variables and to other functions
 // defined later.
 
 import { CalcError } from "./errors.mjs";
-import { Rational } from "./rational.mjs";
+import { Rational, gcd as bigGcd } from "./rational.mjs";
 
 const MAX_CALL_DEPTH = 100;
 
@@ -31,6 +33,49 @@ function exactly(fn) {
 const unavailable = (name) => () => {
   throw new CalcError(`${name} is not available in exact mode`);
 };
+
+// ---- helpers for the integer functions
+
+const MAX_COMBINATORICS = 5000; // largest n accepted by fact and choose
+
+const integerOf = (name, x) => {
+  if (!Number.isInteger(x)) throw new CalcError(`${name} expects integers but got ${x}`);
+  return BigInt(x);
+};
+const exactIntegerOf = (name, x) => {
+  if (!x.isInteger()) throw new CalcError(`${name} expects integers but got ${x}`);
+  return x.num;
+};
+const absBig = (n) => (n < 0n ? -n : n);
+const lcmOf = (a, b) => (a === 0n || b === 0n ? 0n : absBig((a / bigGcd(a, b)) * b));
+const finiteNumber = (name, big) => {
+  const value = Number(big);
+  if (!Number.isFinite(value)) throw new CalcError(`${name} result is too large`);
+  return value;
+};
+
+function factorialOf(n) {
+  if (n < 0n) throw new CalcError(`fact expects a non-negative integer but got ${n}`);
+  if (n > BigInt(MAX_COMBINATORICS)) throw new CalcError(`fact argument ${n} is too large`);
+  let result = 1n;
+  for (let i = 2n; i <= n; i++) result *= i;
+  return result;
+}
+
+function binomialOf(n, k) {
+  if (n < 0n) throw new CalcError(`choose expects a non-negative n but got ${n}`);
+  if (n > BigInt(MAX_COMBINATORICS)) throw new CalcError(`choose argument ${n} is too large`);
+  if (k < 0n || k > n) return 0n;
+  if (k > n - k) k = n - k;
+  let result = 1n;
+  for (let i = 1n; i <= k; i++) result = (result * (n - k + i)) / i; // exact at every step
+  return result;
+}
+
+function exactMod(a, b) {
+  if (b.sign === 0) throw new CalcError("Division by zero");
+  return a.sub(b.mul(a.div(b).floor()));
+}
 
 // Built-in functions. `min`/`max` are inclusive bounds on the argument count; `float`
 // and `exact` implement the function for each mode.
@@ -60,6 +105,49 @@ const BUILTINS = {
       return Math.log(x);
     },
     exact: unavailable("ln"),
+  },
+  abs: { min: 1, max: 1, float: Math.abs, exact: (x) => x.abs() },
+  sign: { min: 1, max: 1, float: (x) => Math.sign(x) + 0, exact: (x) => new Rational(BigInt(x.sign)) },
+  floor: { min: 1, max: 1, float: (x) => Math.floor(x) + 0, exact: (x) => x.floor() },
+  ceil: { min: 1, max: 1, float: (x) => Math.ceil(x) + 0, exact: (x) => x.ceil() },
+  round: {
+    min: 1,
+    max: 1,
+    float: (x) => Math.sign(x) * Math.round(Math.abs(x)) + 0, // halves round away from zero
+    exact: (x) => x.round(),
+  },
+  mod: {
+    min: 2,
+    max: 2,
+    float: (a, b) => {
+      if (b === 0) throw new CalcError("Division by zero");
+      return ((a % b) + b) % b + 0; // the result has the sign of b
+    },
+    exact: exactMod,
+  },
+  gcd: {
+    min: 2,
+    max: Infinity,
+    float: (...xs) => Number(xs.map((x) => integerOf("gcd", x)).reduce(bigGcd)),
+    exact: (...xs) => new Rational(xs.map((x) => exactIntegerOf("gcd", x)).reduce(bigGcd)),
+  },
+  lcm: {
+    min: 2,
+    max: Infinity,
+    float: (...xs) => finiteNumber("lcm", xs.map((x) => integerOf("lcm", x)).reduce(lcmOf)),
+    exact: (...xs) => new Rational(xs.map((x) => exactIntegerOf("lcm", x)).reduce(lcmOf)),
+  },
+  fact: {
+    min: 1,
+    max: 1,
+    float: (n) => finiteNumber("fact", factorialOf(integerOf("fact", n))),
+    exact: (n) => new Rational(factorialOf(exactIntegerOf("fact", n))),
+  },
+  choose: {
+    min: 2,
+    max: 2,
+    float: (n, k) => finiteNumber("choose", binomialOf(integerOf("choose", n), integerOf("choose", k))),
+    exact: (n, k) => new Rational(binomialOf(exactIntegerOf("choose", n), exactIntegerOf("choose", k))),
   },
   min: {
     min: 1,

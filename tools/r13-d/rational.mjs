@@ -7,7 +7,8 @@ export const MAX_EXPONENT = 10_000;
 
 const abs = (n) => (n < 0n ? -n : n);
 
-function gcd(a, b) {
+// Greatest common divisor of two BigInts (never negative; gcd(0, 0) is 0).
+export function gcd(a, b) {
   a = abs(a);
   b = abs(b);
   while (b !== 0n) [a, b] = [b, a % b];
@@ -109,6 +110,27 @@ export class Rational {
 
   isInteger() {
     return this.den === 1n;
+  }
+
+  abs() {
+    return this.sign < 0 ? this.neg() : this;
+  }
+
+  // Greatest integer not above this value, as a Rational.
+  floor() {
+    let q = this.num / this.den;
+    if (this.num < 0n && this.num % this.den !== 0n) q -= 1n;
+    return new Rational(q);
+  }
+
+  ceil() {
+    return this.neg().floor().neg();
+  }
+
+  // Nearest integer, with halves rounded away from zero.
+  round() {
+    const rounded = this.abs().add(new Rational(1n, 2n)).floor();
+    return this.sign < 0 ? rounded.neg() : rounded;
   }
 
   neg() {

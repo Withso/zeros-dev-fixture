@@ -77,6 +77,14 @@ calc("x*x + y", { x: 3, y: 1 })  // => 10
 | `sqrt(x)` | exactly 1 | square root; a negative `x` is an error |
 | `exp(x)` | exactly 1 | e to the power `x` |
 | `ln(x)` | exactly 1 | natural logarithm; `x` must be positive |
+| `abs(x)` | exactly 1 | absolute value |
+| `sign(x)` | exactly 1 | -1, 0 or 1 |
+| `floor(x)`, `ceil(x)` | exactly 1 | round down, round up |
+| `round(x)` | exactly 1 | nearest integer, halves away from zero |
+| `mod(a, b)` | exactly 2 | remainder with the sign of `b`; `b` must not be 0 |
+| `gcd(a, b, ...)`, `lcm(a, b, ...)` | 2 or more | greatest common divisor, least common multiple of integers |
+| `fact(n)` | exactly 1 | factorial of an integer from 0 to 5000 |
+| `choose(n, k)` | exactly 2 | binomial coefficient (0 when `k` is outside 0 to `n`), `n` from 0 to 5000 |
 | `min(a, ...)` | 1 or more | smallest argument |
 | `max(a, ...)` | 1 or more | largest argument |
 
@@ -86,11 +94,27 @@ calc("cos(0)")              // => 1
 calc("sqrt(16)")            // => 4
 calc("exp(0)")              // => 1
 calc("ln(1)")               // => 0
+calc("abs(-7/2)")           // => 3.5
+calc("floor(-2.5)")         // => -3
+calc("ceil(-2.5)")          // => -2
+calc("round(2.5)")          // => 3
+calc("round(-2.5)")         // => -3
+calc("mod(-1, 3)")          // => 2
+calc("mod(5, -3)")          // => -1
+calc("gcd(12, 18, 8)")      // => 2
+calc("lcm(4, 6)")           // => 12
+calc("fact(10)")            // => 3628800
+calc("choose(52, 5)")       // => 2598960
 calc("min(4, 9, -2, 7)")    // => -2
 calc("max(1, 5, 2)")        // => 5
 calc("sqrt(3^2 + 4^2)")     // => 5
 calc("max(a*2, b+1)", { a: 4, b: 10 })  // => 11
 ```
+
+`gcd`, `lcm`, `fact` and `choose` need integer arguments and throw a `CalcError` otherwise; `fact` and `lcm` also throw
+when the result is too large for a double (`fact(171)`). In exact mode every function in the table except `sin`, `cos`,
+`exp` and `ln` works and is exact: `fact(25)` is `15511210043330985984000000`, with no rounding, and `floor`, `ceil`,
+`round` and `mod` accept fractions (`floor(-7/2)` is `-4`, `mod(-1/3, 1)` is `2/3`).
 
 Built-in names cannot be redefined, but they can still be used as variable names (`max + 1` with `{ max: 4 }` is 5).
 
@@ -265,7 +289,10 @@ error: sin is not available in exact mode
 `toLatex(expr)` turns an expression (source text or AST) into LaTeX math.
 
 - `a/b` becomes `\frac{a}{b}`, powers use braces (`x^{2}`, `2^{3^{2}}`), `sqrt(x)` becomes `\sqrt{x}` and `exp(x)` becomes `e^{x}`.
-- `sin`, `cos`, `ln`, `min` and `max` become `\sin`, `\cos`, `\ln`, `\min` and `\max`, followed by `\left(...\right)`.
+- `sin`, `cos`, `ln`, `min`, `max` and `gcd` become `\sin`, `\cos`, `\ln`, `\min`, `\max` and `\gcd`, followed by `\left(...\right)`;
+  `round`, `sign`, `mod` and `lcm` use `\operatorname{...}`.
+- `abs(x)` becomes `\left|x\right|`, `floor` and `ceil` become `\lfloor ... \rfloor` and `\lceil ... \rceil`, `fact(n)` becomes `n!`
+  and `choose(n, k)` becomes `\binom{n}{k}`.
 - Greek names (`pi`, `alpha`, `Gamma`, ...) become Greek letters; `x_1` becomes `x_{1}`; longer names use `\mathrm{...}`.
 - A product is written without a sign when that is unambiguous (`2x`, `x y`) and with `\cdot` when the right factor starts
   with a digit (`2 \cdot 3`, `x \cdot 2`).
@@ -283,6 +310,9 @@ toLatex("2^3^2")                              // => "2^{3^{2}}"
 toLatex("(2^3)^2")                            // => "\\left(2^{3}\\right)^{2}"
 toLatex("-(a+b)")                             // => "-\\left(a + b\\right)"
 toLatex("sqrt(x+1)")                          // => "\\sqrt{x + 1}"
+toLatex("abs(x - 1)")                         // => "\\left|x - 1\\right|"
+toLatex("choose(n, k)")                       // => "\\binom{n}{k}"
+toLatex("fact(n)/(fact(k)*fact(n-k))")        // => "\\frac{n!}{k! \\left(n - k\\right)!}"
 toLatex("exp(-x)")                            // => "e^{-x}"
 toLatex("2*pi*r")                             // => "2\\pi r"
 toLatex("area(r) = pi*r^2")                   // => "\\mathrm{area}\\left(r\\right) = \\pi r^{2}"
@@ -473,7 +503,7 @@ error: The expression does not change sign on the bracket
 
 `derivative(astOrSource, variable = "x")` differentiates symbolically and returns a new AST; pass it to
 `format` for text. It handles `+ - * /`, `^` (constant, variable and mixed exponents), unary minus, and
-`sin`, `cos`, `sqrt`, `exp` and `ln` with the chain rule. Variables other than the one differentiated against
+`sin`, `cos`, `sqrt`, `exp`, `ln` and `abs` with the chain rule (the derivative of `abs(u)` is `u'*sign(u)`). Variables other than the one differentiated against
 are constants. Results are simplified as they are built: `0` and `1` terms and factors vanish, numbers are
 folded, and `x/x` is 1.
 
@@ -487,6 +517,7 @@ format(derivative("ln(x^2+1)"))              // => "2*x/(x^2 + 1)"
 format(derivative("2^x"))                    // => "2^x*ln(2)"
 format(derivative("x^x"))                    // => "x^x*(ln(x) + 1)"
 format(derivative("x*y", "y"))               // => "x"
+format(derivative("abs(x^2 - 1)"))           // => "2*x*sign(x^2 - 1)"
 format(derivative(derivative("x^3")))        // => "6*x"
 calc(format(derivative("x^2")), { x: 5 })    // => 10
 ```
@@ -569,6 +600,11 @@ exact("(2/3)^3")                                     // => "8/27"
 exact("123456789012345678901234567890 + 1")          // => "123456789012345678901234567891"
 exact("sqrt(16/9)")                                  // => "4/3"
 exact("max(1/3, 0.3, 1/4)")                          // => "1/3"
+exact("fact(25)")                                    // => "15511210043330985984000000"
+exact("choose(100, 50)")                             // => "100891344545564193334812497256"
+exact("floor(-7/2)")                                 // => "-4"
+exact("round(5/2)")                                  // => "3"
+exact("mod(-1/3, 1)")                                // => "2/3"
 exact("x*3", { x: 0.1 })                             // => "3/10"
 ```
 
@@ -577,7 +613,7 @@ Differences from the default mode:
 - **Literals** are read from their source text, so decimals and integers of any length are exact.
 - **Variables** may be `Rational`s, BigInts or finite numbers. A non-integer number is read as its shortest decimal form, so `0.1` is `1/10`.
 - **Exponents** must be integers (negative ones invert), and `|exponent|` is limited to 10000.
-- **`sqrt`** works only when the result is rational, and **`sin`, `cos`, `exp` and `ln`** are unavailable.
+- **`sqrt`** works only when the result is rational, and **`sin`, `cos`, `exp` and `ln`** are unavailable (the integer and rounding functions work exactly).
 - **Results** are `Rational` objects; use `toString()` (`"7/2"`, or `"3"` for integers) or `toNumber()`.
 
 ```js

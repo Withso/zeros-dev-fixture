@@ -151,6 +151,7 @@ const CHAIN = {
   exp: (u, du) => mul(du, call("exp", u)),
   ln: (u, du) => div(du, u),
   sqrt: (u, du) => div(du, mul(num(2), call("sqrt", u))),
+  abs: (u, du) => mul(du, call("sign", u)), // undefined at 0, like abs itself
 };
 
 function derive(node, x) {
