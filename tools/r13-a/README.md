@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `regression.mjs` | Covariance, correlation, `linearRegression`, exact `fitPolynomial` and `rSquared` |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
 | `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:expand`, `:roots`, `:convert`, `:factor`, `:prime`, `:gcd`, `:lcm`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
@@ -833,6 +834,41 @@ remaining factor without rational roots: x ^ 2 - 2
 roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
+## Regression
+
+Relationships between two equal-length arrays, `xs` and `ys`. Every function throws `TypeError` for non-arrays or non-number entries, and `RangeError` for arrays of different lengths or fewer than two points. The floating-point functions also reject `NaN` and `Infinity`.
+
+```js
+import { covariance, correlation, linearRegression } from './calc.mjs';
+
+covariance([1, 2, 3, 4], [2, 4, 5, 9]);                         // => 2.75
+covariance([1, 2, 3, 4], [2, 4, 5, 9], { sample: true });       // => 11 / 3
+correlation([1, 2, 3], [2, 4, 6]);                              // => 1
+correlation([1, 2, 3], [6, 4, 2]);                              // => -1
+linearRegression([0, 1, 2, 3], [1, 3, 5, 7]);                   // => { slope: 2, intercept: 1, r2: 1 }
+linearRegression([1, 2, 3, 4], [2, 4, 5, 9]).slope;             // => 2.2
+correlation([1, 2, 3], [4, 4, 4]);                              // throws: constant
+linearRegression([2, 2, 2], [1, 2, 3]);                         // throws: every x is the same
+```
+
+`covariance` is the population covariance unless you pass `{ sample: true }` (divide by n - 1). `correlation` is Pearson's coefficient, always between -1 and 1; it is undefined, and throws, when either array is constant. `linearRegression` returns the ordinary least-squares line `y = slope * x + intercept` together with `r2`, the share of the variance of `y` the line explains (it is 1 when every `y` is equal, since the line then fits exactly). It throws when every `x` is the same.
+
+### Exact polynomial fits
+
+`fitPolynomial(xs, ys, degree)` solves the normal equations with `Fraction`s, so the least-squares polynomial comes back exact as a [`Polynomial`](#polynomials). Entries may be numbers (taken in their shortest decimal form), decimal strings, `'1/2'`-style strings or `Fraction`s. With `degree + 1` distinct `x` values it interpolates the points exactly. It needs at least `degree + 1` distinct `x` values and a degree from 0 to 30. `rSquared(xs, ys, polynomial)` gives the exact coefficient of determination as a `Fraction` (negative when the model is worse than the mean).
+
+```js
+import { fitPolynomial, rSquared } from './calc.mjs';
+
+const line = fitPolynomial([0, 1, 2, 3], [1, 3, 2, 5], 1);
+line.toString();                                         // => '11 * x / 10 + 11 / 10'
+rSquared([0, 1, 2, 3], [1, 3, 2, 5], line).toString();   // => '121/175'
+fitPolynomial([0, 1, 2], [1, 0, 3], 2).toString();       // => '2 * x ^ 2 - 3 * x + 1'
+fitPolynomial([1, 2, 3, 4], [1, 2, 3, 5], 0).toString(); // => '11 / 4'
+fitPolynomial([0.1, 0.2, 0.3], ['0.2', '0.4', '0.6'], 1).toString();   // => '2 * x'
+fitPolynomial([1, 1, 1], [1, 2, 3], 1);                  // throws: at least 2 distinct x values
 ```
 
 ## Number theory

@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   regression.mjs covariance, correlation, linearRegression, fitPolynomial, rSquared
 //   number-theory.mjs  gcd, primes, factorize, modular arithmetic, continued fractions
 //   exact.mjs      exact rational arithmetic for the evaluator (options.exact)
 //   fraction.mjs   the Fraction class (BigInt numerator and denominator)
@@ -30,6 +31,7 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import { correlation, covariance, fitPolynomial, linearRegression, rSquared } from './regression.mjs';
 import { Quantity, convert, describeUnit, formatValue } from './units.mjs';
 import {
   binomial, chineseRemainder, continuedFraction, convergents, divisors, eulerPhi, extendedGcd, factorial, factorize,
@@ -42,6 +44,7 @@ export {
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
 };
+export { correlation, covariance, fitPolynomial, linearRegression, rSquared };
 export { CalcError, Fraction, Matrix, Polynomial, expand, Quantity, convert, describeUnit, formatValue, tokenize, parse, parseStatement, evaluate, unparse, prettify, simplify, differentiate, derivative, variables, compile, bisect, newton, findRoots, sample, table, plot, integrate, taylor, taylorSeries, BUILTIN_FUNCTIONS };
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
