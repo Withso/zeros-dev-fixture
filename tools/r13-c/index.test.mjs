@@ -22,4 +22,5 @@ import './logic.test.mjs';
 import './calendar.test.mjs';
 import './numerals.test.mjs';
 import './graph.test.mjs';
+import './finance.test.mjs';
 import './repl.test.mjs';

@@ -23,6 +23,7 @@
 //   :date <info|add|diff|workdays|cal|easter> ...
 //   :num <roman|words|ordinal|group> <number or text>
 //   :graph <path|bfs|dfs|components|scc|topo|mst|cycle|bipartite> <edges> [; args]
+//   :finance <fv|pv|pmt|balance|schedule|npv|irr|effective> <arguments>
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -84,6 +85,7 @@ import {
   ordinalSuffix,
   formatGrouped,
   Graph,
+  finance,
 } from './calc.mjs';
 
 const HELP = [
@@ -115,6 +117,7 @@ const HELP = [
   '  :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month',
   '  :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)',
   '  :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c',
+  '  :finance op args           loans and interest: fv pv pmt balance schedule npv irr effective, e.g. :finance pmt 200000 6%/12 360',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -404,6 +407,50 @@ function runGraph(arg) {
   }
 }
 
+// ":finance pmt 200000 6%/12 360", ":finance fv 1000 5% 10", ":finance schedule 1000 1% 3", ":finance irr -100,110".
+function runFinance(arg) {
+  const [op, ...args] = arg.split(/\s+/).filter(Boolean);
+  const usage = {
+    fv: 'fv <principal> <rate> <periods>',
+    pv: 'pv <future value> <rate> <periods>',
+    pmt: 'pmt <principal> <rate> <periods>',
+    balance: 'balance <principal> <rate> <periods> <paid>',
+    schedule: 'schedule <principal> <rate> <periods> [rows]',
+    npv: 'npv <rate> <cash flow>,<cash flow>,...',
+    irr: 'irr <cash flow>,<cash flow>,...',
+    effective: 'effective <nominal rate> <times per year>',
+  };
+  if (op === undefined) throw new Error(`usage: :finance <${Object.keys(usage).join('|')}> <arguments>`);
+  if (!(op in usage)) throw new Error(`unknown finance operation "${op}" (${Object.keys(usage).join(', ')})`);
+  const counts = { fv: [3, 3], pv: [3, 3], pmt: [3, 3], balance: [4, 4], schedule: [3, 4], npv: [2, 99], irr: [1, 99], effective: [2, 2] }[op];
+  if (args.length < counts[0] || args.length > counts[1]) throw new Error(`usage: :finance ${usage[op]}`);
+  const money = (v) => finance.formatMoney(v);
+  const flows = (list) => list.join(' ').split(/[,\s]+/).filter(Boolean);
+  switch (op) {
+    case 'fv': return [money(finance.futureValue(args[0], args[1], args[2]))];
+    case 'pv': return [money(finance.presentValue(args[0], args[1], args[2]))];
+    case 'pmt': {
+      const payment = finance.annuityPayment(args[0], args[1], args[2]);
+      const total = payment.mul(Number(args[2]));
+      return [`payment: ${money(payment)}`, `total paid: ${money(total)}`, `total interest: ${money(total.sub(args[0]))}`];
+    }
+    case 'balance': return [money(finance.loanBalance(args[0], args[1], args[2], args[3]))];
+    case 'schedule': {
+      const rows = finance.amortization(args[0], args[1], args[2], { cents: true });
+      const limit = args[3] === undefined ? 12 : Number(args[3]);
+      if (!Number.isInteger(limit) || limit < 1) throw new Error('rows must be a positive integer');
+      const table = [['n', 'payment', 'interest', 'principal', 'balance'], ...rows.slice(0, limit).map((r) => [String(r.period), money(r.payment), money(r.interest), money(r.principal), money(r.balance)])];
+      const widths = table[0].map((_, c) => Math.max(...table.map((row) => row[c].length)));
+      const lines = table.map((row) => row.map((cell, c) => cell.padStart(widths[c])).join('  '));
+      if (limit < rows.length) lines.push(`... ${rows.length - limit} more payments`);
+      return lines;
+    }
+    case 'npv': return [money(finance.npv(args[0], flows(args.slice(1))))];
+    case 'irr': return [`${(finance.irr(flows(args)) * 100).toFixed(4)}% per period`];
+    default: return [`${finance.formatMoney(finance.effectiveRate(args[0], args[1]).mul(100), { decimals: 6, group: false })}%`];
+  }
+}
+
 function runPoly(op, arg) {
   const P = (text) => Polynomial.parse(text);
   const pair = () => {
@@ -644,6 +691,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':finance': {
+          try {
+            out.push(...runFinance(line.slice(':finance'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

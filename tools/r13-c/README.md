@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `finance.mjs` | Exact interest, annuities, loan amortization, NPV/IRR (exported as `finance`) |
 | `graph.mjs` | `Graph`: BFS/DFS, exact Dijkstra, components, topological order, cycles, spanning trees, bipartite check |
 | `numerals.mjs` | Roman numerals, English number words (and back), ordinals, digit grouping |
 | `calendar.mjs` | `CalDate`: Gregorian dates (weekdays, ISO weeks, date arithmetic, differences, workdays), `easter`, `calendarMonth` |
@@ -1141,6 +1142,75 @@ Graph.parse('a->b, b->a').topologicalSort();   // throws GraphError: The graph h
 Graph.parse('a-b:-1').distances('a');  // throws GraphError: Shortest paths need non-negative weights
 ```
 
+## Finance (`finance.mjs`)
+
+```js
+import { finance, FinanceError } from './calc.mjs';
+```
+
+`finance` is a namespace of exact interest and loan arithmetic. Rates are per period and are
+`Fraction`s, so a mortgage payment is a true rational number and nothing is lost to rounding
+until you display it. `finance.parseRate(text)` reads `5%`, `0.05`, `1/20`, or a yearly rate per
+month such as `6%/12` (which is `1/200`); periods are whole numbers up to 1,200.
+`finance.roundTo(value, decimals)` rounds half away from zero and `finance.formatMoney(value)`
+prints `1,199.10` (options `decimals`, `symbol`, `group`).
+
+```js
+finance.parseRate('6%/12').toString();                                // => "1/200"
+finance.futureValue(1000, '5%', 10).toString().length > 20;           // => true
+finance.formatMoney(finance.futureValue(1000, '5%', 10));             // => "1,628.89"
+finance.formatMoney(finance.presentValue(1000, '5%', 10));            // => "613.91"
+finance.futureValue(100, '10%', 2).toString();                        // => "121"
+finance.formatMoney(1234.5, { symbol: '$' });                         // => "$1,234.50"
+finance.roundTo('2.675', 2).toString();                               // => "67/25"
+finance.formatMoney(finance.effectiveRate('6%', 12).mul(100), { decimals: 6 });   // => "6.167781"
+```
+
+`annuityPayment(principal, rate, periods)` is the level end-of-period payment that repays a
+loan, `annuityFutureValue(payment, rate, periods)` what regular saving grows to, and
+`loanBalance(principal, rate, periods, paid)` the amount still owed.
+
+```js
+const payment = finance.annuityPayment(200000, '6%/12', 360);
+finance.formatMoney(payment);                                         // => "1,199.10"
+finance.formatMoney(payment.mul(360));                                // => "431,676.38"
+finance.formatMoney(finance.loanBalance(200000, '6%/12', 360, 60));   // => "186,108.71"
+finance.formatMoney(finance.annuityFutureValue(100, '1%', 12));       // => "1,268.25"
+finance.loanBalance(200000, '6%/12', 360, 360).toString();            // => "0"
+```
+
+`amortization(principal, rate, periods, { cents })` returns one row per payment
+(`{ period, payment, interest, principal, balance }`). The default schedule is exact (up to 360
+periods); with `{ cents: true }` the payment and each interest charge are rounded to cents and
+the last payment absorbs the difference, like a real loan (up to 1,200 periods).
+
+```js
+const rows = finance.amortization(1000, '1%', 3);
+rows.map((r) => finance.formatMoney(r.interest));                     // => ["10.00","6.70","3.37"]
+rows.map((r) => finance.formatMoney(r.balance));                      // => ["669.98","336.66","0.00"]
+finance.amortization(1000, '1%', 3, { cents: true }).map((r) => r.payment.toString());   // => ["17001/50","17001/50","34003/100"]
+```
+
+`npv(rate, flows)` is exact (cash flow 0 happens today), while `irr(flows)` finds the rate with zero
+net present value by bisection and returns a double.
+
+```js
+finance.npv('8%', [-1000, 300, 400, 500]).toString();                 // => "347000/19683"
+finance.npv('10%', [-100, 110]).toString();                           // => "0"
+Math.round(finance.irr([-100, 110]) * 1e9) / 1e9;                     // => 0.1
+```
+
+Bad rates and sizes are a `RangeError` or `SyntaxError`; cash flows with no sign change are a
+`FinanceError`:
+
+```js
+finance.futureValue(1, '-100%', 1);          // throws RangeError: The rate per period must be greater than -100%
+finance.annuityPayment(1000, '5%', 0);       // throws RangeError: periods must be an integer from 1 to 1200
+finance.amortization(1000, '1%', 361);       // throws RangeError: An exact schedule is limited to 360 periods (use { cents: true } for longer loans)
+finance.parseRate('5%/0');                   // throws RangeError: Cannot divide a rate by 0
+finance.irr([1, 2, 3]);                      // throws FinanceError: The cash flows need at least one positive and one negative value
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -1181,6 +1251,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:date op ...` | Calendar: `info date`, `add date n day\|week\|month\|year`, `diff date date`, `workdays date date`, `cal year month`, `easter year` (dates are `YYYY-MM-DD`) |
 | `:num op x` | Numerals: `roman` and `words` convert an integer to text or text back to a number; `ordinal n` prints `42nd (forty-second)`; `group n` inserts thousands separators |
 | `:graph op edges [; args]` | Graph algorithms on an edge list such as `a-b:2, b-c:3` or `a->b, b->c`: `path edges ; from to`, `bfs edges ; start`, `dfs edges ; start`, and `components`, `scc`, `topo`, `mst`, `cycle`, `bipartite` (no arguments) |
+| `:finance op args` | Loans and interest (rates like `5%` or `6%/12`): `fv`, `pv`, `pmt principal rate periods`, `balance principal rate periods paid`, `schedule principal rate periods [rows]`, `npv rate flows`, `irr flows`, `effective nominal m` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1698,6 +1769,34 @@ not bipartite (it has an odd cycle)
 error: The graph has a cycle, so it has no topological order
 ```
 
+Loans and interest with `:finance`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:finance fv 1000 5% 10
+:finance pmt 200000 6%/12 360
+:finance balance 200000 6%/12 360 60
+:finance schedule 1000 1% 3
+:finance npv 8% -1000,300,400,500
+:finance irr -100,110
+:finance effective 6% 12
+:finance irr 1,2
+EOF
+1,628.89
+payment: 1,199.10
+total paid: 431,676.38
+total interest: 231,676.38
+186,108.71
+n  payment  interest  principal  balance
+1   340.02     10.00     330.02   669.98
+2   340.02      6.70     333.32   336.66
+3   340.03      3.37     336.66     0.00
+17.63
+10.0000% per period
+6.167781%
+error: The cash flows need at least one positive and one negative value
+```
+
 Exact mode:
 
 ```
@@ -1769,6 +1868,7 @@ Commands:
   :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month
   :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)
   :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c
+  :finance op args           loans and interest: fv pv pmt balance schedule npv irr effective, e.g. :finance pmt 200000 6%/12 360
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

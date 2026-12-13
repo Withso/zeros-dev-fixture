@@ -6,7 +6,7 @@
 // numeric.mjs for integration and root finding, plot.mjs for ASCII plots, matrix.mjs for exact matrices,
 // units.mjs for unit conversion,
 // numtheory.mjs for primes, factoring and modular arithmetic,
-// polynomial.mjs for exact polynomials, regression.mjs for exact least-squares fits, bases.mjs for number bases and bit operations, cfrac.mjs for continued fractions, series.mjs for exact sums and recurrences, probability.mjs for exact distributions, logic.mjs for boolean logic, calendar.mjs for dates, numerals.mjs for Roman numerals and number words, graph.mjs for graph algorithms,
+// polynomial.mjs for exact polynomials, regression.mjs for exact least-squares fits, bases.mjs for number bases and bit operations, cfrac.mjs for continued fractions, series.mjs for exact sums and recurrences, probability.mjs for exact distributions, logic.mjs for boolean logic, calendar.mjs for dates, numerals.mjs for Roman numerals and number words, graph.mjs for graph algorithms, finance.mjs for loans and interest,
 // complex.mjs for exact complex numbers) and are re-exported here unchanged.
 
 import { parse } from './parser.mjs';
@@ -29,6 +29,8 @@ export { Polynomial, PolynomialError } from './polynomial.mjs';
 export { Complex, evaluateComplex, calculateComplex } from './complex.mjs';
 export { Distribution } from './probability.mjs';
 export { Graph, GraphError } from './graph.mjs';
+export * as finance from './finance.mjs';
+export { FinanceError } from './finance.mjs';
 export { toRoman, fromRoman, toWords, fromWords, ordinalWords, ordinalSuffix, formatGrouped } from './numerals.mjs';
 export { CalDate, isLeapYear, daysInMonth, easter, calendarMonth } from './calendar.mjs';
 export * as logic from './logic.mjs';
