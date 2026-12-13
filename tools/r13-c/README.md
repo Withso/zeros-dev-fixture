@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `logic.mjs` | Boolean logic (exported as `logic`): parsing, truth tables, equivalence, Quine-McCluskey minimisation, DNF/CNF |
 | `probability.mjs` | `Distribution`: exact discrete distributions (dice, binomial, hypergeometric, uniform) with pmf/cdf, mean, variance, convolution |
 | `series.mjs` | Exact sums and products of expressions, closed-form polynomial sums, geometric/arithmetic series, linear recurrences |
 | `cfrac.mjs` | Exact continued fractions: expansion, convergents, best approximations, `sqrt` periods and Pell equations |
@@ -908,6 +909,61 @@ Distribution.parse('lottery');         // throws SyntaxError: Unknown distributi
 Distribution.parse('binomial 10');     // throws SyntaxError: usage: binomial <n> <p>
 ```
 
+## Boolean logic (`logic.mjs`)
+
+```js
+import { logic, LogicError } from './calc.mjs';
+```
+
+`logic` is a namespace for boolean expressions. The syntax accepts `!` `~` `not`, `&` `&&` `and`,
+`^` `xor`, `|` `||` `or`, `->` `=>` `implies` (right-associative) and `<->` `<=>` `==` `iff`, the
+constants `true`, `false`, `1` and `0`, and parentheses; from tightest to loosest they bind as
+not, and, xor, or, implies, iff. `logic.parseLogic(text)` gives an AST, `logic.formatLogic(ast)`
+prints it with the fewest parentheses, `logic.variables(expr)` lists the sorted variable names and
+`logic.evaluateLogic(expr, { a: true, b: false })` evaluates it. Every function takes either text
+or an AST, and problems are a `LogicError`.
+
+```js
+logic.formatLogic(logic.parseLogic('a and (b or not c) -> d'));   // => "a & (b | !c) -> d"
+logic.formatLogic(logic.parseLogic('(a -> b) -> c'));             // => "(a -> b) -> c"
+logic.variables('c & a | b & a');                                 // => ["a","b","c"]
+logic.evaluateLogic('a -> b', { a: true, b: false });             // => false
+```
+
+`logic.truthTable(expr)` returns `{ variables, expression, rows: [{ values, result }] }` (the first
+variable is the top bit of the row number) and `logic.formatTruthTable(table)` prints it as text.
+Tables, minterms and minimisation allow up to 12 variables; the decision functions allow 20.
+
+```js
+logic.formatTruthTable(logic.truthTable('a ^ b')).split('\n');   // => ["a b | a ^ b","0 0 | 0","0 1 | 1","1 0 | 1","1 1 | 0"]
+logic.isTautology('!(a & b) <-> (!a | !b)');                      // => true
+logic.isContradiction('a & !a');                                  // => true
+logic.isSatisfiable('a ^ b');                                     // => true
+logic.satisfy('a & !b');                                          // => {"a":true,"b":false}
+logic.equivalent('a -> b', '!a | b');                             // => true
+logic.counterexample('a & b', 'a | b');                           // => {"a":false,"b":true}
+logic.minterms('a ^ b');                                          // => [1,2]
+```
+
+`logic.simplify(expr)` returns the minimal sum of products (fewest terms, then fewest literals)
+found with the Quine-McCluskey method, and `canonicalDNF` / `canonicalCNF` list every true row or
+exclude every false row.
+
+```js
+logic.simplify('a & b | a & !b');                // => "a"
+logic.simplify('a -> b');                        // => "!a | b"
+logic.simplify('(a & b) | (!a & c) | (b & c)');  // => "!a & c | a & b"
+logic.simplify('a | !a');                        // => "true"
+logic.canonicalDNF('a ^ b');                     // => "!a & b | a & !b"
+logic.canonicalCNF('a ^ b');                     // => "(a | b) & (!a | !b)"
+```
+
+```js
+logic.parseLogic('a &');            // throws LogicError: Unexpected end of input at position 3
+logic.parseLogic('a $ b');          // throws LogicError: Unexpected character "$" at position 2
+logic.evaluateLogic('a & b', {a: true});   // throws LogicError: No value given for variable "b"
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -944,6 +1000,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:cf op argument` | Continued fractions: `expand 415/93`, `convergents 415/93`, `value [4; 2, 6, 7]`, `sqrt 23` (periodic), `approx 3.14159 max 1000` (best fraction with denominator up to the limit), `pell 61` |
 | `:series op ...` | Exact series: `sum expr for k from a to b`, `product expr for k from a to b`, `closed expr [for k]` (formula for the sum from 1 to n), `recur a0,a1 by c1,c2 term n` or `first n`, `geom first ratio` (infinite sum), `arith first difference terms` |
 | `:prob [table] dist [at x]` | Exact probabilities: `dist` is `2d6`, `binomial n p`, `hyper N K n`, `bernoulli p` or `uniform a,b,c`; prints the mean and variance, `P(X = x)`, `P(X <= x)` and `P(X >= x)` with `at x`, or the whole table with `table` |
+| `:logic op expr` | Boolean logic: `table`, `simplify`, `check` (tautology / contradiction / satisfiable), `dnf`, `cnf` take one expression; `equiv e1 ; e2` compares two |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1342,6 +1399,37 @@ error: p must be between 0 and 1
 error: Unknown distribution "foo" (try 2d6, binomial, hypergeometric, bernoulli or uniform)
 ```
 
+Boolean logic with `:logic`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:logic table a & !b
+:logic simplify a & b | a & !b
+:logic simplify a -> b
+:logic check a | !a
+:logic check a & b
+:logic equiv a -> b ; !a | b
+:logic equiv a & b ; a | b
+:logic dnf a ^ b
+:logic cnf a ^ b
+:logic table a &
+EOF
+a b | a & !b
+0 0 | 0
+0 1 | 0
+1 0 | 1
+1 1 | 0
+a
+!a | b
+tautology (always true)
+satisfiable: true for 1 of 4 assignments, e.g. a=1, b=1
+equivalent
+not equivalent: they differ at a=0, b=1
+!a & b | a & !b
+(a | b) & (!a | !b)
+error: Unexpected end of input at position 3
+```
+
 Exact mode:
 
 ```
@@ -1409,6 +1497,7 @@ Commands:
   :cf op arg                 continued fractions: expand convergents value sqrt approx pell
   :series op ...             exact sums: sum product closed recur geom arith (see README)
   :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2
+  :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

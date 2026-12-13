@@ -19,6 +19,7 @@
 //   :cf <expand|convergents|value|sqrt|approx|pell> <argument>
 //   :series <sum|product|closed|recur|geom|arith> ...
 //   :prob [table] <distribution> [at <x>]
+//   :logic <table|simplify|check|equiv|dnf|cnf> <expression>
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -68,6 +69,7 @@ import {
   nthTerm,
   characteristicPolynomial,
   Distribution,
+  logic,
 } from './calc.mjs';
 
 const HELP = [
@@ -95,6 +97,7 @@ const HELP = [
   '  :cf op arg                 continued fractions: expand convergents value sqrt approx pell',
   '  :series op ...             exact sums: sum product closed recur geom arith (see README)',
   '  :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2',
+  '  :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -254,6 +257,36 @@ function runProb(arg) {
   }
   lines.push(`mean = ${dist.mean()}, variance = ${dist.variance()}`);
   return lines;
+}
+
+// ":logic table a & b", ":logic simplify ...", ":logic check ...", ":logic equiv a -> b ; !a | b".
+function runLogic(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  const ops = ['table', 'simplify', 'check', 'equiv', 'dnf', 'cnf'];
+  if (!m) throw new Error(`usage: :logic <${ops.join('|')}> <expression>`);
+  const [, op, rest] = m;
+  if (!ops.includes(op)) throw new Error(`unknown logic operation "${op}" (${ops.join(', ')})`);
+  if (rest === '') throw new Error(`usage: :logic ${op} <expression>`);
+  const show = (assignment) => Object.entries(assignment).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(', ');
+  switch (op) {
+    case 'table': return logic.formatTruthTable(logic.truthTable(rest)).split('\n');
+    case 'simplify': return [logic.simplify(rest)];
+    case 'dnf': return [logic.canonicalDNF(rest)];
+    case 'cnf': return [logic.canonicalCNF(rest)];
+    case 'check': {
+      if (logic.isTautology(rest)) return ['tautology (always true)'];
+      if (logic.isContradiction(rest)) return ['contradiction (always false)'];
+      const count = logic.minterms(rest).length;
+      const total = 2 ** logic.variables(rest).length;
+      return [`satisfiable: true for ${count} of ${total} assignments, e.g. ${show(logic.satisfy(rest))}`];
+    }
+    default: {
+      const parts = rest.split(';');
+      if (parts.length !== 2) throw new Error('usage: :logic equiv <expression> ; <expression>');
+      const diff = logic.counterexample(parts[0], parts[1]);
+      return [diff === null ? 'equivalent' : `not equivalent: they differ at ${diff && Object.keys(diff).length ? show(diff) : '(no variables)'}`];
+    }
+  }
 }
 
 function runPoly(op, arg) {
@@ -496,6 +529,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':logic': {
+          try {
+            out.push(...runLogic(line.slice(':logic'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
