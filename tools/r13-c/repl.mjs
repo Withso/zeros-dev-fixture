@@ -5,7 +5,7 @@
 //   name = <expression> assign a variable
 //   f(x, y) = <expr>    define a function
 //   !! / !n             repeat the previous line / history entry n
-//   :vars :history :help :quit
+//   :vars :history :fmt <expr> :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -13,7 +13,7 @@
 // shown when stdin is a terminal, so piped input produces clean output.
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { parse, evaluate, evaluateExact, createCalculator, Fraction } from './calc.mjs';
+import { parse, evaluate, evaluateExact, createCalculator, format, Fraction } from './calc.mjs';
 
 const HELP = [
   'Enter an expression to evaluate it, e.g. 2*(3+4) or sqrt(16) + max(1, 2, 3).',
@@ -24,6 +24,7 @@ const HELP = [
   'Commands:',
   '  :vars            list variables',
   '  :history         list previous lines',
+  '  :fmt expr        print expr normalised (minimal parentheses)',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
@@ -84,6 +85,19 @@ export function createSession({ exact = false } = {}) {
           const names = Object.keys(calc.vars).sort();
           if (names.length === 0) out.push('(no variables)');
           for (const name of names) out.push(`${name} = ${formatNumber(calc.vars[name])}`);
+          break;
+        }
+        case ':fmt': {
+          const text = line.slice(':fmt'.length).trim();
+          if (text === '') {
+            err.push('error: usage: :fmt <expression>');
+            break;
+          }
+          try {
+            out.push(format(parse(text, { raw: true })));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
           break;
         }
         case ':history':

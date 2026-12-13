@@ -1,8 +1,8 @@
 // Small expression calculator: lexer -> parser -> evaluator.
 //
 // This module is the public API; the pieces live in lexer.mjs, parser.mjs and
-// evaluator.mjs (plus rational.mjs and exact.mjs for exact mode) and are
-// re-exported here unchanged.
+// evaluator.mjs (plus rational.mjs and exact.mjs for exact mode, and printer.mjs
+// for formatting) and are re-exported here unchanged.
 
 import { parse } from './parser.mjs';
 import { evaluate } from './evaluator.mjs';
@@ -13,6 +13,7 @@ export { parse } from './parser.mjs';
 export { CalcEvalError, BUILTINS, evaluate } from './evaluator.mjs';
 export { Fraction } from './rational.mjs';
 export { evaluateExact } from './exact.mjs';
+export { format, formatSource } from './printer.mjs';
 
 export function calculate(source, vars = {}, functions = new Map()) {
   return evaluate(parse(source), vars, functions);

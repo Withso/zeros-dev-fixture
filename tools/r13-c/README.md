@@ -8,6 +8,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `lexer.mjs` | Tokenizer (`tokenize`, `CalcSyntaxError`) |
 | `parser.mjs` | Recursive-descent parser (`parse`) |
 | `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`), generic over an arithmetic |
+| `printer.mjs` | Pretty-printer (`format`, `formatSource`): AST back to source with minimal parentheses |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -234,6 +235,40 @@ Fraction.parse('1/3').cmp('0.5');            // => -1
 Fraction.parse('7/2').toNumber();            // => 3.5
 ```
 
+## Pretty-printer
+
+`format(ast, { compact })` turns an AST back into source text, and
+`formatSource(source, { compact })` parses and re-formats a string. The output uses
+the fewest parentheses that still parse back to the *same AST*, with single spaces
+around operators (`compact: true` removes them). So it normalises spacing, drops
+redundant parentheses and keeps the ones that matter.
+
+```js
+formatSource('  1+   2*x ');                 // => "1 + 2 * x"
+formatSource('((1 + 2)) * 3');               // => "(1 + 2) * 3"
+formatSource('2^(3^2)');                     // => "2 ^ 3 ^ 2"
+formatSource('(2^3)^2');                     // => "(2 ^ 3) ^ 2"
+formatSource('-(2^2)');                      // => "-2 ^ 2"
+formatSource('(-2)^2');                      // => "(-2) ^ 2"
+formatSource('a - (b - c)');                 // => "a - (b - c)"
+formatSource('max(1,2+3, -x)');              // => "max(1, 2 + 3, -x)"
+formatSource('f( x ,y )=( x* y )');          // => "f(x, y) = x * y"
+formatSource('1 + 2 * x', { compact: true }); // => "1+2*x"
+```
+
+`formatSource` keeps number literals as written; `format` of an AST from a plain
+`parse` prints the numeric value instead (pass `parse(src, { raw: true })` to keep
+the text):
+
+```js
+formatSource('1.50 + 2e3');                  // => "1.50 + 2e3"
+format(parse('1.50 + 2e3'));                 // => "1.5 + 2000"
+```
+
+Guarantees (all covered by tests, including 1000 random expressions): formatting is
+idempotent, `parse(format(ast))` equals `ast`, and the formatted text evaluates to
+the same value. `format` throws `TypeError` for anything that is not an AST node.
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -254,6 +289,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `!n` | Repeat history entry `n` |
 | `:vars` | List variables sorted by name, or `(no variables)` |
 | `:history` | List previous lines, numbered from 1 |
+| `:fmt expression` | Print the expression normalised by the pretty-printer (not evaluated) |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
 
@@ -317,6 +353,19 @@ EOF
 4: 10 + 1
 ```
 
+Normalising an expression with `:fmt`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+:fmt (1+2)*3
+:fmt 2^(3^2)
+:fmt f(x,y)=((x))+y
+EOF
+(1 + 2) * 3
+2 ^ 3 ^ 2
+f(x, y) = x + y
+```
+
 Exact mode:
 
 ```
@@ -368,6 +417,7 @@ Enter an expression to evaluate it, e.g. 2*(3+4) or sqrt(16) + max(1, 2, 3).
 Commands:
   :vars            list variables
   :history         list previous lines
+  :fmt expr        print expr normalised (minimal parentheses)
   :help            show this help
   :quit            exit
 Options (on the command line):
