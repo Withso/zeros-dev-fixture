@@ -1,0 +1,56 @@
+function validate(values) {
+  if (!Array.isArray(values)) {
+    throw new TypeError('values must be an array');
+  }
+  if (values.length === 0) {
+    throw new RangeError('values must not be empty');
+  }
+  for (const v of values) {
+    if (typeof v !== 'number' || Number.isNaN(v)) {
+      throw new TypeError('values must contain only numbers');
+    }
+  }
+}
+
+export function mean(values) {
+  validate(values);
+  let sum = 0;
+  for (const v of values) sum += v;
+  return sum / values.length;
+}
+
+export function median(values) {
+  validate(values);
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+// Returns an ascending array of the most frequent value(s); ties yield several.
+export function mode(values) {
+  validate(values);
+  const counts = new Map();
+  let max = 0;
+  for (const v of values) {
+    const key = Object.is(v, -0) ? 0 : v;
+    const c = (counts.get(key) ?? 0) + 1;
+    counts.set(key, c);
+    if (c > max) max = c;
+  }
+  return [...counts]
+    .filter(([, c]) => c === max)
+    .map(([v]) => v)
+    .sort((a, b) => a - b);
+}
+
+// Population variance (divides by n, not n - 1).
+export function variance(values) {
+  const m = mean(values);
+  let sum = 0;
+  for (const v of values) sum += (v - m) ** 2;
+  return sum / values.length;
+}
+
+export function stddev(values) {
+  return Math.sqrt(variance(values));
+}
