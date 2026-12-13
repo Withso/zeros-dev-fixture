@@ -8,6 +8,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `lexer.mjs` | `tokenize`: source text to tokens |
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
+| `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
 | `format.mjs` | `format`: pretty-printer from AST (or source) back to text with minimal parentheses |
 | `rational.mjs` | `Rational`: exact fractions with BigInt numerator and denominator, used by exact mode |
 | `errors.mjs` | `CalcError`, shared by the three modules above |
@@ -69,6 +70,8 @@ calc("x*x + y", { x: 3, y: 1 })  // => 10
 | `sin(x)` | exactly 1 | sine of `x` (radians) |
 | `cos(x)` | exactly 1 | cosine of `x` (radians) |
 | `sqrt(x)` | exactly 1 | square root; a negative `x` is an error |
+| `exp(x)` | exactly 1 | e to the power `x` |
+| `ln(x)` | exactly 1 | natural logarithm; `x` must be positive |
 | `min(a, ...)` | 1 or more | smallest argument |
 | `max(a, ...)` | 1 or more | largest argument |
 
@@ -76,6 +79,8 @@ calc("x*x + y", { x: 3, y: 1 })  // => 10
 calc("sin(0)")              // => 0
 calc("cos(0)")              // => 1
 calc("sqrt(16)")            // => 4
+calc("exp(0)")              // => 1
+calc("ln(1)")               // => 0
 calc("min(4, 9, -2, 7)")    // => -2
 calc("max(1, 5, 2)")        // => 5
 calc("sqrt(3^2 + 4^2)")     // => 5
@@ -150,6 +155,7 @@ calc(42)                   // throws TypeError
 - `calc(src, vars = {}, funcs = {}, { exact = false } = {})`: parses and evaluates in one step.
 - `Calculator`: keeps `vars` and `funcs` between `run(src)` calls; `new Calculator({ exact: true })` runs in exact mode.
 - `format(astOrSource, { spaces = true } = {})`: source text with the fewest parentheses (see below).
+- `derivative(astOrSource, variable = "x")`: the symbolic derivative as an AST (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -163,6 +169,51 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## Differentiation
+
+`derivative(astOrSource, variable = "x")` differentiates symbolically and returns a new AST; pass it to
+`format` for text. It handles `+ - * /`, `^` (constant, variable and mixed exponents), unary minus, and
+`sin`, `cos`, `sqrt`, `exp` and `ln` with the chain rule. Variables other than the one differentiated against
+are constants. Results are simplified as they are built: `0` and `1` terms and factors vanish, numbers are
+folded, and `x/x` is 1.
+
+```js
+format(derivative("x^3"))                    // => "3*x^2"
+format(derivative("x^2*sin(x)"))             // => "2*x*sin(x) + x^2*cos(x)"
+format(derivative("1/x"))                    // => "-1/x^2"
+format(derivative("sin(2*x)"))               // => "2*cos(2*x)"
+format(derivative("sqrt(x^2+1)"))            // => "2*x/(2*sqrt(x^2 + 1))"
+format(derivative("ln(x^2+1)"))              // => "2*x/(x^2 + 1)"
+format(derivative("2^x"))                    // => "2^x*ln(2)"
+format(derivative("x^x"))                    // => "x^x*(ln(x) + 1)"
+format(derivative("x*y", "y"))               // => "x"
+format(derivative(derivative("x^3")))        // => "6*x"
+calc(format(derivative("x^2")), { x: 5 })    // => 10
+```
+
+`min`, `max`, user-defined functions and definitions cannot be differentiated and throw a `CalcError`
+(a call that does not involve the variable is just a constant, so `f(y)` differentiates to `0`). A variable
+name that is not an identifier throws a `TypeError`.
+
+```js
+derivative("max(x, 1)")   // throws /Cannot differentiate a call to "max"/
+derivative("f(x) = x")    // throws /Cannot differentiate a definition/
+derivative("x", "1x")     // throws TypeError
+```
+
+In the REPL, `:diff NAME EXPR` prints the derivative:
+
+```repl
+> :diff x x^2*sin(x)
+2*x*sin(x) + x^2*cos(x)
+> :diff y x*y + y^2
+x + 2*y
+> :diff x ln(x) + 1/x
+1/x - 1/x^2
+> :diff x 1/0*x
+1/0
 ```
 
 ## Pretty-printer
@@ -228,7 +279,7 @@ Differences from the default mode:
 - **Literals** are read from their source text, so decimals and integers of any length are exact.
 - **Variables** may be `Rational`s, BigInts or finite numbers. A non-integer number is read as its shortest decimal form, so `0.1` is `1/10`.
 - **Exponents** must be integers (negative ones invert), and `|exponent|` is limited to 10000.
-- **`sqrt`** works only when the result is rational, and **`sin`/`cos`** are unavailable.
+- **`sqrt`** works only when the result is rational, and **`sin`, `cos`, `exp` and `ln`** are unavailable.
 - **Results** are `Rational` objects; use `toString()` (`"7/2"`, or `"3"` for integers) or `toNumber()`.
 
 ```js
@@ -274,6 +325,7 @@ Type an expression or a definition per line. Commands:
 | `:funcs` | list user-defined functions with their parameters |
 | `:set NAME EXPR` | set a variable to the value of an expression |
 | `:fmt EXPR` | print an expression with minimal parentheses, without evaluating it |
+| `:diff NAME EXPR` | print the derivative of an expression with respect to `NAME`, without evaluating it |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |

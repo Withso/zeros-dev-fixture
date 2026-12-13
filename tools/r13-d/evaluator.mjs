@@ -6,7 +6,7 @@
 //     is exactly 3/10. Exponents must be integers, sqrt must have a rational result,
 //     and sin/cos are unavailable.
 //
-// Built-in functions: sin(x), cos(x), sqrt(x), min(a, ...), max(a, ...).
+// Built-in functions: sin(x), cos(x), sqrt(x), exp(x), ln(x), min(a, ...), max(a, ...).
 // User-defined functions are declared with `f(x, y) = x*y` and are looked up by
 // name when called, so they may refer to global variables and to other functions
 // defined later.
@@ -50,6 +50,16 @@ const BUILTINS = {
       if (root === null) throw new CalcError(`sqrt(${x}) is not rational, so it is not available in exact mode`);
       return root;
     },
+  },
+  exp: { min: 1, max: 1, float: Math.exp, exact: unavailable("exp") },
+  ln: {
+    min: 1,
+    max: 1,
+    float: (x) => {
+      if (x <= 0) throw new CalcError("ln of a non-positive number");
+      return Math.log(x);
+    },
+    exact: unavailable("ln"),
   },
   min: {
     min: 1,
