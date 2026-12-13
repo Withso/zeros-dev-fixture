@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `markov.mjs` | `MarkovChain`: exact stationary distributions, absorption probabilities, hitting and return times |
 | `logic.mjs` | Boolean logic: parsing, truth tables, equivalence, canonical forms, minimal sums of products (Quine-McCluskey) |
 | `interval.mjs` | Exact `Interval` arithmetic, rigorous `enclosure` of expressions, certified `refineRoot` and `isolateRoots` |
 | `linprog.mjs` | Exact linear programming: two-phase simplex over `Fraction`s (Bland's rule, no cycling) |
@@ -844,6 +845,101 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Markov chains
+
+`MarkovChain` is a finite Markov chain whose transition probabilities are exact `Fraction`s, so stationary distributions, absorption probabilities and expected times come out as exact fractions rather than floating-point approximations. States are strings or finite numbers.
+
+Build one from an object of objects keyed by state name (an omitted probability is 0), or from an array of rows (the states are then `0, 1, 2, ...` unless you pass `{ states }`). Every row must sum to exactly 1 and every probability must lie between 0 and 1, otherwise `RangeError`.
+
+```js
+import { MarkovChain } from './calc.mjs';
+
+const weather = new MarkovChain({
+  sunny: { sunny: '9/10', rainy: '1/10' },
+  rainy: { sunny: '1/2', rainy: '1/2' },
+});
+weather.states;                                        // => ['sunny', 'rainy']
+weather.probability('sunny', 'rainy').toString();      // => '1/10'
+weather.step('sunny').map(String);                     // => ['9/10', '1/10']
+weather.step(['1/2', '1/2']).map(String);              // => ['7/10', '3/10']
+weather.distributionAfter('sunny', 2).map(String);     // => ['43/50', '7/50']
+weather.nStep(1).equals(weather.matrix);              // => true
+new MarkovChain([[0.5, 0.4], [1, 0]]);                 // throws: sum to 9/10, not 1
+weather.probability('cloudy', 'sunny');                // throws: Unknown state "cloudy"
+```
+
+- `probability(from, to)` is one transition probability.
+- `step(distribution)` and `distributionAfter(distribution, n)` push a distribution forward. The distribution is a state (all the probability there), an array in `states` order, or an object of probabilities by state; it must sum to 1. The result is an array of `Fraction`s in `states` order.
+- `matrix` is the transition matrix as a [`Matrix`](#matrices), and `nStep(n)` is `P^n`, computed exactly by repeated squaring.
+- `sample(from, u)` returns the next state for a number `u` in `[0, 1)`, so `sample(state, Math.random())` simulates the chain; states with probability 0 are never returned.
+
+### Structure
+
+```js
+import { MarkovChain } from './calc.mjs';
+
+const c = new MarkovChain({
+  a: { b: 1 }, b: { a: '1/2', c: '1/2' }, c: { d: 1 }, d: { e: '1/2', d: '1/2' }, e: { e: 1 },
+});
+c.communicatingClasses();                              // => [['a', 'b'], ['c'], ['d'], ['e']]
+c.recurrentClasses();                                  // => [['e']]
+c.transientStates();                                   // => ['a', 'b', 'c', 'd']
+c.isAbsorbing('e');                                    // => true
+c.isIrreducible();                                     // => false
+new MarkovChain([[0, 1, 0], [0, 0, 1], [1, 0, 0]]).period();     // => 3
+new MarkovChain([['1/2', '1/2'], [1, 0]]).isAperiodic();         // => true
+c.period();                                            // throws: irreducible chains only
+```
+
+A *communicating class* is a group of states that can all reach each other. A class is *recurrent* (closed) when the chain can never leave it, and the remaining states are *transient*. `period()` is the gcd of the cycle lengths of an irreducible chain (1 means aperiodic) and throws `RangeError` for a chain that is not irreducible.
+
+### Stationary distribution
+
+`stationaryDistribution()` solves `pi P = pi` with `sum(pi) = 1` exactly, returning an array of `Fraction`s in `states` order. It needs exactly one closed class (otherwise the answer is not unique and it throws `RangeError`); transient states get probability 0. It exists even for periodic chains.
+
+```js
+import { MarkovChain } from './calc.mjs';
+
+const weather = new MarkovChain({ sunny: { sunny: '9/10', rainy: '1/10' }, rainy: { sunny: '1/2', rainy: '1/2' } });
+weather.stationaryDistribution().map(String);          // => ['5/6', '1/6']
+new MarkovChain([['1/2', '1/2', 0], ['1/4', '1/2', '1/4'], [0, '1/2', '1/2']]).stationaryDistribution().map(String);   // => ['1/4', '1/2', '1/4']
+new MarkovChain([[0, 1], [1, 0]]).stationaryDistribution().map(String);                                              // => ['1/2', '1/2']
+weather.meanReturnTime('rainy').toString();            // => '6'
+weather.meanReturnTime('sunny').toString();            // => '6/5'
+```
+
+For an irreducible chain the mean return time of a state is `1 / pi` of that state, which `meanReturnTime` confirms exactly (here `1 / (1/6) = 6`).
+
+### Absorption, hitting times and probabilities
+
+`absorption()` handles chains with absorbing states (states that never leave). It returns `{ absorbing, transient, probabilities, expectedSteps }`: `probabilities[i][j]` is the chance of ending in `absorbing[j]` starting from `transient[i]`, and `expectedSteps[i]` is the expected number of steps before absorption. It throws `RangeError` if there is no absorbing state or some transient state can never reach one.
+
+`hittingProbability(target)` and `hittingTime(target)` take a state or an array of states and return one value per state in `states` order: the probability of ever reaching the target, and the expected number of steps to do so (0 at the target itself, and `Infinity` when reaching it is not certain).
+
+```js
+import { MarkovChain } from './calc.mjs';
+
+const weather = new MarkovChain({ sunny: { sunny: '9/10', rainy: '1/10' }, rainy: { sunny: '1/2', rainy: '1/2' } });
+
+// Gambler's ruin: a fair coin, a fortune from 0 to 4, absorbed at both ends.
+const ruin = new MarkovChain([
+  [1, 0, 0, 0, 0], ['1/2', 0, '1/2', 0, 0], [0, '1/2', 0, '1/2', 0], [0, 0, '1/2', 0, '1/2'], [0, 0, 0, 0, 1],
+]);
+const result = ruin.absorption();
+result.absorbing;                                      // => [0, 4]
+result.transient;                                      // => [1, 2, 3]
+result.probabilities.map((row) => row.map(String));    // => [['3/4', '1/4'], ['1/2', '1/2'], ['1/4', '3/4']]
+result.expectedSteps.map(String);                      // => ['3', '4', '3']
+ruin.hittingProbability(4).map(String);                // => ['0', '1/4', '1/2', '3/4', '1']
+ruin.hittingTime([0, 4]).map(String);                  // => ['0', '3', '4', '3', '0']
+weather.hittingTime('rainy').map(String);              // => ['10', '0']
+ruin.hittingTime(4).map(String);                       // => ['Infinity', 'Infinity', 'Infinity', 'Infinity', '0']
+ruin.meanReturnTime(1);                                // => Infinity
+weather.absorption();                                  // throws: no absorbing state
+```
+
+The fair gambler's ruin matches the textbook closed forms: starting with `i` out of `n`, the chance of reaching `n` is `i / n` and the expected number of rounds is `i * (n - i)`. Change the coin to a biased one (`p` instead of `1/2` for moving up) and the same functions give the exact biased answers.
 
 ## Boolean logic
 
