@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mean, median, mode, variance, stddev, percentile } from './stats.mjs';
+import { mean, median, mode, variance, stddev, percentile, histogram } from './stats.mjs';
 
 test('mean averages values', () => {
   assert.equal(mean([1, 2, 3, 4]), 2.5);
@@ -186,4 +186,40 @@ test('valid numeric arrays, including Infinity and negatives, still work', () =>
   assert.equal(median([-3, Infinity, 0]), 0);
   assert.deepEqual(mode([-1, -1, 2]), [-1]);
   assert.equal(percentile([1, 2, 3], 100), 3);
+});
+
+test('histogram counts values into equal-width bins', () => {
+  assert.deepEqual(histogram([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2), [
+    { from: 0, to: 5, count: 5 },
+    { from: 5, to: 10, count: 6 },
+  ]);
+});
+
+test('histogram puts the maximum in the last bin and counts every value', () => {
+  const data = [1, 2, 2, 3, 9, 10, 4.5, -3];
+  const h = histogram(data, 4);
+  assert.equal(h.length, 4);
+  assert.equal(h[0].from, -3);
+  assert.equal(h[3].to, 10);
+  assert.equal(h[3].count >= 1, true);
+  assert.equal(h.reduce((s, b) => s + b.count, 0), data.length);
+});
+
+test('histogram of identical values puts everything in the first bin', () => {
+  assert.deepEqual(histogram([4, 4, 4], 3), [
+    { from: 4, to: 4, count: 3 },
+    { from: 4, to: 4, count: 0 },
+    { from: 4, to: 4, count: 0 },
+  ]);
+});
+
+test('histogram validates its arguments', () => {
+  assert.throws(() => histogram([], 3), RangeError);
+  assert.throws(() => histogram([1, 'x'], 3), TypeError);
+  assert.throws(() => histogram('abc', 3), TypeError);
+  assert.throws(() => histogram([1, 2], '3'), TypeError);
+  assert.throws(() => histogram([1, 2], NaN), TypeError);
+  assert.throws(() => histogram([1, 2], 0), RangeError);
+  assert.throws(() => histogram([1, 2], 2.5), RangeError);
+  assert.throws(() => histogram([1, 2], -1), RangeError);
 });

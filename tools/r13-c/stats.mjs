@@ -70,3 +70,29 @@ export function percentile(values, p) {
   const hi = Math.ceil(rank);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
 }
+
+// Equal-width histogram between min and max. Returns [{ from, to, count }];
+// bins are [from, to) except the last, which also includes max. If all values
+// are equal, every edge is that value and the first bin holds every count.
+export function histogram(values, bins) {
+  validate(values);
+  if (typeof bins !== 'number' || Number.isNaN(bins)) {
+    throw new TypeError('bins must be a number');
+  }
+  if (!Number.isInteger(bins) || bins < 1) {
+    throw new RangeError('bins must be a positive integer');
+  }
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const width = (max - min) / bins;
+  const result = Array.from({ length: bins }, (_, i) => ({
+    from: min + i * width,
+    to: i === bins - 1 ? max : min + (i + 1) * width,
+    count: 0,
+  }));
+  for (const v of values) {
+    const i = width === 0 ? 0 : Math.min(Math.floor((v - min) / width), bins - 1);
+    result[i].count++;
+  }
+  return result;
+}
