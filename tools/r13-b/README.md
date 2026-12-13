@@ -15,7 +15,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `matrix.mjs` | Exact matrix arithmetic: `Matrix`, `MatrixError`, `MAX_MATRIX_SIZE` |
 | `units.mjs` | Exact unit conversion: `convert`, `convertExact`, `convertQuantity`, `parseUnit`, `UnitError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
-| `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
+| `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `covariance`, `correlation`, `linearRegression`, `zScores` |
 | `*.test.mjs` | `node:test` tests for each of the above |
 
 Every example in this file is executed and compared against its stated result; examples written as `expression // => value` are assertions.
@@ -1051,14 +1051,17 @@ x = 1/3 ≈ 0.333333333333
 
 ## stats.mjs
 
-`mean`, `median`, `mode`, `variance`, `stddev` and `percentile` take an array of finite numbers; anything else (a non-array, an empty array, a non-number or non-finite element) throws a `TypeError`.
+`mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `zScores` and the paired functions below take arrays of finite numbers; anything else (a non-array, an empty array, a non-number or non-finite element) throws a `TypeError`.
 
 - `mode` returns an array of all most-frequent values, ascending.
 - `variance` and `stddev` are population statistics by default; pass `{ sample: true }` for n − 1 (needs at least two values).
 - `percentile(values, p)` interpolates linearly between ranks for `0 <= p <= 100` (so `percentile(v, 50)` equals `median(v)`); `p` outside that range is a `RangeError`.
+- `covariance(xs, ys)` (population, or `{ sample: true }`), `correlation(xs, ys)` (Pearson, from -1 to 1) and `linearRegression(xs, ys)` take two arrays of the same length; a length mismatch is a `RangeError`. `linearRegression` returns `{ slope, intercept, r2 }` for the least-squares line `y = slope * x + intercept`; `r2` is the share of the variance of `ys` the line explains (`1` is a perfect fit).
+- `zScores(values)` gives each value's distance from the mean in standard deviations (population statistics, or `{ sample: true }`).
+- Results that do not exist are a `RangeError`: the correlation or z-scores of constant data, and a regression when all `xs` are equal.
 
 ```js
-import { mean, median, mode, variance, stddev, percentile } from './stats.mjs'
+import { mean, median, mode, variance, stddev, percentile, covariance, correlation, linearRegression, zScores } from './stats.mjs'
 
 mean([1, 2, 3, 4]) // => 2.5
 median([3, 1, 2]) // => 2
@@ -1069,6 +1072,14 @@ variance([2, 4, 4, 4, 5, 5, 7, 9]) // => 4
 variance([1, 2, 3, 4], { sample: true }) // => 5 / 3
 stddev([2, 4, 4, 4, 5, 5, 7, 9]) // => 2
 percentile([1, 2, 3, 4], 25) // => 1.75
+covariance([1, 2, 3, 4], [2, 4, 6, 9]) // => 2.875
+correlation([1, 2, 3], [2, 4, 6]) // => 1
+correlation([1, 2, 3], [6, 4, 2]) // => -1
+linearRegression([1, 2, 3, 4], [3, 5, 7, 9]) // => { slope: 2, intercept: 1, r2: 1 }
+zScores([2, 4, 4, 4, 5, 5, 7, 9]) // => [-1.5, -0.5, -0.5, -0.5, 0, 0, 1, 2]
+correlation([1, 1, 1], [1, 2, 3]) // throws RangeError
+linearRegression([2, 2], [1, 2]) // throws RangeError
+covariance([1, 2], [1]) // throws RangeError
 mean([]) // throws TypeError
 percentile([1, 2], 101) // throws RangeError
 ```
