@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mean, median, mode, variance, stddev } from './stats.mjs';
+import { mean, median, mode, variance, stddev, percentile } from './stats.mjs';
 
 test('mean averages values', () => {
   assert.equal(mean([1, 2, 3, 4]), 2.5);
@@ -89,4 +89,40 @@ test('stddev rejects empty and invalid input', () => {
   assert.throws(() => stddev([]), RangeError);
   assert.throws(() => stddev([1, '2']), TypeError);
   assert.throws(() => stddev([5], { sample: true }), RangeError);
+});
+
+test('percentile 0 and 100 return min and max', () => {
+  assert.equal(percentile([5, 1, 9, 3], 0), 1);
+  assert.equal(percentile([5, 1, 9, 3], 100), 9);
+});
+
+test('percentile 50 matches the median', () => {
+  assert.equal(percentile([3, 1, 2], 50), median([3, 1, 2]));
+  assert.equal(percentile([4, 1, 3, 2], 50), median([4, 1, 3, 2]));
+});
+
+test('percentile interpolates linearly between ranks', () => {
+  assert.equal(percentile([1, 2, 3, 4, 5], 25), 2);
+  assert.equal(percentile([10, 20, 30, 40], 25), 17.5);
+  assert.equal(percentile([10, 20, 30, 40], 90), 37);
+});
+
+test('percentile of a single value is that value', () => {
+  assert.equal(percentile([7], 0), 7);
+  assert.equal(percentile([7], 63), 7);
+});
+
+test('percentile does not mutate its input', () => {
+  const input = [3, 1, 2];
+  percentile(input, 50);
+  assert.deepEqual(input, [3, 1, 2]);
+});
+
+test('percentile rejects invalid input and out-of-range p', () => {
+  assert.throws(() => percentile([], 50), RangeError);
+  assert.throws(() => percentile([1, 2], -1), RangeError);
+  assert.throws(() => percentile([1, 2], 101), RangeError);
+  assert.throws(() => percentile([1, 2], '50'), TypeError);
+  assert.throws(() => percentile([1, 2], NaN), TypeError);
+  assert.throws(() => percentile([1, NaN], 50), TypeError);
 });
