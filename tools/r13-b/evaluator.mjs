@@ -57,7 +57,7 @@ function checked(result, what) {
   return result === 0 ? 0 : result;
 }
 
-const floatArithmetic = {
+export const floatArithmetic = {
   literal: (node) => node.value,
   variable(value, name) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -150,6 +150,47 @@ const exactArithmetic = {
   },
 };
 
+/** True if `name` is one of the built-in functions. */
+export function isBuiltin(name) {
+  return BUILTINS.has(name);
+}
+
+/**
+ * Call the built-in `name` (which must satisfy `isBuiltin`) with already
+ * evaluated `args`, checking the argument count. Shared by `evaluate` and the
+ * compiler in numeric.mjs so both report identical errors.
+ */
+export function applyBuiltin(arithmetic, name, args) {
+  const builtin = BUILTINS.get(name);
+  if (args.length < builtin.min || args.length > builtin.max) {
+    const expected =
+      builtin.max === Infinity
+        ? `at least ${plural(builtin.min, 'argument')}`
+        : plural(builtin.min, 'argument');
+    throw new EvaluationError(`${name}() expects ${expected}, got ${args.length}`);
+  }
+  return arithmetic.builtin(name, args);
+}
+
+/**
+ * Check a call to the user-defined function `fn` (undefined if there is none
+ * called `name`) before running it: it must exist, take `argCount` arguments
+ * and not exceed MAX_CALL_DEPTH.
+ */
+export function checkUserCall(name, fn, argCount, callDepth) {
+  if (fn === undefined) {
+    throw new EvaluationError(`Undefined function '${name}'`);
+  }
+  if (argCount !== fn.params.length) {
+    throw new EvaluationError(`${name}() expects ${plural(fn.params.length, 'argument')}, got ${argCount}`);
+  }
+  if (callDepth >= MAX_CALL_DEPTH) {
+    throw new EvaluationError(
+      `Maximum call depth (${MAX_CALL_DEPTH}) exceeded in '${name}()'; recursion cannot terminate`,
+    );
+  }
+}
+
 /**
  * Evaluate an expression AST from `parse`. `vars` maps variable names to
  * numbers (in exact mode: Fractions, BigInts or finite numbers); `functions`
@@ -215,31 +256,9 @@ export function evaluate(node, vars = {}, functions = new Map(), options = {}) {
       case 'call': {
         // Arguments are evaluated in the caller's scope.
         const args = n.args.map((arg) => ev(arg, locals, callDepth));
-        const builtin = BUILTINS.get(n.name);
-        if (builtin !== undefined) {
-          if (args.length < builtin.min || args.length > builtin.max) {
-            const expected =
-              builtin.max === Infinity
-                ? `at least ${plural(builtin.min, 'argument')}`
-                : plural(builtin.min, 'argument');
-            throw new EvaluationError(`${n.name}() expects ${expected}, got ${args.length}`);
-          }
-          return arithmetic.builtin(n.name, args);
-        }
+        if (isBuiltin(n.name)) return applyBuiltin(arithmetic, n.name, args);
         const fn = functions.get(n.name);
-        if (fn === undefined) {
-          throw new EvaluationError(`Undefined function '${n.name}'`);
-        }
-        if (args.length !== fn.params.length) {
-          throw new EvaluationError(
-            `${n.name}() expects ${plural(fn.params.length, 'argument')}, got ${args.length}`,
-          );
-        }
-        if (callDepth >= MAX_CALL_DEPTH) {
-          throw new EvaluationError(
-            `Maximum call depth (${MAX_CALL_DEPTH}) exceeded in '${n.name}()'; recursion cannot terminate`,
-          );
-        }
+        checkUserCall(n.name, fn, args.length, callDepth);
         const scope = new Map(fn.params.map((param, i) => [param, args[i]]));
         return ev(fn.body, scope, callDepth + 1);
       }

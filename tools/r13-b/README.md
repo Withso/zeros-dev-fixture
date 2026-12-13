@@ -11,6 +11,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator |
 | `printer.mjs` | Pretty-printer: `unparse` (AST to source) and `prettyPrint` (source to normalised source) |
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
+| `numeric.mjs` | Numeric analysis: `compile`, `integrate`, `bisect`, `newton`, `solve`, `table`, `freeVariables`, `NumericError` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -418,6 +419,109 @@ derivative('x +') // throws Error
 
 `DifferentiationError` extends `CalcError`. An invalid variable name or a malformed AST is a `TypeError`; a syntax error in the source is the parser's `ParseError`.
 
+## Numeric analysis
+
+Floating-point tools built on the calculator language: a compiler that turns an expression into a fast JavaScript function, and an integrator, root finders and a table generator on top of it.
+
+| Function | Description |
+| --- | --- |
+| `compile(source or ast, { params, vars, functions })` | a JavaScript function `(...args) => number` |
+| `integrate(f, a, b, { intervals = 1000, variable, vars, functions })` | definite integral by the composite Simpson rule (exact up to cubics); `f` is a function or an expression string |
+| `bisect(f, a, b, { tolerance = 1e-12, maxIterations = 200 })` | root in a bracketing interval |
+| `newton(f, df, x0, { tolerance = 1e-12, maxIterations = 100 })` | root from a starting guess, given the derivative |
+| `solve(source, { bracket, guess, variable, vars, functions, tolerance, maxIterations })` | root of an expression, or of an equation `lhs = rhs`; `bracket: [a, b]` uses bisection, `guess` uses Newton with the symbolic derivative (a numeric one when the expression cannot be differentiated) |
+| `table(source, { from, to, step = 1, variable, vars, functions })` | rows `{ x, value }`, or `{ x, error }` where the expression fails (up to `MAX_TABLE_ROWS` = 10,000) |
+| `freeVariables(ast)` | the sorted names of the variables an expression reads |
+
+Expression-based functions work with one free variable. Pass `variable`, or leave it out and it is inferred when the expression has exactly one free variable that is not in `vars` (a constant expression uses `x`). `vars` are constants and `functions` is a `Map` of user-defined functions, as for `evaluate`.
+
+### compile
+
+`compile(ast, { params, vars, functions })(...args)` returns exactly what `evaluate(ast, { ...vars, [params[i]]: args[i] }, functions)` returns, and throws the same errors, but the tree is walked once, when compiling. `params` are the argument names in order (they shadow `vars`); calling with the wrong number of arguments is a `TypeError`. Errors that depend on the values (an undefined variable, a division by zero, a non-finite result) are thrown when the function runs; a definition or an unknown node type is an `EvaluationError` when compiling.
+
+```js
+import { EvaluationError, compile, evaluate, freeVariables, parse } from './calc.mjs'
+
+const f = compile('x^2 + 1', { params: ['x'] })
+f(3) // => 10
+f(-2) // => 5
+evaluate(parse('x^2 + 1'), { x: 3 }) // => 10
+compile('a - b', { params: ['a', 'b'] })(10, 3) // => 7
+compile('k * x', { params: ['x'], vars: { k: 5 } })(4) // => 20
+compile('max(x, 2) + sqrt(16)', { params: ['x'] })(5) // => 9
+compile('2 + 3')() // => 5
+compile('1 / x', { params: ['x'] })(0) // throws EvaluationError
+compile('y + 1')() // throws EvaluationError
+compile('f(x) = x') // throws EvaluationError
+f(1, 2) // throws TypeError
+freeVariables(parse('x + y * x - a')) // => ['a', 'x', 'y']
+freeVariables(parse('f(x) + max(z, 1)')) // => ['x', 'z']
+```
+
+### Integration
+
+```js
+import { NumericError, integrate } from './calc.mjs'
+
+const round = (value) => Number(value.toFixed(9))
+
+round(integrate('x^2', 0, 1)) // => 0.333333333
+round(integrate((x) => x ** 3, 0, 1)) // => 0.25
+round(integrate(Math.sin, 0, Math.PI)) // => 2
+round(integrate('x^2', 3, 0)) // => -9
+round(integrate('k * x', 0, 2, { vars: { k: 3 } })) // => 6
+round(integrate('t^2 + x', 0, 3, { variable: 't', vars: { x: 1 } })) // => 12
+integrate('x', 2, 2) // => 0
+integrate('x', 0, 1, { intervals: 3 }) // throws RangeError
+integrate(() => NaN, 0, 1) // throws NumericError
+```
+
+A function that returns something that is not a finite number where it is sampled is a `NumericError`; other errors from the function (or from the expression, such as a division by zero) are passed on. `intervals` must be an even integer from 2 to 10,000,000.
+
+### Roots
+
+`bisect` needs `f(a)` and `f(b)` of opposite signs (a root at an endpoint is returned); it stops when the interval is narrower than `tolerance` (absolute below 1, relative above) and always converges for a continuous function. `newton` is faster but can fail: a zero derivative, a step that leaves the finite numbers or no convergence within `maxIterations` is a `NumericError`.
+
+```js
+import { NumericError, bisect, newton, solve } from './calc.mjs'
+
+const round = (value) => Number(value.toFixed(9))
+
+round(bisect((x) => x * x - 2, 0, 2)) // => 1.414213562
+round(newton((x) => x * x - 2, (x) => 2 * x, 1)) // => 1.414213562
+round(solve('x^2 - 2', { bracket: [0, 2] })) // => 1.414213562
+round(solve('x^2 = 2', { bracket: [0, 2] })) // => 1.414213562
+round(solve('cos(x) = x', { guess: 1 })) // => 0.739085133
+round(solve('x^3 = 8', { guess: 3 })) // => 2
+round(solve('2*x + 1 = 3*x - 4', { bracket: [-100, 100] })) // => 5
+round(solve('t^2 - 9', { bracket: [0, 5] })) // => 3
+round(solve('a*x - b', { vars: { a: 3, b: 6 }, guess: 10 })) // => 2
+round(solve('max(x, 0) - 2', { guess: 5 })) // => 2
+solve('x^2 + 1', { bracket: [0, 2] }) // throws NumericError
+solve('a*x - b', { bracket: [0, 1] }) // throws NumericError
+solve('x^2 - 2') // throws TypeError
+newton((x) => x * x - 2, (x) => 2 * x, 0) // throws NumericError
+```
+
+An equation is solved as `lhs - rhs = 0`; an equation with more than one `=` or an empty side is a `ParseError`.
+
+### Tables
+
+```js
+import { table } from './calc.mjs'
+
+table('x^2', { from: 0, to: 3 }).map((row) => row.value) // => [0, 1, 4, 9]
+table('1/x', { from: -1, to: 1 }) // => [{ x: -1, value: -1 }, { x: 0, error: 'Division by zero' }, { x: 1, value: 1 }]
+table('x', { from: 0, to: 0.3, step: 0.1 }).map((row) => row.x) // => [0, 0.1, 0.2, 0.3]
+table('x', { from: 3, to: 0, step: -1.5 }).map((row) => row.x) // => [3, 1.5, 0]
+table('k * x', { from: 1, to: 2, vars: { k: 5 } }).map((row) => row.value) // => [5, 10]
+table('x', { from: 0, to: 1, step: 0 }) // throws RangeError
+table('x', { from: 0, to: 1, step: -1 }) // throws RangeError
+table('x', { from: 0, to: 20000 }) // throws RangeError
+```
+
+The x values are the nearest clean numbers (`0.1`, `0.2`, `0.3`, not `0.30000000000000004`).
+
 ## Library API
 
 `calc.mjs` exports:
@@ -432,6 +536,7 @@ derivative('x +') // throws Error
 | `Fraction` | exact rational numbers (see below) |
 | `unparse(ast, options)`, `prettyPrint(source, options)` | the pretty-printer (see "Pretty-printer") |
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
+| `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
 | `BUILTIN_FUNCTIONS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 
@@ -553,6 +658,10 @@ Numbers are printed with at most 12 significant digits, so `0.1 + 0.2` prints `0
 | `:parens <expression>` | the same with every operand parenthesised, to show how it groups |
 | `:simplify <expression>` | simplify an expression algebraically; it is not evaluated |
 | `:diff <expression> [wrt <variable>]` | differentiate (with respect to `x` unless `wrt <variable>` is given) and print the simplified derivative |
+| `:table <expression> from <a> to <b> [step <s>]` | values of the expression over a range, one `x -> value` line each |
+| `:integrate <expression> from <a> to <b>` | definite integral |
+| `:solve <expression or equation> between <a> and <b>` | a root in the interval (bisection) |
+| `:solve <expression or equation> near <guess>` | a root near the guess (Newton) |
 | `:quit` | leave the REPL (also `:q`, `:exit`, or end of input); later input is ignored |
 
 An unknown command is an error. In a terminal, the up and down arrow keys also recall earlier lines.
@@ -665,6 +774,40 @@ x ^ 2
 Error: Cannot differentiate a power whose exponent depends on 'x' (only constant exponents are supported)
 > :diff
 Error: Usage: :diff <expression> [wrt <variable>]
+```
+
+`:table`, `:integrate` and `:solve` use floating point (also with `--exact`, where exact session variables are converted to numbers) and work on one free variable, inferred from the expression: session variables and functions count as known, so with `a = 3` the expression `a*x - 6` is a function of `x`. Bounds and the guess may be expressions. Like the other `:` commands they do not change the session:
+
+```repl
+> :table x^2 from 0 to 3
+0 -> 0
+1 -> 1
+2 -> 4
+3 -> 9
+> :table 1/x from -1 to 1
+-1 -> -1
+0 -> Error: Division by zero
+1 -> 1
+> :integrate x^2 from 0 to 1
+0.333333333333
+> :solve x^2 - 2 between 0 and 2
+1.41421356237
+> :solve cos(x) = x near 1
+0.739085133215
+> a = 3
+a = 3
+> :solve a*x - 6 between 0 and 10
+2
+> f(x) = x^2
+defined f(x)
+> :integrate f(x) from 0 to 3
+9
+> :solve f(x) = 16 between 0 and 10
+4
+> :solve x^2 + 1 between 0 and 2
+Error: f(0) and f(2) have the same sign, so [0, 2] does not bracket a root
+> :table x from 0 to 1 step 0
+Error: step must not be 0
 ```
 
 `:quit` ends the session; anything after it is ignored:

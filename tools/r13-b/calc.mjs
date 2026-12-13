@@ -6,6 +6,7 @@
 //   evaluator.mjs  evaluate(ast, vars, fns)  AST    -> number
 //   printer.mjs    unparse(ast)              AST    -> source text
 //   derive.mjs     simplify / differentiate  AST    -> AST
+//   numeric.mjs    compile / integrate / solve / table  numeric analysis
 //
 // plus `calculate` (all three in one call) and `Calculator` (state: variables
 // and user-defined functions) defined here. See README.md for the grammar,
@@ -25,6 +26,17 @@ export { BUILTIN_FUNCTIONS, EvaluationError, MAX_CALL_DEPTH, MAX_EXACT_BITS, eva
 export { Fraction } from './fraction.mjs';
 export { prettyPrint, unparse } from './printer.mjs';
 export { DifferentiationError, derivative, differentiate, simplify } from './derive.mjs';
+export {
+  MAX_TABLE_ROWS,
+  NumericError,
+  bisect,
+  compile,
+  freeVariables,
+  integrate,
+  newton,
+  solve,
+  table,
+} from './numeric.mjs';
 
 /**
  * Tokenize, parse and evaluate `source` in one step. `source` must be an

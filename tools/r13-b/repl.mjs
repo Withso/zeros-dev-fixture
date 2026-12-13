@@ -16,7 +16,14 @@
 //   !!   !<n>          re-run the previous / n-th history entry
 //
 // Commands: :help  :vars  :funcs  :history  :fmt <expr>  :parens <expr>
-//           :simplify <expr>  :diff <expr> [wrt <var>]  :quit (or :q, :exit)
+//           :simplify <expr>  :diff <expr> [wrt <var>]
+//           :table <expr> from <a> to <b> [step <s>]  :integrate <expr> from <a> to <b>
+//           :solve <expr or equation> between <a> and <b>  |  near <guess>
+//           :quit (or :q, :exit)
+//
+// The numeric commands (:table, :integrate, :solve) use floating point even with
+// --exact (session variables are converted to numbers). They work on one free
+// variable, which is inferred from the expression.
 //
 // With --exact every value is a fraction (BigInt numerator and denominator):
 // 0.1 + 0.2 is exactly 3/10, 1/3 stays 1/3. Non-integer results are shown with
@@ -28,11 +35,15 @@ import { pathToFileURL } from 'node:url';
 import {
   Calculator,
   EvaluationError,
+  Fraction,
   derivative,
   evaluate,
+  integrate,
   parse,
   prettyPrint,
   simplify,
+  solve,
+  table,
   unparse,
 } from './calc.mjs';
 
@@ -53,6 +64,10 @@ export const HELP = [
   '  :parens <expr>      show how an expression groups, with every operand parenthesised',
   '  :simplify <expr>    simplify an expression algebraically, e.g. 2*(3*x)+0 gives 6 * x',
   '  :diff <expr>        differentiate with respect to x; :diff <expr> wrt <var> picks the variable',
+  '  :table <expr> from <a> to <b> [step <s>]   values of an expression over a range',
+  '  :integrate <expr> from <a> to <b>          definite integral (Simpson rule)',
+  '  :solve <expr> between <a> and <b>          root in an interval (bisection); an equation',
+  '  :solve <expr> near <guess>                 such as cos(x) = x works too (Newton)',
   '  :quit               leave the REPL (also :q, :exit, or end of input)',
   'Start with --exact for exact fractions instead of floating point (0.1 + 0.2 = 3/10).',
 ];
@@ -115,6 +130,17 @@ export function createSession({ exact = false } = {}) {
     return entry;
   }
 
+  // The numeric commands work in floating point: session variables become numbers.
+  function numericVars() {
+    return Object.fromEntries(
+      Object.entries(calc.vars).map(([name, value]) => [name, value instanceof Fraction ? value.toNumber() : value]),
+    );
+  }
+
+  function numberFrom(text) {
+    return evaluate(parse(text), numericVars(), calc.functions);
+  }
+
   function runStatement(line, out) {
     const assignment = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$/s.exec(line);
     if (assignment) {
@@ -170,6 +196,46 @@ export function createSession({ exact = false } = {}) {
         if (argument === '') throw new ReplError('Usage: :diff <expression> [wrt <variable>]');
         const withVariable = /^(.*\S)\s+wrt\s+([A-Za-z_][A-Za-z0-9_]*)$/s.exec(argument);
         out.push(withVariable ? derivative(withVariable[1], withVariable[2]) : derivative(argument));
+        return false;
+      }
+      case 'table': {
+        const m = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+?)(?:\s+step\s+(.+))?$/s.exec(argument);
+        if (!m) throw new ReplError('Usage: :table <expression> from <a> to <b> [step <s>]');
+        const rows = table(m[1], {
+          from: numberFrom(m[2]),
+          to: numberFrom(m[3]),
+          ...(m[4] === undefined ? {} : { step: numberFrom(m[4]) }),
+          vars: numericVars(),
+          functions: calc.functions,
+        });
+        for (const row of rows) {
+          const shown = row.error === undefined ? formatNumber(row.value) : `Error: ${row.error}`;
+          out.push(`${formatNumber(row.x)} -> ${shown}`);
+        }
+        return false;
+      }
+      case 'integrate': {
+        const m = /^(.*\S)\s+from\s+(.+?)\s+to\s+(.+)$/s.exec(argument);
+        if (!m) throw new ReplError('Usage: :integrate <expression> from <a> to <b>');
+        const value = integrate(m[1], numberFrom(m[2]), numberFrom(m[3]), {
+          vars: numericVars(),
+          functions: calc.functions,
+        });
+        out.push(formatNumber(value));
+        return false;
+      }
+      case 'solve': {
+        const options = { vars: numericVars(), functions: calc.functions };
+        const interval = /^(.*\S)\s+between\s+(.+?)\s+and\s+(.+)$/s.exec(argument);
+        const near = /^(.*\S)\s+near\s+(.+)$/s.exec(argument);
+        if (interval) {
+          options.bracket = [numberFrom(interval[2]), numberFrom(interval[3])];
+        } else if (near) {
+          options.guess = numberFrom(near[2]);
+        } else {
+          throw new ReplError('Usage: :solve <expression or equation> between <a> and <b>, or ... near <guess>');
+        }
+        out.push(formatNumber(solve((interval ?? near)[1], options)));
         return false;
       }
       case 'quit':
