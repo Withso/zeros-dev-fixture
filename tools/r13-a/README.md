@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
 | `format.mjs` | Pretty-printer: AST back to source text with minimal parentheses |
@@ -169,6 +170,7 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `variables(src \| ast)` | Sorted free variable names; function names and a definition's parameters are excluded. |
 | `compile(src \| ast, options = {})` | Parses once; returns `fn(vars)` with `fn.variables` and `fn.ast`. Options: `funcs`, `exact`. |
 | `bisect(src, options)` / `newton(src, options)` / `findRoots(src, options)` | Numeric root finding, see [Solving equations](#solving-equations). |
+| `sample(src, options)` / `table(src, options)` / `plot(src, options)` | Evaluate over an interval; print a table or an ASCII graph, see [Tables and plots](#tables-and-plots). |
 | `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
 | `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
 
@@ -352,6 +354,84 @@ newton('x^x - 2', { guess: 1.5 });         // throws: Cannot differentiate
 ```
 
 `compile(src)` parses once and returns a function of the variables, which is much cheaper than calling `calc` in a loop. It accepts `{ funcs }` for user-defined functions and `{ exact: true }` for Fraction results.
+
+## Tables and plots
+
+`sample`, `table` and `plot` evaluate an expression (text or AST) at evenly spaced points of `variable` (default `x`) from `from` to `to`. All take `from` and `to`, plus `variable` and `vars` for other variables.
+
+| Function | Options | Result |
+| --- | --- | --- |
+| `sample(src, options)` | `steps` (default 100) | `steps + 1` points `{ x, y }`; `y` is `null` where the expression is undefined |
+| `table(src, options)` | `steps` (default 10), `digits` (default 6) | A right-aligned text table; undefined points read `undefined` |
+| `plot(src, options)` | `width` (60), `height` (20), `yMin`, `yMax` | An ASCII graph, one column per sample |
+
+A point is undefined when the expression cannot be evaluated there: division by zero, `sqrt` of a negative number, an overflow and so on. Values are rounded to `digits` significant digits for display only.
+
+```js
+import { parse, sample } from './calc.mjs';
+
+sample('x^2', { from: 0, to: 2, steps: 4 });    // => [{ x: 0, y: 0 }, { x: 0.5, y: 0.25 }, { x: 1, y: 1 }, { x: 1.5, y: 2.25 }, { x: 2, y: 4 }]
+sample('1/x', { from: -1, to: 1, steps: 2 });   // => [{ x: -1, y: -1 }, { x: 0, y: null }, { x: 1, y: 1 }]
+sample('a*t', { variable: 't', vars: { a: 2 }, from: 0, to: 1, steps: 1 });   // => [{ x: 0, y: 0 }, { x: 1, y: 2 }]
+```
+
+Tables (the first line of each block is the call, the rest is its output):
+
+```plot
+table('x^2', { from: 0, to: 2, steps: 2 })
+x | x ^ 2
+--+------
+0 |     0
+1 |     1
+2 |     4
+```
+
+```plot
+table('1/x', { from: -1, to: 1, steps: 2 })
+ x |     1 / x
+---+----------
+-1 |        -1
+ 0 | undefined
+ 1 |         1
+```
+
+In a plot `*` is the curve, `|` and `-` are the axes (drawn only where 0 is inside the range, `+` where they cross) and the last line gives the x and y ranges. The y range comes from the data unless you pass `yMin` and `yMax`; values outside an explicit range are clipped, and a constant function gets a range of one unit either side. Rows have trailing spaces trimmed. `width` and `height` must be integers from 2 to 1000.
+
+```plot
+plot('x', { from: -2, to: 2, width: 5, height: 5, yMin: -2, yMax: 2 })
+  | *
+  |*
+--*--
+ *|
+* |
+x: -2 .. 2   y: -2 .. 2
+```
+
+```plot
+plot('x^2', { from: -2, to: 2, width: 5, height: 5 })
+* | *
+  |
+  |
+ *|*
+--*--
+x: -2 .. 2   y: 0 .. 4
+```
+
+```plot
+plot('sin(x)', { from: 0, to: 2 * Math.PI, width: 21, height: 9 })
+|   ***
+|  *   *
+| *     *
+|*       *
+*---------*---------*
+|          *       *
+|           *     *
+|            *   *
+|             ***
+x: 0 .. 6.283   y: -1 .. 1
+```
+
+`plot` throws `No finite values to plot` when every column is undefined and you gave no explicit y range, and `Expected "yMin" to be less than "yMax"` for an empty range. The other options are validated like the rest of the library (`CalcError` for bad numbers, `TypeError` for a non-object `options`).
 
 ## Exact mode
 
