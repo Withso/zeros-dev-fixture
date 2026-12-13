@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `linprog.mjs` | Exact linear programming: two-phase simplex over `Fraction`s (Bland's rule, no cycling) |
 | `combinatorics.mjs` | Lazy permutations, combinations and partitions; exact Stirling, Bell, Catalan numbers; permutation ranking |
 | `graph.mjs` | `Graph`: exact-weight shortest paths, spanning trees, components, topological order |
 | `geometry.mjs` | Exact plane geometry: `Point`, polygon area and centroid, convex hull, point in polygon, intersections, circumcircle |
@@ -841,6 +842,58 @@ roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
 ```
+
+## Linear programming
+
+`linprog(objective, constraints, options)` solves a linear program exactly with the two-phase simplex method over `Fraction`s, using Bland's rule so it can never cycle. It maximizes `objective . x` (or minimizes, with `{ sense: 'min' }`) subject to the constraints and `x >= 0`.
+
+Each constraint is `{ a: [coefficients], op: '<=' | '>=' | '=', b: rightHandSide }`. Numbers, decimal strings, `'1/2'`-style strings and `Fraction`s are all accepted. The result is `{ status, value, x }`, where `status` is `'optimal'`, `'infeasible'` or `'unbounded'`; `value` (the objective at the optimum) and `x` (the variables) are exact `Fraction`s, and are `null` unless the status is `'optimal'`.
+
+```js
+import { linprog } from './calc.mjs';
+
+const best = linprog([3, 2], [
+  { a: [1, 1], op: '<=', b: 4 },
+  { a: [1, 3], op: '<=', b: 6 },
+  { a: [1, 0], op: '<=', b: 3 },
+]);
+best.status;                                        // => 'optimal'
+best.value.toString();                              // => '11'
+best.x.map(String);                                 // => ['3', '1']
+
+const diet = linprog([2, 3], [{ a: [1, 1], op: '>=', b: 4 }, { a: [1, 3], op: '>=', b: 6 }], { sense: 'min' });
+diet.value.toString();                              // => '9'
+diet.x.map(String);                                 // => ['3', '1']
+
+const exact = linprog([1, 1], [{ a: [3, 1], op: '<=', b: 1 }, { a: [1, 3], op: '<=', b: 1 }]);
+exact.value.toString();                             // => '1/2'
+exact.x.map(String);                                // => ['1/4', '1/4']
+
+linprog([1, 1], [{ a: [1, 2], op: '=', b: 4 }, { a: [1, 0], op: '<=', b: 3 }]).value.toString();   // => '7/2'
+linprog([1, 0], [{ a: [1, -1], op: '<=', b: 1 }]).status;                                       // => 'unbounded'
+linprog([1], [{ a: [1], op: '<=', b: 1 }, { a: [1], op: '>=', b: 2 }]).status;                  // => 'infeasible'
+linprog([1], [{ a: [1, 1], op: '<=', b: 1 }]);      // throws: 2 coefficients but there are 1 variables
+```
+
+### Free variables, degeneracy and redundancy
+
+Variables are non-negative unless listed in `free` (an array of variable indices), which lets them take any sign. Negative right-hand sides, redundant equalities (such as a duplicated row), constraints with all-zero coefficients, and degenerate vertices are all handled: Bland's rule picks the entering and leaving variables by lowest index, so it terminates even on Beale's example, which makes the usual largest-coefficient rule cycle forever.
+
+```js
+linprog([1], [{ a: [1], op: '>=', b: -5 }], { sense: 'min', free: [0] }).value.toString();   // => '-5'
+
+const beale = linprog([-0.75, 20, -0.5, 6], [
+  { a: [0.25, -8, -1, 9], op: '<=', b: 0 },
+  { a: [0.5, -12, -0.5, 3], op: '<=', b: 0 },
+  { a: [0, 0, 1, 0], op: '<=', b: 1 },
+], { sense: 'min' });
+beale.value.toString();                             // => '-5/4'
+
+const redundant = [{ a: [1, 2], op: '=', b: 4 }, { a: [2, 4], op: '=', b: 8 }, { a: [1, 0], op: '<=', b: 3 }];
+linprog([1, 1], redundant).value.toString();        // => '7/2'
+```
+
+Problems are limited to 100 variables and 200 constraints (`RangeError` beyond that), and a malformed description throws `TypeError` (wrong shapes) or `RangeError` (a mismatched coefficient count, an unknown `op`, a `sense` other than `'max'` or `'min'`, an out-of-range `free` index). The inputs are never modified.
 
 ## Combinatorics
 
