@@ -126,3 +126,43 @@ test('percentile rejects invalid input and out-of-range p', () => {
   assert.throws(() => percentile([1, 2], NaN), TypeError);
   assert.throws(() => percentile([1, NaN], 50), TypeError);
 });
+
+const allFunctions = {
+  mean,
+  median,
+  mode,
+  variance,
+  stddev,
+  percentile: (values) => percentile(values, 50),
+};
+
+test('every function throws TypeError for non-array arguments', () => {
+  const notArrays = [undefined, null, 5, 'abc', true, {}, { length: 2, 0: 1, 1: 2 }, new Set([1, 2]), () => [1]];
+  for (const [name, fn] of Object.entries(allFunctions)) {
+    for (const bad of notArrays) {
+      assert.throws(() => fn(bad), TypeError, `${name}(${String(bad)})`);
+    }
+  }
+});
+
+test('every function throws TypeError for arrays containing non-numbers', () => {
+  const badEntries = [undefined, null, '2', true, {}, [2], 2n, NaN];
+  for (const [name, fn] of Object.entries(allFunctions)) {
+    for (const bad of badEntries) {
+      assert.throws(() => fn([1, bad, 3]), TypeError, `${name}([1, ${String(bad)}, 3])`);
+    }
+    assert.throws(() => fn([1, , 3]), TypeError, `${name} with a sparse array`);
+  }
+});
+
+test('percentile throws TypeError for a non-numeric p', () => {
+  for (const bad of [undefined, null, '50', true, {}, NaN]) {
+    assert.throws(() => percentile([1, 2, 3], bad), TypeError, String(bad));
+  }
+});
+
+test('non-array input is rejected before empty-array handling', () => {
+  for (const fn of Object.values(allFunctions)) {
+    assert.throws(() => fn(''), TypeError);
+  }
+});
