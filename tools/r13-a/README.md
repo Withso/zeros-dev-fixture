@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `complex.mjs` | `Complex`: exact complex numbers, `quadraticRoots`, `evaluateAt` |
 | `regression.mjs` | Covariance, correlation, `linearRegression`, exact `fitPolynomial` and `rSquared` |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
 | `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`, `:expand`, `:roots`, `:convert`, `:factor`, `:prime`, `:gcd`, `:lcm`) |
@@ -834,6 +835,54 @@ remaining factor without rational roots: x ^ 2 - 2
 roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
+## Complex numbers
+
+`Complex` is an immutable complex number whose real and imaginary parts are exact `Fraction`s. Operations accept a `Complex`, a number, a `Fraction` or a string such as `'1+2i'`.
+
+```js
+import { Complex, quadraticRoots, evaluateAt, Polynomial } from './calc.mjs';
+
+const z = Complex.parse('3 + 4i');
+z.toString();                              // => '3 + 4i'
+Complex.parse('-2.5i').toString();         // => '-5/2i'
+Complex.parse('1/2 - 3/4i').toString();    // => '1/2 - 3/4i'
+z.add('1 - i').toString();                 // => '4 + 3i'
+z.mul('1 - 2i').toString();                // => '11 - 2i'
+z.div('3 - 4i').toString();                // => '-7/25 + 24/25i'
+z.conj().toString();                       // => '3 - 4i'
+z.abs2().toString();                       // => '25'
+z.abs();                                   // => 5
+Complex.I.pow(2).toString();               // => '-1'
+Complex.parse('1 + i').pow(8).toString();  // => '16'
+Complex.parse('3 + 4i').pow(-2).toString();   // => '-7/625 - 24/625i'
+Complex.parse('3 + 4i').sqrt().toString();    // => '2 + i'
+Complex.parse('-4').sqrt().toString();        // => '2i'
+Complex.parse('2').sqrt();                    // throws: does not have rational parts
+Complex.parse('3 4');                         // throws: Invalid complex number
+```
+
+Parsing takes a real part, an imaginary part written with a lowercase `i` after its number (`i` alone means 1), or both, with a sign between them; spaces are allowed around the signs. A malformed string throws `SyntaxError`. `toString()` prints in the same notation, so it parses back to the same value.
+
+- `abs2()` is `|z|^2` as an exact `Fraction`. `abs()` and `arg()` are floating point (`arg` in radians, from -pi to pi).
+- `pow(n)` takes an integer, negative allowed, up to 10000 in size. `inverse()` and `div` throw `RangeError` on zero.
+- `sqrt()` returns the principal root (real part not negative). It works only when both parts of the root are rational, and otherwise throws `RangeError`.
+
+### Quadratics and polynomials
+
+`quadraticRoots(a, b, c)` returns both roots of `a*x^2 + b*x + c` as `Complex`es, a repeated root listed twice. It needs `a` nonzero and a discriminant that is a rational square (negative is fine, which gives a pair of conjugate roots). `evaluateAt(polynomial, z)` evaluates a [`Polynomial`](#polynomials) at a complex point, exactly.
+
+```js
+quadraticRoots(2, -3, 1).map(String);                  // => ['1/2', '1']
+quadraticRoots(1, 0, 1).map(String);                   // => ['-i', 'i']
+quadraticRoots(1, 2, 5).map(String);                   // => ['-1 - 2i', '-1 + 2i']
+quadraticRoots(4, 4, 5).map(String);                   // => ['-1/2 - i', '-1/2 + i']
+evaluateAt(Polynomial.parse('x^2 + 1'), 'i').toString();                   // => '0'
+evaluateAt(Polynomial.parse('x^2 - 2*x + 5'), '1 + 2i').toString();        // => '0'
+evaluateAt(Polynomial.parse('x^3'), '1 + i').toString();                   // => '-2 + 2i'
+quadraticRoots(1, 0, -2);                              // throws: rational parts
+quadraticRoots(0, 1, 1);                               // throws: must not be zero
 ```
 
 ## Regression
