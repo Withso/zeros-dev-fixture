@@ -63,3 +63,22 @@ export function variance(values, { sample = false } = {}) {
 export function stddev(values, options) {
   return Math.sqrt(variance(values, options));
 }
+
+/**
+ * p-th percentile (0-100) using linear interpolation between closest ranks
+ * (the same method as NumPy's default).
+ */
+export function percentile(values, p) {
+  validate(values);
+  if (typeof p !== 'number' || Number.isNaN(p)) {
+    throw new TypeError('Expected p to be a number');
+  }
+  if (p < 0 || p > 100) {
+    throw new RangeError('Expected p between 0 and 100');
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = (p / 100) * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
+}
