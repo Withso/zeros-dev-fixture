@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
 | `format.mjs` | Pretty-printer: AST back to source text with minimal parentheses |
 | `fraction.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-arithmetic backend the evaluator uses in exact mode |
@@ -161,6 +162,9 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `Fraction` | Exact rational number, see [Exact mode](#exact-mode). |
 | `unparse(ast, options = {})` | Prints an AST (from `parse` or `parseStatement`) as source text, see [Pretty-printer](#pretty-printer). |
 | `prettify(src, options = {})` | `parseStatement` then `unparse`: normalizes spacing and parentheses. |
+| `differentiate(ast, variable = 'x')` | Symbolic derivative of an AST, as a simplified AST, see [Derivatives](#derivatives). |
+| `derivative(src, variable = 'x', options = {})` | The same from source text to source text (`options` go to `unparse`). |
+| `simplify(ast)` | Folds exact integer arithmetic and removes identity terms; returns a new AST. |
 | `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
 | `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
 
@@ -230,6 +234,65 @@ calc(prettify('2 * (3 + 4) ^ 2 - 1')) === calc('2 * (3 + 4) ^ 2 - 1');   // => t
 - Number literals are printed as written, so `2.50` stays `2.50` and integers of any size keep all their digits. Hand-built number nodes (no source text) use `String(value)`, and negative ones are wrapped in parentheses.
 - `{ compact: true }` removes the spaces around operators and after commas.
 - A tree that cannot be printed faithfully throws a `CalcError`: an unknown node type or operator, an invalid variable, function or parameter name, or a non-finite hand-built number. A non-object `options` throws a `TypeError`. `prettify` raises the same errors as the parser for bad input.
+
+## Derivatives
+
+`derivative(src, variable = 'x')` differentiates an expression symbolically and returns the result as text. `differentiate(ast, variable)` does the same on an AST. Any variable other than the one you differentiate by is treated as a constant. The result is simplified, so you get `2 * x` rather than `2 * x ^ (2 - 1) * 1`.
+
+```js
+import { calc, derivative, differentiate, evaluate, parse, simplify, unparse } from './calc.mjs';
+
+derivative('x^2');                  // => '2 * x'
+derivative('x^3');                  // => '3 * x ^ 2'
+derivative('3*x^3');                // => '9 * x ^ 2'
+derivative('x^2 + 3*x');            // => '2 * x + 3'
+derivative('x*sin(x)');             // => 'sin(x) + x * cos(x)'
+derivative('1/x');                  // => '-1 / x ^ 2'
+derivative('(x+1)^2');              // => '2 * (x + 1)'
+derivative('sin(2*x)');             // => 'cos(2 * x) * 2'
+derivative('cos(x)');               // => '-sin(x)'
+derivative('sqrt(x)');              // => '1 / (2 * sqrt(x))'
+derivative('x^n');                  // => 'n * x ^ (n - 1)'
+derivative('x*y + y^2', 'y');       // => 'x + 2 * y'
+derivative('x*y + y^2');            // => 'y'
+derivative('y');                    // => '0'
+derivative('x^3', 'x', { compact: true });   // => '3*x^2'
+derivative(derivative('x^3'));                // => '6 * x'
+derivative(derivative(derivative('x^3')));    // => '6'
+
+evaluate(differentiate(parse('x^2 + y')), { x: 3 });   // => 6
+```
+
+Rules:
+
+- Supported: numbers, variables, unary `+ -`, binary `+ - * / ^`, and `sin`, `cos`, `sqrt` (chain rule applies).
+- `^` needs an exponent that does not contain the variable, because there is no `ln`: `x ^ n` works, `x ^ x` and `2 ^ x` are errors.
+- `min`, `max` and user-defined functions are errors only when they depend on the variable; `derivative('max(y, 1) + x')` is `1`.
+- The result is a normal AST, so it can be evaluated (including in [exact mode](#exact-mode)) or printed with `unparse`.
+
+`simplify(ast)` is available on its own. It removes identity terms (`x + 0`, `x * 1`, `x ^ 1`, `0 * x`), merges signs and constant factors, and folds integer arithmetic whose result is exact. It never folds inexact results, so `1/3` and `0.1 + 0.2` are left as written. Like school algebra, it drops terms that are multiplied by zero even if they could not have been evaluated.
+
+```js
+import { parse, simplify, unparse } from './calc.mjs';
+
+unparse(simplify(parse('x*1 + 0')));         // => 'x'
+unparse(simplify(parse('2*3*4')));           // => '24'
+unparse(simplify(parse('7-10')));            // => '-3'
+unparse(simplify(parse('3*(4*(5*x))')));     // => '60 * x'
+unparse(simplify(parse('x + -y')));          // => 'x - y'
+unparse(simplify(parse('-x * y')));          // => '-(x * y)'
+unparse(simplify(parse('1/3 + 0.1')));       // => '1 / 3 + 0.1'
+```
+
+Differentiating something that cannot be done throws a `CalcError`:
+
+```js
+import { CalcError, derivative } from './calc.mjs';
+
+derivative('x^x');           // throws: Cannot differentiate "x ^ x" with respect to "x": the exponent depends on "x" (ln is not available)
+derivative('max(x, 1)');     // throws: Cannot differentiate a call to "max"
+derivative('x', '1x');       // throws: Invalid variable name "1x"
+```
 
 ## Exact mode
 
