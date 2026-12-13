@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities:
 | `parser.mjs` | `parse`: recursive-descent parser, source or tokens to AST |
 | `evaluator.mjs` | `evaluate`, `isBuiltin`: AST evaluation, built-in functions, user-defined functions |
 | `derivative.mjs` | `derivative`: symbolic differentiation of an AST or expression |
+| `latex.mjs` | `toLatex`: LaTeX output for an AST or expression |
 | `taylor.mjs` | `taylor`: Taylor polynomials of expressions |
 | `plot.mjs` | `plot`: draws an expression as an ASCII graph |
 | `numeric.mjs` | `findRoot` and `integrate`: root finding and definite integrals of expressions |
@@ -162,6 +163,7 @@ calc(42)                   // throws TypeError
 - `findRoot(astOrSource, options)` and `integrate(astOrSource, variable, a, b, options)`: numeric root finding and integration (see below).
 - `plot(astOrSource, options)`: an ASCII graph as a string (see below).
 - `taylor(astOrSource, options)`: a Taylor polynomial as an AST (see below).
+- `toLatex(astOrSource, { wrap })`: LaTeX math for an expression (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -175,6 +177,52 @@ isBuiltin("f")                      // => false
 const c = new Calculator({ vars: { k: 2 } });
 c.run("scale(x) = x*k")             // => undefined
 c.run("scale(21)")                  // => 42
+```
+
+## LaTeX output
+
+`toLatex(expr)` turns an expression (source text or AST) into LaTeX math.
+
+- `a/b` becomes `\frac{a}{b}`, powers use braces (`x^{2}`, `2^{3^{2}}`), `sqrt(x)` becomes `\sqrt{x}` and `exp(x)` becomes `e^{x}`.
+- `sin`, `cos`, `ln`, `min` and `max` become `\sin`, `\cos`, `\ln`, `\min` and `\max`, followed by `\left(...\right)`.
+- Greek names (`pi`, `alpha`, `Gamma`, ...) become Greek letters; `x_1` becomes `x_{1}`; longer names use `\mathrm{...}`.
+- A product is written without a sign when that is unambiguous (`2x`, `x y`) and with `\cdot` when the right factor starts
+  with a digit (`2 \cdot 3`, `x \cdot 2`).
+- Parentheses appear only where the tree needs them, so the result depends on the structure and not on how the source
+  was written. Numbers in scientific notation become `1 \times 10^{21}`; the output never contains a raw `*`, `/` or `^`.
+
+```js
+toLatex("a+b-c")                              // => "a + b - c"
+toLatex("a-(b-c)")                            // => "a - \\left(b - c\\right)"
+toLatex("2*x")                                // => "2x"
+toLatex("x*2")                                // => "x \\cdot 2"
+toLatex("(a+b)*c")                            // => "\\left(a + b\\right) c"
+toLatex("1/(x+1)")                            // => "\\frac{1}{x + 1}"
+toLatex("2^3^2")                              // => "2^{3^{2}}"
+toLatex("(2^3)^2")                            // => "\\left(2^{3}\\right)^{2}"
+toLatex("-(a+b)")                             // => "-\\left(a + b\\right)"
+toLatex("sqrt(x+1)")                          // => "\\sqrt{x + 1}"
+toLatex("exp(-x)")                            // => "e^{-x}"
+toLatex("2*pi*r")                             // => "2\\pi r"
+toLatex("area(r) = pi*r^2")                   // => "\\mathrm{area}\\left(r\\right) = \\pi r^{2}"
+toLatex("(-b + sqrt(b^2 - 4*a*c))/(2*a)")     // => "\\frac{-b + \\sqrt{b^{2} - 4a c}}{2a}"
+toLatex(taylor("sin(x)", { order: 5 }))       // => "x - \\frac{x^{3}}{6} + \\frac{x^{5}}{120}"
+toLatex("x+1", { wrap: "inline" })            // => "$x + 1$"
+toLatex("x+1", { wrap: "display" })           // => "\\[ x + 1 \\]"
+toLatex(parse("1e3", { exact: true }))        // => "1 \\times 10^{3}"
+```
+
+`wrap` is `"inline"` (`$...$`) or `"display"` (`\[ ... \]`); any other value throws a `TypeError`, as does an invalid AST.
+In an AST parsed with `{ exact: true }` numbers keep their written form (`0.10`, `1e3`). In the REPL, `:latex EXPR`
+prints the LaTeX without evaluating the expression:
+
+```repl
+> :latex (-b + sqrt(b^2 - 4*a*c))/(2*a)
+\frac{-b + \sqrt{b^{2} - 4a c}}{2a}
+> :latex f(x) = x^2/2
+f\left(x\right) = \frac{x^{2}}{2}
+> :latex pi*r^2
+\pi r^{2}
 ```
 
 ## Taylor series
@@ -505,6 +553,7 @@ Type an expression or a definition per line. Commands:
 | `:int NAME [A, B] EXPR` | integrate `EXPR` over `NAME` from `A` to `B` |
 | `:plot NAME [A, B] EXPR` | draw `EXPR` over `NAME` from `A` to `B` as a 60 by 20 ASCII graph |
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
+| `:latex EXPR` | print an expression as LaTeX, without evaluating it |
 | `:history` | list previous inputs, numbered from 1 |
 | `!!` | re-run the previous input (the line is echoed as `> <line>`) |
 | `!N` | re-run input number `N` from `:history` |
