@@ -6,4 +6,5 @@ import './precedence.test.mjs';
 import './exact.test.mjs';
 import './printer.test.mjs';
 import './symbolic.test.mjs';
+import './numeric.test.mjs';
 import './repl.test.mjs';

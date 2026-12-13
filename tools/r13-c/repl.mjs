@@ -5,7 +5,8 @@
 //   name = <expression> assign a variable
 //   f(x, y) = <expr>    define a function
 //   !! / !n             repeat the previous line / history entry n
-//   :vars :history :fmt <expr> :diff <expr> [wrt <var>] :help :quit
+//   :vars :history :fmt <expr> :diff <expr> [wrt <var>]
+//   :integrate <expr> from <a> to <b> :roots <expr> [from <a> to <b>] :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
 //
@@ -20,6 +21,8 @@ import {
   createCalculator,
   format,
   differentiate,
+  integrate,
+  roots,
   Fraction,
 } from './calc.mjs';
 
@@ -34,12 +37,15 @@ const HELP = [
   '  :history         list previous lines',
   '  :fmt expr        print expr normalised (minimal parentheses)',
   '  :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)',
+  '  :integrate e from a to b   integral of e (in x) from a to b',
+  '  :roots e [from a to b]     roots of e (in x); default range -100 to 100',
   '  :help            show this help',
   '  :quit            exit',
   'Options (on the command line):',
   '  --exact          exact rational arithmetic: 0.1 + 0.2 is 3/10',
 ];
 
+const RANGE = /^(.*?)\s+from\s+(\S+)\s+to\s+(\S+)$/s;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
 
 // Trim floating-point noise for display (0.1 + 0.2 shows as 0.3). Exact
@@ -48,6 +54,10 @@ export function formatNumber(n) {
   if (n instanceof Fraction) return n.toString();
   return String(Number(n.toPrecision(15)));
 }
+
+// Numeric results are shown to 10 significant digits (root finding and
+// integration are only accurate to about 1e-12).
+const formatApprox = (n) => String(Number(n.toPrecision(10)));
 
 // Holds the calculator state and history. `handle(line)` returns
 // { out: string[], err: string[], quit: boolean } for one input line.
@@ -117,6 +127,38 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(format(differentiate(parse(m[1], { raw: true }), m[2] ?? 'x')));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':integrate':
+        case ':roots': {
+          const command = line.split(/\s+/)[0];
+          const rest = line.slice(command.length).trim();
+          const range = RANGE.exec(rest);
+          const exprText = range ? range[1] : rest;
+          if (exprText === '' || (command === ':integrate' && !range)) {
+            err.push(
+              command === ':integrate'
+                ? 'error: usage: :integrate <expression> from <a> to <b>'
+                : 'error: usage: :roots <expression> [from <a> to <b>]',
+            );
+            break;
+          }
+          try {
+            const vars = Object.fromEntries(
+              Object.entries(calc.vars).map(([k, v]) => [k, v instanceof Fraction ? v.toNumber() : v]),
+            );
+            const options = { vars, functions: calc.functions };
+            const bound = (text) => evaluate(parse(text), vars, calc.functions);
+            if (command === ':integrate') {
+              out.push(formatApprox(integrate(exprText, bound(range[2]), bound(range[3]), options)));
+            } else {
+              const span = range ? { from: bound(range[2]), to: bound(range[3]) } : {};
+              const found = roots(exprText, { ...options, ...span });
+              out.push(found.length === 0 ? '(no roots)' : found.map(formatApprox).join(', '));
+            }
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

@@ -10,6 +10,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`), generic over an arithmetic |
 | `printer.mjs` | Pretty-printer (`format`, `formatSource`): AST back to source with minimal parentheses |
 | `symbolic.mjs` | `simplify` and symbolic `differentiate` / `derivative` on ASTs |
+| `numeric.mjs` | Numerical `integrate`, `bisect`, `newton` and `roots` |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -308,6 +309,53 @@ derivative('f(x)');                          // throws CalcEvalError: Cannot dif
 The tests check every derivative against numerical differentiation, and that the output
 re-parses to the same AST.
 
+## Numerical integration and root finding
+
+```js
+import { integrate, bisect, newton, roots } from './calc.mjs';
+```
+
+All four take an expression (source text or a parsed AST, not a function definition)
+and the options `variable` (default `"x"`), `vars` (values for other variables) and
+`functions` (a `Map` of user-defined functions).
+
+- `integrate(expr, a, b, { intervals = 1000 })` is the composite Simpson rule: exact
+  for polynomials up to degree 3 and accurate to roughly `h^4` otherwise. Reversed
+  bounds negate the result.
+- `bisect(expr, a, b, { tolerance = 1e-12, maxIterations = 200 })` finds a root in a
+  bracket where the sign changes.
+- `newton(expr, guess, { tolerance = 1e-12, maxIterations = 50 })` uses the symbolic
+  derivative, so it works only for expressions that `differentiate` supports.
+- `roots(expr, { from = -100, to = 100, samples = 1000 })` scans the range, refines
+  every sign change with bisection and returns the roots in ascending order. Points
+  where the expression has no value (division by zero, `sqrt` of a negative number)
+  are skipped, and sign changes caused by poles such as `1/x` at `0` are discarded.
+  A root that only touches zero without crossing it (like `x^2` at `0`) is found only
+  if a sample lands exactly on it.
+
+```js
+integrate('x^2', 0, 3).toFixed(9);                                       // => "9.000000000"
+integrate('sin(x)', 0, Math.PI).toFixed(6);                              // => "2.000000"
+integrate('a * t', 0, 2, { variable: 't', vars: { a: 3 } }).toFixed(9);  // => "6.000000000"
+bisect('x^2 - 2', 0, 2).toFixed(9);                                      // => "1.414213562"
+newton('x^3 - x - 2', 1.5).toFixed(9);                                   // => "1.521379707"
+roots('x^2 - 2').map((r) => r.toFixed(6));                               // => ["-1.414214","1.414214"]
+roots('sin(x)', { from: 0, to: 7 }).map((r) => r.toFixed(6));            // => ["0.000000","3.141593","6.283185"]
+roots('sqrt(x) - 1', { from: -5, to: 5 }).map((r) => r.toFixed(6));      // => ["1.000000"]
+roots('1/x');                                                            // => []
+```
+
+Problems in the expression itself are reported as `CalcEvalError` and are never hidden
+(an unknown variable is an error even inside `roots`); bad arguments throw `TypeError`
+or `RangeError`.
+
+```js
+integrate('1/x', 0, 1);        // throws CalcEvalError: Division by zero
+bisect('x^2 + 1', -1, 1);      // throws CalcEvalError: Expression has the same sign at both ends of [-1, 1]
+newton('x^2 + 1', 0);          // throws CalcEvalError: Derivative is zero at x = 0
+roots('x + nope');             // throws CalcEvalError: Undefined variable "nope"
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -330,6 +378,8 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:history` | List previous lines, numbered from 1 |
 | `:fmt expression` | Print the expression normalised by the pretty-printer (not evaluated) |
 | `:diff expression [wrt var]` | Print the derivative with respect to `x`, or to `var` |
+| `:integrate expression from a to b` | Numeric integral over `x` (`a` and `b` are single tokens, e.g. `0`, `-2`, `p`) |
+| `:roots expression [from a to b]` | Roots in `x` (default range -100 to 100) |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
 
@@ -419,6 +469,26 @@ EOF
 3 * t ^ 2
 ```
 
+Numeric integrals and roots use the session's variables and functions, and print 10
+significant digits:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF'
+p = 3.141592653589793
+:integrate sin(x) from 0 to p
+:integrate x^2 from 0 to 3
+:roots x^2 - 2
+:roots sin(x) from 0 to 7
+:roots x^2 + 1
+EOF
+p = 3.14159265358979
+2
+9
+-1.414213562, 1.414213562
+0, 3.141592654, 6.283185307
+(no roots)
+```
+
 Exact mode:
 
 ```
@@ -472,6 +542,8 @@ Commands:
   :history         list previous lines
   :fmt expr        print expr normalised (minimal parentheses)
   :diff expr       derivative of expr with respect to x (or: :diff expr wrt t)
+  :integrate e from a to b   integral of e (in x) from a to b
+  :roots e [from a to b]     roots of e (in x); default range -100 to 100
   :help            show this help
   :quit            exit
 Options (on the command line):
