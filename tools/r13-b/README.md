@@ -4,7 +4,10 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 
 | File | What it is |
 | --- | --- |
-| `calc.mjs` | Expression calculator: tokenizer, recursive-descent parser, evaluator, `Calculator` class |
+| `calc.mjs` | Expression calculator, public entry point: re-exports the three stages below and adds `calculate` and the `Calculator` class |
+| `lexer.mjs` | Stage 1: `tokenize`, plus the error base class `CalcError` and `TokenizeError` |
+| `parser.mjs` | Stage 2: recursive-descent `parse` (grammar and precedence live here), `ParseError`, `MAX_DEPTH` |
+| `evaluator.mjs` | Stage 3: `evaluate`, built-in functions, `EvaluationError`, `MAX_CALL_DEPTH` |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile` |
 | `*.test.mjs` | `node:test` tests for each of the above |
@@ -197,6 +200,8 @@ calc.run('later(1)') // => 3
 | `BUILTIN_FUNCTIONS`, `MAX_DEPTH`, `MAX_CALL_DEPTH` | constants |
 
 Passing the wrong JavaScript type (for example a non-string to `tokenize`) throws a plain `TypeError`.
+
+Import from `calc.mjs`; the stages can also be imported on their own (`lexer.mjs`, `parser.mjs`, `evaluator.mjs`) and export the same names.
 
 ### Tokens
 
