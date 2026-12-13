@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory, Polynomial, Complex } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory, Polynomial, Complex, continued } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -35,6 +35,9 @@ Commands:
   :hex EXPR  :bin EXPR  :oct EXPR   write a value in base 16, 2 or 8 with a 0x, 0b or 0o prefix
   :frombase BASE TEXT   read TEXT in a base, e.g. :frombase 16 ff, :frombase 2 0.(01)
   :factor N  :isprime N  :nextprime N  :prevprime N  :totient N  :divisors N   whole-number arithmetic, e.g. :factor 360
+  :cf EXPR[, N]    continued fraction of a value, e.g. :cf 355/113 (N cuts it after N terms)
+  :convergents EXPR[, N]   its convergents;  :approx EXPR, D   the best fraction with denominator at most D
+  :cfsqrt N        continued fraction of sqrt(N) (periodic);  :pell N   smallest x, y with x^2 - N*y^2 = 1
   :complex EXPR    evaluate with the imaginary unit i, exactly, e.g. :complex (1 + 2i)*(3 - i)
                    (functions: re, im, conj, norm, abs and sqrt when exact; whole-number powers)
   :polar EXPR      modulus and argument of a complex value, e.g. :polar 3 + 4i
@@ -98,6 +101,13 @@ function splitArgs(text) {
   return parts.map((part) => part.trim());
 }
 
+// A value as an exact fraction: Rationals stay, and a double is read as the simple fraction it
+// is within 1e-12 of (3.142857142857143 is 22/7) or else as its shortest decimal.
+function exactOf(value) {
+  if (value instanceof Rational) return value;
+  return (Number.isFinite(value) ? Rational.approximate(value) : null) ?? Rational.from(value);
+}
+
 // Number theory commands. `min` and `max` bound how many comma-separated expressions they
 // take; `run` gets the evaluated values (numbers or Rationals) and returns the lines to print.
 const NUMTHEORY_COMMANDS = {
@@ -114,6 +124,42 @@ const NUMTHEORY_COMMANDS = {
     run: ([a, b]) => [(b === undefined ? numtheory.primesUpTo(a) : numtheory.primesBetween(a, b)).join(" ")],
   },
   ":modpow": { usage: "BASE, EXPONENT, MODULUS", min: 3, max: 3, run: ([b, e, m]) => [String(numtheory.modPow(b, e, m))] },
+  ":cf": {
+    usage: "EXPR or EXPR, N",
+    min: 1,
+    max: 2,
+    run: ([v, n]) => {
+      const options = n === undefined ? {} : { maxTerms: Number(numtheory.toBigInt(n)), truncate: true };
+      return [continued.formatContinuedFraction(continued.continuedFraction(exactOf(v), options))];
+    },
+  },
+  ":convergents": {
+    usage: "EXPR or EXPR, N",
+    min: 1,
+    max: 2,
+    run: ([v, n]) => [continued.convergents(exactOf(v), n === undefined ? {} : { count: Number(numtheory.toBigInt(n)) }).join(" ")],
+  },
+  ":approx": {
+    usage: "EXPR, MAXDENOMINATOR",
+    min: 2,
+    max: 2,
+    run: ([v, d]) => {
+      const target = exactOf(v);
+      const best = continued.bestApproximation(target, d);
+      const error = best.sub(target).abs();
+      return [`${best} (${error.sign === 0 ? "exact" : `error ${formatNumber(error.toNumber())}`})`];
+    },
+  },
+  ":cfsqrt": { usage: "N", min: 1, max: 1, run: ([n]) => [continued.formatContinuedFraction(continued.sqrtContinuedFraction(n))] },
+  ":pell": {
+    usage: "N",
+    min: 1,
+    max: 1,
+    run: ([n]) => {
+      const { x, y } = continued.pell(n);
+      return [`x = ${x}, y = ${y}`];
+    },
+  },
   ":modinv": { usage: "A, MODULUS", min: 2, max: 2, run: ([a, m]) => [String(numtheory.modInverse(a, m))] },
 };
 

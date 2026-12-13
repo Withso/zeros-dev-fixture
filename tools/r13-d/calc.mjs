@@ -17,6 +17,7 @@
 //   numtheory.mjs  isPrime, factorize, nextPrime, primesBetween, totient, modPow, crt ...   BigInt number theory
 //   polynomial.mjs Polynomial   exact polynomial algebra: expand, divide, gcd, roots
 //   complex.mjs    Complex     exact complex numbers: (1 + 2i)*(3 - i), sqrt(-4)
+//   continued.mjs continuedFraction, convergents, bestApproximation, pell   continued fractions
 //   rational.mjs   Rational, the BigInt fraction used by exact mode ({ exact: true })
 
 import { parse } from "./parser.mjs";
@@ -38,6 +39,7 @@ export { toBase, fromBase, convertBase } from "./bases.mjs";
 export * as numtheory from "./numtheory.mjs";
 export { Polynomial } from "./polynomial.mjs";
 export { Complex } from "./complex.mjs";
+export * as continued from "./continued.mjs";
 export { tokenize } from "./lexer.mjs";
 export { parse } from "./parser.mjs";
 export { evaluate, isBuiltin } from "./evaluator.mjs";

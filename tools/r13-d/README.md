@@ -195,6 +195,7 @@ calc(42)                   // throws TypeError
 - `numtheory`: primes, factoring and modular arithmetic on BigInt (see below).
 - `Polynomial`: exact polynomial algebra with rational coefficients (see below).
 - `Complex`: exact complex numbers (see below).
+- `continued`: continued fractions, best rational approximations and Pell's equation (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -590,6 +591,62 @@ Complex.parse("1/(1 - 1)")            // throws /Division by zero/
 Complex.parse("y")                    // throws /Unknown variable "y"/
 ```
 
+## Continued fractions
+
+`continued.mjs` (exported as `continued`) expands numbers as continued fractions `[a0; a1, a2, ...]`, which is also how the best
+rational approximations are found. It is exact BigInt arithmetic; terms are BigInts. A `Number` is read as its shortest
+decimal, like `Rational.from`, so `0.1` is the fraction 1/10 (use a `Rational` for exact control).
+
+```js
+const { continuedFraction, fromContinuedFraction, convergents, formatContinuedFraction } = continued;
+formatContinuedFraction(continuedFraction(new Rational(355n, 113n)))   // => "[3; 7, 16]"
+formatContinuedFraction(continuedFraction(new Rational(-7n, 3n)))      // => "[-3; 1, 2]"
+formatContinuedFraction(continuedFraction(0.1))                        // => "[0; 10]"
+formatContinuedFraction(continuedFraction(3.14159))                    // => "[3; 7, 15, 1, 25, 1, 7, 4]"
+String(fromContinuedFraction([3, 7, 16]))                              // => "355/113"
+convergents(new Rational(415n, 93n)).join(" ")                         // => "4 9/2 58/13 415/93"
+convergents(Math.PI, { count: 5 }).join(" ")                           // => "3 22/7 333/106 355/113 103993/33102"
+```
+
+The expansion is canonical (the last term is above 1), and the first term is the floor, so a negative number has a negative first
+term and positive others. `continuedFraction(value, { maxTerms })` throws when the expansion is longer than `maxTerms`
+(default 1000); with `truncate: true` it stops after `maxTerms` terms instead. `convergents(valueOrTerms, { count })` returns
+the successive convergents `h/k`, each closer to the value than the last and alternating below and above it.
+
+`bestApproximation(value, maxDenominator)` returns the fraction nearest to `value` whose denominator is at most
+`maxDenominator`, including the semiconvergents between convergents; an exact tie goes to the convergent.
+
+```js
+String(continued.bestApproximation(Math.PI, 1000))                     // => "355/113"
+String(continued.bestApproximation(Math.PI, 10))                       // => "22/7"
+String(continued.bestApproximation(Math.PI, 6))                        // => "19/6"
+String(continued.bestApproximation(-Math.PI, 100))                     // => "-311/99"
+String(continued.bestApproximation(0.3333, 10))                        // => "1/3"
+```
+
+Square roots of non-squares have periodic expansions. `sqrtContinuedFraction(n)` returns `{ a0, period }`, and `pell(n)` uses
+the period to find the smallest positive solution of Pell's equation `x^2 - n*y^2 = 1` (a perfect square has none).
+`eContinuedFraction(count)` gives the first terms of `e`. `parseContinuedFraction("[3; 7, 15, 1]")` reads the bracket notation.
+
+```js
+continued.formatContinuedFraction(continued.sqrtContinuedFraction(14))   // => "[3; (1, 2, 1, 6)]"
+continued.formatContinuedFraction(continued.sqrtContinuedFraction(2))    // => "[1; (2)]"
+continued.pell(13)                                                       // => { x: 649n, y: 180n }
+continued.pell(61)                                                       // => { x: 1766319049n, y: 226153980n }
+continued.formatContinuedFraction(continued.eContinuedFraction(9))       // => "[2; 1, 2, 1, 1, 4, 1, 1, 6]"
+continued.parseContinuedFraction("[3; 7, 15, 1]")                        // => [3n, 7n, 15n, 1n]
+```
+
+Problems are a `CalcError`: a term below 1 (after the first), a non-integer, an empty list, a denominator bound below 1, or a
+perfect square for `pell`.
+
+```js
+continued.fromContinuedFraction([1, 0])    // throws /Term 1 must be at least 1 but got 0/
+continued.pell(4)                          // throws /perfect square/
+continued.bestApproximation(1.5, 0)        // throws /at least 1/
+continued.parseContinuedFraction("[1; x]") // throws /Invalid term "x"/
+```
+
 ## LaTeX output
 
 `toLatex(expr)` turns an expression (source text or AST) into LaTeX math.
@@ -978,6 +1035,10 @@ Type an expression or a definition per line. Commands:
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
 | `:units` | list the known units by kind |
+| `:cf EXPR`, `:cf EXPR, N` | continued fraction of a value, optionally cut after `N` terms |
+| `:convergents EXPR`, `:convergents EXPR, N` | the convergents of a value (the first `N` of them) |
+| `:approx EXPR, D` | the best fraction with denominator at most `D`, and its error |
+| `:cfsqrt N`, `:pell N` | the periodic expansion of `sqrt(N)`; the smallest `x`, `y` with `x^2 - N*y^2 = 1` |
 | `:complex EXPR` | evaluate with the imaginary unit `i`, exactly, e.g. `:complex (1 + 2i)*(3 - i)` |
 | `:polar EXPR` | modulus and argument (radians and degrees) of a complex value |
 | `:expand NAME EXPR` | expand a polynomial in `NAME` into a sum of powers, e.g. `:expand x (x + 1)^3` |
@@ -1128,6 +1189,35 @@ Number bases (the value may be any expression):
 255.5
 > :base 1 5
 error: Base must be an integer from 2 to 36 but got 1
+```
+
+Continued fractions (a double such as `22/7` in float mode is read as the simple fraction it is within 1e-12 of, otherwise as its
+shortest decimal):
+
+```repl
+> :cf 355/113
+[3; 7, 16]
+> :cf pi, 6
+[3; 7, 15, 1, 292, 1]
+> :convergents pi, 5
+3 22/7 333/106 355/113 103993/33102
+> :approx pi, 1000
+355/113 (error 2.66764189301e-7)
+> :approx 1/3, 10
+1/3 (exact)
+> :cfsqrt 14
+[3; (1, 2, 1, 6)]
+> :pell 61
+x = 1766319049, y = 226153980
+> :pell 4
+error: x^2 - 4*y^2 = 1 has no solution in positive integers (4 is a perfect square)
+```
+
+```repl-exact
+> :cf 415/93
+[4; 2, 6, 7]
+> :approx 10/7, 3
+3/2 (error 0.0714285714286)
 ```
 
 Complex numbers (variables are read as their shortest decimal, so `pi` is not exact):

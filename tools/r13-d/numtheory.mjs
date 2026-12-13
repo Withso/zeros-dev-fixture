@@ -35,7 +35,7 @@ const big = toBigInt;
 const abs = (n) => (n < 0n ? -n : n);
 const mod = (a, m) => ((a % m) + m) % m;
 
-function isqrt(n) {
+export function isqrt(n) {
   if (n < 2n) return n;
   let x = 1n << BigInt((n.toString(2).length + 1) >> 1); // at least sqrt(n)
   for (;;) {
