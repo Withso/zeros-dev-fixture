@@ -192,6 +192,23 @@ export class Fraction {
     return this.numerator === 0n;
   }
 
+  /** The largest integer not greater than this fraction, as a Fraction. */
+  floor() {
+    let quotient = this.numerator / this.denominator; // BigInt division truncates toward zero
+    if (this.numerator < 0n && quotient * this.denominator !== this.numerator) quotient -= 1n;
+    return new Fraction(quotient);
+  }
+
+  /** The smallest integer not less than this fraction, as a Fraction. */
+  ceil() {
+    return this.neg().floor().neg();
+  }
+
+  /** The nearest integer, halves rounding up (like Math.round: -2.5 gives -2, 2.5 gives 3). */
+  round() {
+    return this.add(new Fraction(1n, 2n)).floor();
+  }
+
   /** Size in bits of the larger of |numerator| and denominator. */
   bitLength() {
     return Math.max(bitLength(this.numerator), bitLength(this.denominator));

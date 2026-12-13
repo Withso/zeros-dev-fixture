@@ -7,7 +7,7 @@ Plain JavaScript (ES modules, no dependencies). Needs a Node version with `node:
 | `calc.mjs` | Expression calculator, public entry point: re-exports the three stages below and adds `calculate` and the `Calculator` class |
 | `lexer.mjs` | Stage 1: `tokenize`, plus the error base class `CalcError` and `TokenizeError` |
 | `parser.mjs` | Stage 2: recursive-descent `parse` (grammar and precedence live here), `ParseError`, `MAX_DEPTH` |
-| `evaluator.mjs` | Stage 3: `evaluate` (floating point or exact), built-in functions, `EvaluationError`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` |
+| `evaluator.mjs` | Stage 3: `evaluate` (floating point or exact), the 20 built-in functions, the constants `pi`, `e` and `tau`, `EvaluationError`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` |
 | `fraction.mjs` | `Fraction`: exact rational numbers with BigInt numerator and denominator |
 | `printer.mjs` | Pretty-printer: `unparse` (AST to source) and `prettyPrint` (source to normalised source) |
 | `derive.mjs` | Symbolic algebra: `simplify`, `differentiate`, `derivative`, `DifferentiationError` |
@@ -111,19 +111,42 @@ calculate('x') // throws EvaluationError
 calculate('constructor') // throws EvaluationError
 ```
 
+### Constants
+
+Three names are predefined: `pi` (3.14159...), `e` (2.71828...) and `tau` (`2*pi`). They are looked up after the caller's variables, so a variable or function parameter of the same name overrides them. Names are case-sensitive (`PI` is undefined). Constants are not variables: `Calculator.vars` does not list them, `freeVariables` skips them, and the exported `CONSTANTS` object holds their values. A user function may share a name with a constant.
+
+```js
+import { CONSTANTS, Calculator, EvaluationError, calculate, freeVariables, parse } from './calc.mjs'
+
+calculate('pi') // => 3.141592653589793
+calculate('e') // => 2.718281828459045
+calculate('tau / 2') // => 3.141592653589793
+calculate('2 * pi * r', { r: 1 }) // => 6.283185307179586
+calculate('pi', { pi: 3 }) // => 3
+calculate('PI') // throws EvaluationError
+CONSTANTS.tau // => 6.283185307179586
+freeVariables(parse('pi * r + e')) // => ['r']
+new Calculator().vars // => {}
+```
+
 ## Functions
 
 ### Built-in functions
 
 | Function | Arguments | Result |
 | --- | --- | --- |
-| `sin(x)` | exactly 1 | sine, radians |
-| `cos(x)` | exactly 1 | cosine, radians |
+| `sin(x)`, `cos(x)`, `tan(x)` | exactly 1 | trigonometry, radians |
+| `asin(x)`, `acos(x)`, `atan(x)` | exactly 1 | inverse trigonometry (`asin` and `acos` need `-1 <= x <= 1`) |
+| `atan2(y, x)` | exactly 2 | angle of the point `(x, y)`, in `(-pi, pi]` |
+| `exp(x)` | exactly 1 | e to the power `x` |
+| `ln(x)`, `log10(x)`, `log2(x)` | exactly 1 | natural, base-10 and base-2 logarithm (`x` must be positive) |
 | `sqrt(x)` | exactly 1 | square root (negative input is an error) |
-| `min(a, b, ...)` | 1 or more | smallest argument |
-| `max(a, b, ...)` | 1 or more | largest argument |
+| `abs(x)`, `sign(x)` | exactly 1 | absolute value; `-1`, `0` or `1` |
+| `floor(x)`, `ceil(x)`, `round(x)` | exactly 1 | rounding; halves round up (`round(-2.5)` is `-2`, like `Math.round`) |
+| `min(a, b, ...)`, `max(a, b, ...)` | 1 or more | smallest and largest argument |
+| `hypot(a, b, ...)` | 1 or more | `sqrt(a^2 + b^2 + ...)` |
 
-Arguments are full expressions. A wrong argument count, or an unknown function name, is an `EvaluationError`. The built-in names cannot be redefined.
+Arguments are full expressions. A wrong argument count, or an unknown function name, is an `EvaluationError`, and so is any result that is not finite (`ln(0)`, `asin(2)`, `exp(1000)`). The 20 built-in names (`BUILTIN_FUNCTIONS`) cannot be redefined.
 
 ```js
 import { calculate, EvaluationError } from './calc.mjs'
@@ -137,10 +160,26 @@ calculate('min(5)') // => 5
 calculate('max(1 + 1, 2 * 3, 10 / 5)') // => 6
 calculate('max(sqrt(16), min(9, 3))') // => 4
 calculate('-sqrt(9) + 2 * max(1, 2)') // => 1
+calculate('atan(1) * 4') // => 3.141592653589793
+calculate('atan2(0, -1)') // => 3.141592653589793
+calculate('log10(1000)') // => 3
+calculate('log2(1024)') // => 10
+calculate('ln(e ^ 3)') // => 3
+calculate('exp(0)') // => 1
+calculate('abs(-3) + sign(-3)') // => 2
+calculate('floor(-2.5)') // => -3
+calculate('ceil(-2.5)') // => -2
+calculate('round(2.5)') // => 3
+calculate('round(-2.5)') // => -2
+calculate('hypot(3, 4)') // => 5
+calculate('hypot(1, 2, 2)') // => 3
 calculate('sqrt(-1)') // throws EvaluationError
+calculate('ln(0)') // throws EvaluationError
+calculate('asin(2)') // throws EvaluationError
 calculate('min()') // throws EvaluationError
 calculate('sin(1, 2)') // throws EvaluationError
-calculate('tan(1)') // throws EvaluationError
+calculate('atan2(1)') // throws EvaluationError
+calculate('foo(1)') // throws EvaluationError
 ```
 
 ### User-defined functions
@@ -217,7 +256,10 @@ How exact mode differs:
 | Number literals | read exactly from their text: `0.1` is 1/10, `1e-30` is 1/10^30 (the parser keeps the text when called with `{ exact: true }`; an AST without it uses the decimal the number prints as) |
 | `^` | integer exponents only (negative allowed); `2^0.5` and `4^(1/2)` are errors, `2^(4/2)` is fine |
 | `sqrt` | exact for perfect squares of rationals (`sqrt(9/4)`); anything else, such as `sqrt(2)` or `sqrt(-4)`, is an error |
-| `sin`, `cos` | not available (an error) |
+| `abs`, `sign`, `floor`, `ceil`, `round` | exact (`round` rounds halves up: `round(-7/2)` is `-3`) |
+| `hypot` | exact when the sum of squares is a perfect square of a rational (`hypot(5/13, 12/13)` is `1`); otherwise an error |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `ln`, `log10`, `log2` | not available (an error) |
+| `pi`, `e`, `tau` | not available (irrational), unless a variable of that name supplies a value |
 | `min`, `max` | compare exactly |
 | Variables | `Fraction`, `BigInt` or finite number values (a number is read as the decimal it prints as: `0.1` is 1/10) |
 | Size | a result whose numerator or denominator exceeds `MAX_EXACT_BITS` (50,000 bits, about 15,000 digits) is an error, so `9^9^9` fails fast instead of running away |
@@ -231,6 +273,14 @@ const exact = (source, vars = {}) => String(calculate(source, vars, new Map(), {
 exact('2^0.5') // throws EvaluationError
 exact('sqrt(2)') // throws EvaluationError
 exact('sin(0)') // throws EvaluationError
+exact('ln(2)') // throws EvaluationError
+exact('pi') // throws EvaluationError
+exact('hypot(1, 1)') // throws EvaluationError
+exact('floor(7/2)') // => '3'
+exact('round(-7/2)') // => '-3'
+exact('abs(-3/4)') // => '3/4'
+exact('hypot(0.6, 0.8)') // => '1'
+exact('e * 2', { e: 0.5 }) // => '1'
 exact('1/0') // throws EvaluationError
 exact('2^100000') // throws EvaluationError
 exact('9^9^9') // throws EvaluationError
@@ -386,7 +436,7 @@ simp('f(x) = x*1') // => 'f(x) = x'
 
 ### Differentiation
 
-Supported: numbers, variables, `+ - * /`, unary minus, powers whose exponent does not involve the variable (`x^n`, `(x+1)^3`, `x^-1`), and `sin`, `cos` and `sqrt`, using the product, quotient and chain rules. Every variable other than the chosen one is a constant, so partial derivatives work. Not supported, with a `DifferentiationError`: an exponent that depends on the variable (`x^x`, `2^x`; there is no `ln`), `min`, `max` and user-defined functions. A call that does not involve the variable has derivative `0` whatever it is.
+Supported: numbers, variables, the constants `pi`, `e` and `tau` (derivative `0`), `+ - * /`, unary minus, every power (`x^n`, `2^x`, `e^x`, `x^x`), and `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `log10`, `log2`, `sqrt` and `abs` (derivative `sign(x)`), using the product, quotient, power and chain rules. A power with a constant base `a` gives `a^v * ln(a) * v'` (`e^v * v'` when the base is `e`), and one where base and exponent both involve the variable gives `u^v * (v' * ln(u) + v * u' / u)`. Every variable other than the chosen one is a constant, so partial derivatives work. Not supported, with a `DifferentiationError`: `floor`, `ceil`, `round`, `sign`, `atan2`, `hypot`, `min`, `max` and user-defined functions. A call that does not involve the variable has derivative `0` whatever it is.
 
 Options: `simplify: false` returns the raw result of the rules instead of the simplified one; `style` and `spaces` are passed to the printer by `derivative`.
 
@@ -410,9 +460,18 @@ derivative('x^3', 'x', { style: 'full' }) // => '3 * (x ^ 2)'
 derivative('x^3', 'x', { simplify: false }) // => '3 * x ^ (3 - 1) * 1'
 unparse(differentiate(differentiate(parse('x^3')))) // => '6 * x'
 evaluate(differentiate(parse('x^3')), { x: 2 }) // => 12
-derivative('x^x') // throws DifferentiationError
-derivative('2^x') // throws DifferentiationError
+derivative('2^x') // => '2 ^ x * ln(2)'
+derivative('x^x') // => 'x ^ x * (ln(x) + 1)'
+derivative('e^x') // => 'e ^ x'
+derivative('exp(2*x)') // => '2 * exp(2 * x)'
+derivative('ln(x)') // => '1 / x'
+derivative('tan(x)') // => '1 / cos(x) ^ 2'
+derivative('atan(x)') // => '1 / (1 + x ^ 2)'
+derivative('abs(x)') // => 'sign(x)'
+derivative('sin(pi*x)') // => 'cos(pi * x) * pi'
+derivative('x^2*exp(x)') // => '2 * x * exp(x) + x ^ 2 * exp(x)'
 derivative('max(x, 1)') // throws DifferentiationError
+derivative('floor(x)') // throws DifferentiationError
 derivative('f(y)') // => '0'
 derivative('x +') // throws Error
 ```
@@ -538,7 +597,7 @@ The x values are the nearest clean numbers (`0.1`, `0.2`, `0.3`, not `0.30000000
 | `simplify(ast)`, `differentiate(ast, variable, options)`, `derivative(source, variable, options)`, `DifferentiationError` | simplification and symbolic differentiation (see "Simplification and differentiation") |
 | `compile`, `freeVariables`, `integrate`, `bisect`, `newton`, `solve`, `table`, `NumericError`, `MAX_TABLE_ROWS` | numeric analysis (see "Numeric analysis") |
 | `CalcError`, `TokenizeError`, `ParseError`, `EvaluationError` | error classes |
-| `BUILTIN_FUNCTIONS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
+| `BUILTIN_FUNCTIONS`, `CONSTANTS`, `MAX_DEPTH`, `MAX_CALL_DEPTH`, `MAX_EXACT_BITS` | constants |
 
 Passing the wrong JavaScript type (for example a non-string to `tokenize`) throws a plain `TypeError`.
 
@@ -771,7 +830,9 @@ f(x) = x * 2
 > :diff x^2*y wrt y
 x ^ 2
 > :diff x^x
-Error: Cannot differentiate a power whose exponent depends on 'x' (only constant exponents are supported)
+x ^ x * (ln(x) + 1)
+> :diff floor(x)
+Error: Cannot differentiate floor(): supported functions are sin, cos, tan, asin, acos, atan, exp, ln, log10, log2, sqrt, abs
 > :diff
 Error: Usage: :diff <expression> [wrt <variable>]
 ```
@@ -846,8 +907,12 @@ Error: Exponent 1/2 is not an integer (exact mode supports integer exponents onl
 Error: sqrt(2) is not a rational number
 > sin(1)
 Error: sin() is not available in exact mode
+> pi
+Error: pi is not available in exact mode (it is irrational)
+> floor(7/2)
+3
 > :vars
-ans = 1
+ans = 3
 x = 1/3 ≈ 0.333333333333
 ```
 

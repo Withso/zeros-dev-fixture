@@ -13,6 +13,8 @@
 //   - identities: x+0, 0+x, x-0, x*1, 1*x, x/1, x^1 are x; 0-x is -x;
 //     x*0, 0*x, 0/x, 0^c (c > 0) are 0; x^0 and 1^x are 1; x-x is 0;
 //     (a+b)-a is b, (a+b)-b is a, a-(a+b) is -b, (a-b)+b is a;
+//   - a quotient of equal expressions is 1: x/x (like any algebra system, even
+//     if x could be 0);
 //   - signs: --x is x, a+-b is a-b, a--b is a+b, -a+b is b-a, a minus sign
 //     inside a product or quotient moves out front (`(-a)*b` is `-(a*b)`),
 //     and a constant factor moves to the front (`x*2` is `2*x`);
@@ -23,13 +25,14 @@
 // number, exactly as the parser writes it, so the result always parses back to
 // itself.
 //
-// Differentiation supports numbers, variables, + - * /, unary minus, powers
-// with an exponent that does not depend on the variable (`x^n`, `(x+1)^3`),
-// and the functions sin, cos and sqrt, with the product, quotient and chain
-// rules. Every other variable is a constant. It does not support an exponent
-// that depends on the variable (there is no `ln`), min, max, or user-defined
-// functions; those throw a DifferentiationError (unless the call does not
-// involve the variable, in which case its derivative is 0).
+// Differentiation supports numbers, variables, the constants pi, e and tau,
+// + - * /, unary minus, all powers (`x^n`, `(x+1)^3`, `2^x`, `x^x`) and the
+// functions sin, cos, tan, asin, acos, atan, exp, ln, log10, log2, sqrt and abs,
+// with the product, quotient, power and chain rules. Every other variable is a
+// constant; the name `e` is Euler's number, so `e^x` differentiates to `e^x`.
+// It does not support min, max, hypot, atan2, floor, ceil, round, sign or
+// user-defined functions; those throw a DifferentiationError (unless the call
+// does not involve the variable, in which case its derivative is 0).
 
 import { isDeepStrictEqual } from 'node:util';
 import { CalcError } from './lexer.mjs';
@@ -150,6 +153,7 @@ function makeQuotient(left, right) {
   }
   if (left.type === 'unary' && cl === undefined) return makeNegation(makeQuotient(left.arg, right));
   if (right.type === 'unary' && cr === undefined) return makeNegation(makeQuotient(left, right.arg));
+  if (isDeepStrictEqual(left, right)) return num(1);
   return binary('/', left, right);
 }
 
@@ -170,12 +174,41 @@ function makePower(base, exponent) {
 function makeCall(name, args) {
   if (args.length === 1) {
     const c = constantValue(args[0]);
-    if (name === 'sqrt' && c !== undefined && c >= 0) {
-      const root = Math.sqrt(c);
-      if (Number.isInteger(root) && root * root === c) return makeConstant(root);
+    if (c !== undefined) {
+      switch (name) {
+        case 'sqrt':
+          if (c >= 0) {
+            const root = Math.sqrt(c);
+            if (Number.isInteger(root) && root * root === c) return makeConstant(root);
+          }
+          break;
+        case 'abs':
+          return makeConstant(Math.abs(c));
+        case 'sign':
+          return makeConstant(Math.sign(c));
+        case 'floor':
+        case 'ceil':
+        case 'round':
+          return makeConstant(c);
+        case 'sin':
+        case 'tan':
+        case 'asin':
+        case 'atan':
+          if (c === 0) return num(0);
+          break;
+        case 'cos':
+        case 'exp':
+          if (c === 0) return num(1);
+          break;
+        case 'ln':
+        case 'log10':
+        case 'log2':
+          if (c === 1) return num(0);
+          break;
+        default:
+          break;
+      }
     }
-    if (name === 'sin' && c === 0) return num(0);
-    if (name === 'cos' && c === 0) return num(1);
   }
   return call(name, args);
 }
@@ -232,6 +265,23 @@ export function simplify(ast) {
 }
 
 // --- differentiation -------------------------------------------------------
+
+// d/dx f(u) = rule(u, u'): the chain rule for each supported function.
+const sqrtOneMinusSquare = (u) => call('sqrt', [binary('-', num(1), binary('^', u, num(2)))]);
+const CALL_RULES = {
+  sin: (u, du) => binary('*', call('cos', [u]), du),
+  cos: (u, du) => unary(binary('*', call('sin', [u]), du)),
+  tan: (u, du) => binary('/', du, binary('^', call('cos', [u]), num(2))),
+  asin: (u, du) => binary('/', du, sqrtOneMinusSquare(u)),
+  acos: (u, du) => unary(binary('/', du, sqrtOneMinusSquare(u))),
+  atan: (u, du) => binary('/', du, binary('+', num(1), binary('^', u, num(2)))),
+  exp: (u, du) => binary('*', call('exp', [u]), du),
+  ln: (u, du) => binary('/', du, u),
+  log10: (u, du) => binary('/', du, binary('*', u, call('ln', [num(10)]))),
+  log2: (u, du) => binary('/', du, binary('*', u, call('ln', [num(2)]))),
+  sqrt: (u, du) => binary('/', du, binary('*', num(2), call('sqrt', [u]))),
+  abs: (u, du) => binary('*', call('sign', [u]), du),
+};
 
 function dependsOn(node, name) {
   switch (node.type) {
@@ -316,30 +366,41 @@ export function differentiate(ast, variableName = 'x', { simplify: shouldSimplif
               binary('-', binary('*', d(left), right), binary('*', left, d(right))),
               binary('^', right, num(2)),
             );
-          default: // '^'
-            if (dependsOn(right, variableName)) {
-              throw new DifferentiationError(
-                `Cannot differentiate a power whose exponent depends on '${variableName}' (only constant exponents are supported)`,
-              );
+          default: {
+            // '^'
+            if (!dependsOn(right, variableName)) {
+              // n * u^(n - 1) * u'
+              return binary('*', binary('*', right, binary('^', left, binary('-', right, num(1)))), d(left));
             }
-            // n * u^(n - 1) * u'
-            return binary('*', binary('*', right, binary('^', left, binary('-', right, num(1)))), d(left));
+            const power = binary('^', left, right);
+            if (!dependsOn(left, variableName)) {
+              // a^v: a^v * ln(a) * v'; ln(e) is 1, so e^v gives e^v * v'
+              const isEuler = left.type === 'var' && left.name === 'e';
+              return isEuler
+                ? binary('*', power, d(right))
+                : binary('*', binary('*', power, call('ln', [left])), d(right));
+            }
+            // u^v: u^v * (v' * ln(u) + v * u' / u)
+            return binary(
+              '*',
+              power,
+              binary('+', binary('*', d(right), call('ln', [left])), binary('/', binary('*', right, d(left)), left)),
+            );
+          }
         }
       }
       default: {
         // A call that involves the variable.
-        const [arg] = node.args;
-        if (!['sin', 'cos', 'sqrt'].includes(node.name)) {
+        if (!Object.hasOwn(CALL_RULES, node.name)) {
           throw new DifferentiationError(
-            `Cannot differentiate ${node.name}(): only sin, cos and sqrt are supported`,
+            `Cannot differentiate ${node.name}(): supported functions are ${Object.keys(CALL_RULES).join(', ')}`,
           );
         }
         if (node.args.length !== 1) {
           throw new DifferentiationError(`${node.name}() takes exactly 1 argument, got ${node.args.length}`);
         }
-        if (node.name === 'sin') return binary('*', call('cos', [arg]), d(arg));
-        if (node.name === 'cos') return unary(binary('*', call('sin', [arg]), d(arg)));
-        return binary('/', d(arg), binary('*', num(2), call('sqrt', [arg])));
+        const [arg] = node.args;
+        return CALL_RULES[node.name](arg, d(arg));
       }
     }
   }

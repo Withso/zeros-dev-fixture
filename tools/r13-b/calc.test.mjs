@@ -616,8 +616,8 @@ describe('built-in functions', () => {
 
   test('an unknown function throws EvaluationError naming it', () => {
     assert.throws(
-      () => calculate('tan(1)'),
-      (err) => err instanceof EvaluationError && /'tan'/.test(err.message),
+      () => calculate('foo(1)'),
+      (err) => err instanceof EvaluationError && /'foo'/.test(err.message),
     );
   });
 
@@ -625,8 +625,11 @@ describe('built-in functions', () => {
     assert.throws(() => calculate('sqrt + 1'), EvaluationError);
   });
 
-  test('BUILTIN_FUNCTIONS lists sin, cos, sqrt, min and max', () => {
-    assert.deepEqual([...BUILTIN_FUNCTIONS].sort(), ['cos', 'max', 'min', 'sin', 'sqrt']);
+  test('BUILTIN_FUNCTIONS lists the built-in functions', () => {
+    assert.deepEqual(
+      [...BUILTIN_FUNCTIONS].sort(),
+      ['abs', 'acos', 'asin', 'atan', 'atan2', 'ceil', 'cos', 'exp', 'floor', 'hypot', 'ln', 'log10', 'log2', 'max', 'min', 'round', 'sign', 'sin', 'sqrt', 'tan'],
+    );
   });
 });
 

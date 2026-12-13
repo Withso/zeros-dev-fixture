@@ -251,7 +251,7 @@ describe('differentiate / derivative', () => {
   });
 
   test('unsupported expressions throw DifferentiationError', () => {
-    for (const source of ['x^x', '2^x', 'x^(x+1)', 'max(x, 1)', 'min(x, 1)', 'f(x)', 'sin(x, 1)', 'sqrt(x, 2)']) {
+    for (const source of ['max(x, 1)', 'min(x, 1)', 'f(x)', 'floor(x)', 'ceil(x)', 'round(x)', 'sign(x)', 'atan2(x, 1)', 'hypot(x, 1)', 'sin(x, 1)', 'sqrt(x, 2)']) {
       assert.throws(() => diff(source), DifferentiationError, source);
     }
     assert.throws(() => differentiate(parse('f(x) = x^2')), DifferentiationError);
@@ -347,13 +347,13 @@ describe('repl :simplify and :diff (child process)', () => {
   });
 
   test('errors go to stderr and the session continues', () => {
-    const r = run(':diff', ':simplify', ':diff x^x', ':diff max(x, 1)', ':diff x +', ':diff f(x) = x', ':diff x wrt 1', '1 + 1');
+    const r = run(':diff', ':simplify', ':diff floor(x)', ':diff max(x, 1)', ':diff x +', ':diff f(x) = x', ':diff x wrt 1', '1 + 1');
     assert.equal(r.stdout, '2\n');
     const errors = r.stderr.trim().split('\n');
     assert.equal(errors.length, 7);
     assert.match(errors[0], /Usage: :diff/);
     assert.match(errors[1], /Usage: :simplify/);
-    assert.match(errors[2], /exponent depends on 'x'/);
+    assert.match(errors[2], /Cannot differentiate floor\(\)/);
     assert.match(errors[3], /Cannot differentiate max\(\)/);
     assert.match(errors[4], /end of input/);
     assert.match(errors[5], /definition/);

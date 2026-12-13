@@ -8,13 +8,16 @@
 // Exact mode details: number literals are read exactly from their source text
 // (`0.1` is 1/10; ASTs built with `parse(source, { exact: true })` carry that
 // text, others fall back to the decimal the number prints as); exponents must
-// be integers (`2^0.5` and `4^(1/2)` are errors); `sqrt` works for perfect
-// squares of rationals only; `sin` and `cos` are unavailable; `min` and `max`
-// compare exactly. Results larger than MAX_EXACT_BITS bits are an error, which
+// be integers (`2^0.5` and `4^(1/2)` are errors); `sqrt` and `hypot` work for
+// perfect squares of rationals only; `min`, `max`, `abs`, `sign`, `floor`,
+// `ceil` and `round` are exact; the trigonometric, exponential and logarithmic
+// functions and the constants `pi`, `e` and `tau` are unavailable. Results larger than MAX_EXACT_BITS bits are an error, which
 // stops expressions like `9^9^9` from running away.
 //
-// Functions: the built-ins are sin, cos, sqrt (one argument each) and min, max
-// (one or more arguments). User-defined functions are passed in as a Map of
+// Functions: the built-ins are sin cos tan asin acos atan atan2 exp ln log10 log2
+// sqrt abs sign floor ceil round min max hypot (see BUILTIN_FUNCTIONS; most take
+// one argument, atan2 two, min/max/hypot one or more). The constants are pi, e
+// and tau. User-defined functions are passed in as a Map of
 // `name -> { params, body }` (this is what `Calculator` in calc.mjs stores).
 // A function body sees its parameters first and then the variables; functions
 // are looked up when called, so a function may use one that is defined later.
@@ -35,13 +38,40 @@ export const MAX_EXACT_BITS = 50_000;
 const BUILTINS = new Map([
   ['sin', { min: 1, max: 1, fn: Math.sin }],
   ['cos', { min: 1, max: 1, fn: Math.cos }],
+  ['tan', { min: 1, max: 1, fn: Math.tan }],
+  ['asin', { min: 1, max: 1, fn: Math.asin }],
+  ['acos', { min: 1, max: 1, fn: Math.acos }],
+  ['atan', { min: 1, max: 1, fn: Math.atan }],
+  ['atan2', { min: 2, max: 2, fn: Math.atan2 }],
+  ['exp', { min: 1, max: 1, fn: Math.exp }],
+  ['ln', { min: 1, max: 1, fn: Math.log }],
+  ['log10', { min: 1, max: 1, fn: Math.log10 }],
+  ['log2', { min: 1, max: 1, fn: Math.log2 }],
   ['sqrt', { min: 1, max: 1, fn: Math.sqrt }],
+  ['abs', { min: 1, max: 1, fn: Math.abs }],
+  ['sign', { min: 1, max: 1, fn: Math.sign }],
+  ['floor', { min: 1, max: 1, fn: Math.floor }],
+  ['ceil', { min: 1, max: 1, fn: Math.ceil }],
+  ['round', { min: 1, max: 1, fn: Math.round }],
   ['min', { min: 1, max: Infinity, fn: Math.min }],
   ['max', { min: 1, max: Infinity, fn: Math.max }],
+  ['hypot', { min: 1, max: Infinity, fn: Math.hypot }],
 ]);
 
 /** Names of the built-in functions; they cannot be redefined. */
 export const BUILTIN_FUNCTIONS = Object.freeze([...BUILTINS.keys()]);
+
+/**
+ * Predefined constants. They are read like variables but have the lowest
+ * priority: a function parameter or an entry in `vars` with the same name
+ * wins. They are irrational, so exact mode does not have them.
+ */
+export const CONSTANTS = Object.freeze({ pi: Math.PI, e: Math.E, tau: 2 * Math.PI });
+
+/** True if `name` is a predefined constant (`pi`, `e` or `tau`). */
+export function isConstant(name) {
+  return Object.hasOwn(CONSTANTS, name);
+}
 
 function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -65,6 +95,7 @@ export const floatArithmetic = {
     }
     return value;
   },
+  constant: (name) => CONSTANTS[name],
   neg: (x) => checked(-x, 'Negation'),
   add: (a, b) => checked(a + b, 'Addition'),
   sub: (a, b) => checked(a - b, 'Subtraction'),
@@ -101,6 +132,9 @@ const exactArithmetic = {
     }
     throw new EvaluationError(`Variable '${name}' must be a Fraction, a BigInt or a finite number`);
   },
+  constant(name) {
+    throw new EvaluationError(`${name} is not available in exact mode (it is irrational)`);
+  },
   neg: (x) => x.neg(),
   add: (a, b) => fit(a.add(b)),
   sub: (a, b) => fit(a.sub(b)),
@@ -128,9 +162,6 @@ const exactArithmetic = {
   },
   builtin(name, args) {
     switch (name) {
-      case 'sin':
-      case 'cos':
-        throw new EvaluationError(`${name}() is not available in exact mode`);
       case 'sqrt': {
         const [x] = args;
         if (x.sign() < 0) throw new EvaluationError(`sqrt(${x}) is not a real number`);
@@ -144,8 +175,26 @@ const exactArithmetic = {
         return args.reduce((best, x) => (x.compare(best) < 0 ? x : best));
       case 'max':
         return args.reduce((best, x) => (x.compare(best) > 0 ? x : best));
-      default:
-        throw new EvaluationError(`Unknown function '${name}'`);
+      case 'abs':
+        return args[0].abs();
+      case 'sign':
+        return new Fraction(BigInt(args[0].sign()));
+      case 'floor':
+        return args[0].floor();
+      case 'ceil':
+        return args[0].ceil();
+      case 'round':
+        return args[0].round();
+      case 'hypot': {
+        const sumOfSquares = fit(args.reduce((total, x) => total.add(x.mul(x)), new Fraction(0n)));
+        try {
+          return sumOfSquares.sqrt();
+        } catch {
+          throw new EvaluationError('hypot() of these values is not a rational number');
+        }
+      }
+      default: // the trigonometric, exponential and logarithmic functions are irrational
+        throw new EvaluationError(`${name}() is not available in exact mode`);
     }
   },
 };
@@ -227,10 +276,9 @@ export function evaluate(node, vars = {}, functions = new Map(), options = {}) {
         return arithmetic.literal(n);
       case 'var': {
         if (locals !== null && locals.has(n.name)) return locals.get(n.name);
-        if (!Object.hasOwn(vars, n.name)) {
-          throw new EvaluationError(`Undefined variable '${n.name}'`);
-        }
-        return arithmetic.variable(vars[n.name], n.name);
+        if (Object.hasOwn(vars, n.name)) return arithmetic.variable(vars[n.name], n.name);
+        if (isConstant(n.name)) return arithmetic.constant(n.name);
+        throw new EvaluationError(`Undefined variable '${n.name}'`);
       }
       case 'unary':
         if (n.op !== '-') throw new EvaluationError(`Unknown unary operator '${n.op}'`);

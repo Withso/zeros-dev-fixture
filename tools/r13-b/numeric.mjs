@@ -22,7 +22,14 @@
 // RangeError for arguments of the right type but a bad value.
 
 import { DifferentiationError, differentiate } from './derive.mjs';
-import { EvaluationError, applyBuiltin, checkUserCall, floatArithmetic, isBuiltin } from './evaluator.mjs';
+import {
+  EvaluationError,
+  applyBuiltin,
+  checkUserCall,
+  floatArithmetic,
+  isBuiltin,
+  isConstant,
+} from './evaluator.mjs';
 import { CalcError } from './lexer.mjs';
 import { ParseError, parse } from './parser.mjs';
 
@@ -52,8 +59,8 @@ function finiteNumber(value, what) {
 
 /**
  * The names of the variables an expression reads, sorted and without
- * duplicates. Function names are not variables, and a definition's own
- * parameters are not free in its body.
+ * duplicates. Function names and the predefined constants (pi, e, tau) are not
+ * variables, and a definition's own parameters are not free in its body.
  */
 export function freeVariables(ast) {
   const names = new Set();
@@ -63,7 +70,7 @@ export function freeVariables(ast) {
       case 'num':
         return;
       case 'var':
-        if (!bound.has(node.name)) names.add(node.name);
+        if (!bound.has(node.name) && !isConstant(node.name)) names.add(node.name);
         return;
       case 'unary':
         walk(node.arg, bound);
@@ -157,6 +164,10 @@ export function compile(input, { params = [], vars = {}, functions = new Map() }
         if (Object.hasOwn(vars, name)) {
           const value = vars[name]; // read now: later changes to `vars` are not seen
           return () => floatArithmetic.variable(value, name);
+        }
+        if (isConstant(name)) {
+          const value = floatArithmetic.constant(name);
+          return () => value;
         }
         return () => {
           throw new EvaluationError(`Undefined variable '${name}'`);

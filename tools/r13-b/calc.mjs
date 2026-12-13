@@ -22,7 +22,14 @@ import { parse } from './parser.mjs';
 
 export { CalcError, TokenizeError, tokenize } from './lexer.mjs';
 export { MAX_DEPTH, ParseError, parse } from './parser.mjs';
-export { BUILTIN_FUNCTIONS, EvaluationError, MAX_CALL_DEPTH, MAX_EXACT_BITS, evaluate } from './evaluator.mjs';
+export {
+  BUILTIN_FUNCTIONS,
+  CONSTANTS,
+  EvaluationError,
+  MAX_CALL_DEPTH,
+  MAX_EXACT_BITS,
+  evaluate,
+} from './evaluator.mjs';
 export { Fraction } from './fraction.mjs';
 export { prettyPrint, unparse } from './printer.mjs';
 export { DifferentiationError, derivative, differentiate, simplify } from './derive.mjs';
