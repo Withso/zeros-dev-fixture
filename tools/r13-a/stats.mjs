@@ -127,3 +127,8 @@ export function range(values) {
   }
   return max - min;
 }
+
+/** Interquartile range: the 75th percentile minus the 25th percentile. */
+export function iqr(values) {
+  return percentile(values, 75) - percentile(values, 25);
+}

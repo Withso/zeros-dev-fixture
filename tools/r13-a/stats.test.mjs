@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mean, median, mode, variance, stddev, percentile, histogram, range } from './stats.mjs';
+import { mean, median, mode, variance, stddev, percentile, histogram, range, iqr } from './stats.mjs';
 
 test('mean', () => {
   assert.equal(mean([1, 2, 3, 4]), 2.5);
@@ -219,5 +219,25 @@ test('range validates input and does not mutate it', () => {
   assert.throws(() => range([1, NaN]), TypeError);
   const input = [3, 1, 2];
   range(input);
+  assert.deepEqual(input, [3, 1, 2]);
+});
+
+test('iqr is the 75th minus the 25th percentile', () => {
+  assert.equal(iqr([1, 2, 3, 4, 5]), 2);
+  assert.equal(iqr([1, 2, 3, 4]), 1.5);
+  assert.equal(iqr([9, 1, 5, 3, 7]), 4);
+});
+
+test('iqr of a single or identical values is zero', () => {
+  assert.equal(iqr([7]), 0);
+  assert.equal(iqr([4, 4, 4, 4]), 0);
+});
+
+test('iqr validates input and does not mutate it', () => {
+  assert.throws(() => iqr([]), RangeError);
+  assert.throws(() => iqr('abc'), TypeError);
+  assert.throws(() => iqr([1, '2']), TypeError);
+  const input = [3, 1, 2];
+  iqr(input);
   assert.deepEqual(input, [3, 1, 2]);
 });
