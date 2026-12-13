@@ -13,6 +13,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `units.mjs` | Exact unit conversion: `convert`, `Quantity`, SI prefixes, compound units, temperature scales |
 | `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `polynomial.mjs` | `Polynomial`: exact polynomial arithmetic, division, GCD, rational roots, factoring, `expand` |
+| `calendar.mjs` | Gregorian date arithmetic: day counts, weekdays, ISO weeks, Easter, business days, ages |
 | `strings.mjs` | Edit distance and scripts, LCS, KMP search, Z function, palindromes, fuzzy matching |
 | `markov.mjs` | `MarkovChain`: exact stationary distributions, absorption probabilities, hitting and return times |
 | `logic.mjs` | Boolean logic: parsing, truth tables, equivalence, canonical forms, minimal sums of products (Quine-McCluskey) |
@@ -845,6 +846,112 @@ remaining factor without rational roots: x ^ 2 - 2
 roots: -4, 1
 > :expand sin(x)
 error: Cannot expand a call to "sin": only polynomial expressions are supported
+```
+
+## Calendar
+
+Date arithmetic on the proleptic Gregorian calendar, in plain integer arithmetic (no time zones, no daylight saving, no JavaScript `Date`). A date is a frozen `{ year, month, day }` with `month` from 1 to 12, and every function also accepts an ISO `"YYYY-MM-DD"` string. Years run from -999999 to 999999; an impossible date such as `2023-02-29` throws `RangeError` (or `SyntaxError` for a malformed string), with a message naming the valid range.
+
+```js
+import { parseDate, formatDate, isLeapYear, daysInMonth, daysInYear } from './calc.mjs';
+
+formatDate(parseDate('2024-03-01'));                   // => '2024-03-01'
+formatDate({ year: 5, month: 12, day: 25 });           // => '0005-12-25'
+formatDate({ year: -44, month: 3, day: 15 });          // => '-000044-03-15'
+parseDate('2024-03-01').month;                         // => 3
+isLeapYear(1900);                                      // => false
+isLeapYear(2000);                                      // => true
+daysInMonth(2024, 2);                                  // => 29
+daysInYear(2023);                                      // => 365
+parseDate('2023-02-29');                               // throws: Expected a day from 1 to 28 for February 2023, got 29
+parseDate('2024/01/01');                               // throws: expected YYYY-MM-DD
+```
+
+`formatDate` pads the year to four digits and gives years outside 0000-9999 a sign and six digits, which `parseDate` reads back.
+
+### Day counts and weekdays
+
+`toDays(date)` is the number of days since 1970-01-01 (negative before it) and `fromDays(n)` its inverse; every other function here is built on them, and they are exact across the whole supported range. `toJulianDay` and `fromJulianDay` give the astronomers' Julian Day Number. `dayOfWeek` returns 0 for Sunday through 6 for Saturday, `isoWeekday` 1 for Monday through 7 for Sunday, and `dayOfYear` counts from 1.
+
+```js
+import { toDays, fromDays, toJulianDay, dayOfWeek, isoWeekday, weekdayName, monthName, dayOfYear, compareDates, formatDate } from './calc.mjs';
+
+toDays('1970-01-01');                                  // => 0
+toDays('1969-12-31');                                  // => -1
+toDays('2000-03-01');                                  // => 11017
+formatDate(fromDays(11016));                           // => '2000-02-29'
+toJulianDay('2000-01-01');                             // => 2451545
+dayOfWeek('2024-03-31');                               // => 0
+isoWeekday('2024-03-31');                              // => 7
+weekdayName('1969-07-20');                             // => 'Sunday'
+monthName(3);                                          // => 'March'
+dayOfYear('2024-12-31');                               // => 366
+compareDates('2024-01-01', '2024-01-02');              // => -1
+```
+
+### Adding and subtracting
+
+```js
+import { addDays, diffDays, addMonths, addYears, formatDate } from './calc.mjs';
+
+formatDate(addDays('2024-02-28', 2));                  // => '2024-03-01'
+formatDate(addDays('2024-01-01', -1));                 // => '2023-12-31'
+diffDays('2024-01-01', '2024-12-31');                  // => 365
+diffDays('2024-03-01', '2024-02-01');                  // => -29
+formatDate(addMonths('2024-01-31', 1));                // => '2024-02-29'
+formatDate(addMonths('2023-01-31', 1));                // => '2023-02-28'
+formatDate(addMonths('2024-01-15', -13));              // => '2022-12-15'
+formatDate(addYears('2024-02-29', 1));                 // => '2025-02-28'
+addDays('2024-01-01', 1.5);                            // throws: Expected an integer number of days
+```
+
+`diffDays(a, b)` is the number of days from `a` to `b`. `addMonths` and `addYears` keep the day of the month, moving it back to the last day of the target month when it does not exist there (January 31 plus one month is the end of February). The functions take integers only.
+
+### ISO weeks, Easter and "the n-th weekday"
+
+`isoWeek(date)` gives the ISO 8601 `{ year, week }`, where week 1 is the week containing the year's first Thursday, so the first days of January can belong to week 52 or 53 of the previous year. `easter(year)` is Easter Sunday in the Gregorian calendar (1583 and later); it always falls between March 22 and April 25. `nthWeekday(year, month, weekday, n)` finds, for example, the fourth Thursday of November; `n = -1` means the last one, and a month with no such day throws `RangeError`.
+
+```js
+import { isoWeek, easter, nthWeekday, formatDate } from './calc.mjs';
+
+isoWeek('2021-01-03');                                 // => { year: 2020, week: 53 }
+isoWeek('2024-12-30');                                 // => { year: 2025, week: 1 }
+isoWeek('2024-03-31');                                 // => { year: 2024, week: 13 }
+formatDate(easter(2025));                              // => '2025-04-20'
+formatDate(easter(1818));                              // => '1818-03-22'
+formatDate(nthWeekday(2024, 11, 4, 4));                // => '2024-11-28'
+formatDate(nthWeekday(2024, 5, 1, -1));                // => '2024-05-27'
+nthWeekday(2023, 2, 4, 5);                             // throws: has no occurrence number 5 of Thursday
+easter(1582);                                          // throws: from 1583
+```
+
+### Business days and ages
+
+`businessDays(a, b, { holidays })` counts the weekdays (Monday to Friday) that are not in `holidays` from `a` up to but not including `b`, and is negative when `b` is earlier. `addBusinessDays(date, n, { holidays })` moves forward (or, for negative `n`, back) by `n` business days. `age(birth, on)` is the elapsed time in whole years, months and days, counting months the way `addMonths` does; it throws if `on` is before `birth`.
+
+```js
+import { businessDays, addBusinessDays, age, formatDate } from './calc.mjs';
+
+businessDays('2024-03-01', '2024-03-11');              // => 6
+businessDays('2024-03-11', '2024-03-01');              // => -6
+businessDays('2024-03-04', '2024-03-11', { holidays: ['2024-03-05', '2024-03-08'] });   // => 3
+formatDate(addBusinessDays('2024-03-08', 1));          // => '2024-03-11'
+formatDate(addBusinessDays('2024-03-04', 3, { holidays: ['2024-03-05', '2024-03-08'] }));   // => '2024-03-11'
+age('1990-05-17', '2024-03-01');                       // => { years: 33, months: 9, days: 13 }
+age('2024-01-31', '2024-03-01');                       // => { years: 0, months: 1, days: 1 }
+age('2024-01-02', '2024-01-01');                       // throws: on or after
+```
+
+### A month at a glance
+
+`calendarMonth(year, month, { weekStart })` lays a month out like the `cal` command, as an array of lines. `weekStart` is the first day of the week: 0 for Sunday (the default) or 1 for Monday.
+
+```js
+import { calendarMonth } from './calc.mjs';
+
+calendarMonth(2024, 2);                                // => ['   February 2024', 'Su Mo Tu We Th Fr Sa', '             1  2  3', ' 4  5  6  7  8  9 10', '11 12 13 14 15 16 17', '18 19 20 21 22 23 24', '25 26 27 28 29']
+calendarMonth(2024, 9, { weekStart: 1 }).slice(0, 3);  // => ['   September 2024', 'Mo Tu We Th Fr Sa Su', '                   1']
+calendarMonth(2024, 1, { weekStart: 7 });              // throws: weekStart
 ```
 
 ## String algorithms

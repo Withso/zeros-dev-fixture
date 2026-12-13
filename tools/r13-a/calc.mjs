@@ -11,6 +11,7 @@
 //   matrix.mjs     Matrix: exact matrices (det, inverse, rref, solve)
 //   units.mjs      Quantity, convert: exact unit conversion
 //   polynomial.mjs Polynomial: exact polynomial arithmetic, rational roots, factoring (expand)
+//   calendar.mjs   Gregorian date arithmetic: addDays, dayOfWeek, isoWeek, easter, businessDays
 //   strings.mjs    edit distance, LCS, KMP search, Z function, palindromes, fuzzy matching
 //   markov.mjs     MarkovChain: exact stationary distributions, absorption, hitting times
 //   logic.mjs      Boolean logic: parseLogic, truthTable, equivalent, simplifyLogic (Quine-McCluskey)
@@ -42,6 +43,11 @@ import { plot, sample, table } from './plot.mjs';
 import { integrate, taylor, taylorSeries } from './calculus.mjs';
 import { Matrix } from './matrix.mjs';
 import { Polynomial, expand } from './polynomial.mjs';
+import {
+  addBusinessDays, addDays, addMonths, addYears, age, businessDays, calendarMonth, compareDates, dayOfWeek, dayOfYear, daysInMonth, daysInYear,
+  diffDays, easter, formatDate, fromDays, fromJulianDay, isLeapYear, isoWeek, isoWeekday, monthName, nthWeekday, parseDate, toDays,
+  toJulianDay, weekdayName,
+} from './calendar.mjs';
 import {
   applyEdits, closestMatches, editScript, findAll, hamming, isAnagram, isRotation, lcs, levenshtein, longestCommonSubstring,
   longestPalindrome, prefixFunction, similarity, zFunction,
@@ -80,6 +86,11 @@ export {
   binomial, chineseRemainder, continuedFraction, convergents, divisors, eulerPhi, extendedGcd, factorial, factorize,
   factorString, fibonacci, fromContinuedFraction, gcd, isPrime, lcm, limitDenominator, modInverse, modPow, nextPrime,
   primesUpTo,
+};
+export {
+  addBusinessDays, addDays, addMonths, addYears, age, businessDays, calendarMonth, compareDates, dayOfWeek, dayOfYear, daysInMonth, daysInYear,
+  diffDays, easter, formatDate, fromDays, fromJulianDay, isLeapYear, isoWeek, isoWeekday, monthName, nthWeekday, parseDate, toDays,
+  toJulianDay, weekdayName,
 };
 export {
   applyEdits, closestMatches, editScript, findAll, hamming, isAnagram, isRotation, lcs, levenshtein, longestCommonSubstring,
