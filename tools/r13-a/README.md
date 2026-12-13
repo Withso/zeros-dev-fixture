@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `format.mjs` | Pretty-printer: AST back to source text with minimal parentheses |
 | `fraction.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-arithmetic backend the evaluator uses in exact mode |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
@@ -158,6 +159,8 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `calc(src, vars = {}, funcs = {}, options = {})` | `parse` then `evaluate`. |
 | `new Calculator(vars = {}, options = {})` | Holds `vars` and user functions; methods `run(src)` and `define(name, params, body)`. |
 | `Fraction` | Exact rational number, see [Exact mode](#exact-mode). |
+| `unparse(ast, options = {})` | Prints an AST (from `parse` or `parseStatement`) as source text, see [Pretty-printer](#pretty-printer). |
+| `prettify(src, options = {})` | `parseStatement` then `unparse`: normalizes spacing and parentheses. |
 | `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
 | `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
 
@@ -196,6 +199,37 @@ c.run('loop(1)');               // throws: Maximum call depth (100) exceeded in 
 ```
 
 Results that are not finite (overflow, `(-8) ^ 0.5`, `sqrt(-1)`, `0 ^ -1`) are errors rather than `NaN` or `Infinity`.
+
+## Pretty-printer
+
+`prettify(src)` rewrites an expression or function definition in a normalized form: one space around binary operators, redundant parentheses removed, necessary ones kept. `unparse(ast)` does the same for an AST. Printing never changes the meaning: `parse(unparse(ast))` gives back an identical tree, so the value is the same too.
+
+```js
+import { calc, parse, prettify, unparse } from './calc.mjs';
+
+prettify('1+2*3');                // => '1 + 2 * 3'
+prettify('  (1+2)  *3 ');         // => '(1 + 2) * 3'
+prettify('((4))');                // => '4'
+prettify('(2*3)+1');              // => '2 * 3 + 1'
+prettify('1-(2-3)');              // => '1 - (2 - 3)'
+prettify('(1-2)-3');              // => '1 - 2 - 3'
+prettify('2^(3^2)');              // => '2 ^ 3 ^ 2'
+prettify('(2^3)^2');              // => '(2 ^ 3) ^ 2'
+prettify('-(2^2)');               // => '-2 ^ 2'
+prettify('(-2)^2');               // => '(-2) ^ 2'
+prettify('3--2');                 // => '3 - -2'
+prettify('max(1,2+3,x)');         // => 'max(1, 2 + 3, x)'
+prettify('f(x,y)=x*y');           // => 'f(x, y) = x * y'
+prettify('1 + 2 * 3', { compact: true });   // => '1+2*3'
+prettify('2.50 + 1e3');           // => '2.50 + 1e3'
+
+unparse(parse('10/(2+3)'));       // => '10 / (2 + 3)'
+calc(prettify('2 * (3 + 4) ^ 2 - 1')) === calc('2 * (3 + 4) ^ 2 - 1');   // => true
+```
+
+- Number literals are printed as written, so `2.50` stays `2.50` and integers of any size keep all their digits. Hand-built number nodes (no source text) use `String(value)`, and negative ones are wrapped in parentheses.
+- `{ compact: true }` removes the spaces around operators and after commas.
+- A tree that cannot be printed faithfully throws a `CalcError`: an unknown node type or operator, an invalid variable, function or parameter name, or a non-finite hand-built number. A non-object `options` throws a `TypeError`. `prettify` raises the same errors as the parser for bad input.
 
 ## Exact mode
 
