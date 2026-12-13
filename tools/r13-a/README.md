@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `matrix.mjs` | `Matrix`: exact matrices (determinant, inverse, row reduction, rank, null space, linear solve) |
 | `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
 | `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
@@ -164,6 +165,7 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `calc(src, vars = {}, funcs = {}, options = {})` | `parse` then `evaluate`. |
 | `new Calculator(vars = {}, options = {})` | Holds `vars` and user functions; methods `run(src)` and `define(name, params, body)`. |
 | `Fraction` | Exact rational number, see [Exact mode](#exact-mode). |
+| `Matrix` | Exact matrix with Fraction entries, see [Matrices](#matrices). |
 | `unparse(ast, options = {})` | Prints an AST (from `parse` or `parseStatement`) as source text, see [Pretty-printer](#pretty-printer). |
 | `prettify(src, options = {})` | `parseStatement` then `unparse`: normalizes spacing and parentheses. |
 | `differentiate(ast, variable = 'x')` | Symbolic derivative of an AST, as a simplified AST, see [Derivatives](#derivatives). |
@@ -502,6 +504,107 @@ taylor('sin(x)', { at: 1, order: 2, exact: false });   // => '0.841470984808 + 0
 taylor('sin(x)', { at: 1 });          // throws: "sin(1)" has no exact rational value
 taylor('x^x');                        // throws: Cannot differentiate
 taylor('x', { order: 21 });           // throws: Expected "order" to be an integer from 0 to 20
+```
+
+## Matrices
+
+`Matrix` is an immutable matrix whose entries are exact `Fraction`s, so determinants, inverses and linear solves never lose precision. Build one from nested arrays (entries may be Fractions, BigInts, finite numbers or strings such as `'1/2'`) or parse text: rows are separated by `;` or newlines, cells by spaces or commas. `toString()` prints a matrix back in the same form. Indices are zero-based.
+
+```js
+import { Matrix } from './calc.mjs';
+
+const a = Matrix.parse('1 2; 3 4');
+new Matrix([[1, '1/2'], [0.25, 3n]]).toString();   // => '1 1/2; 1/4 3'
+Matrix.parse('1, 2\n3, 4').toString();             // => '1 2; 3 4'
+Matrix.identity(3).toString();                     // => '1 0 0; 0 1 0; 0 0 1'
+Matrix.zeros(2, 3).toString();                     // => '0 0 0; 0 0 0'
+a.get(1, 0).toString();                            // => '3'
+[a.rows, a.cols];                                  // => [2, 2]
+a.equals(Matrix.parse('2/2 4/2; 3 8/2'));          // => true
+```
+
+| Method | Result |
+| --- | --- |
+| `add(m)`, `sub(m)` | entrywise sum / difference (same shape required) |
+| `scale(k)`, `neg()` | every entry times a scalar / times -1 |
+| `mul(m)` | matrix product (`cols` must equal `m.rows`) |
+| `transpose()`, `trace()` | transpose; sum of the diagonal (square only) |
+| `det()` | determinant, as a Fraction (square only) |
+| `inverse()` | exact inverse; throws if the matrix is singular |
+| `pow(n)` | integer power; negative powers invert first |
+| `rref()` | `{ matrix, pivots }`: reduced row echelon form and the pivot column of each nonzero row |
+| `rank()` | number of pivots |
+| `nullspace()` | array of column matrices `x` with `A x = 0`; empty when only `x = 0` solves it |
+| `solve(b)` | `X` with `A X = b` for square invertible `A`; `b` is a matrix or an array (one column) |
+| `get(i, j)`, `toArray()`, `toNumbers()`, `equals(m)` | entry as a Fraction; copies of the rows; rows as plain numbers; value equality |
+| `toString()`, `pretty()` | `'1 2; 3 4'`; an aligned grid, one row per line |
+
+```js
+import { Matrix } from './calc.mjs';
+
+const a = Matrix.parse('1 2; 3 4');
+const b = Matrix.parse('0 1; 1 0');
+a.add(b).toString();                      // => '1 3; 4 4'
+a.scale('1/2').toString();                // => '1/2 1; 3/2 2'
+a.mul(b).toString();                      // => '2 1; 4 3'
+Matrix.parse('1 2 3; 4 5 6').mul(Matrix.parse('1 0; 0 1; 1 1')).toString();   // => '4 5; 10 11'
+Matrix.parse('1 2 3; 4 5 6').transpose().toString();                           // => '1 4; 2 5; 3 6'
+a.trace().toString();                     // => '5'
+a.det().toString();                       // => '-2'
+Matrix.parse('2 0 1; 1 3 2; 1 1 4').det().toString();   // => '18'
+a.inverse().toString();                   // => '-2 1; 3/2 -1/2'
+a.mul(a.inverse()).equals(Matrix.identity(2));          // => true
+Matrix.parse('1 1; 1 0').pow(10).toString();            // => '89 55; 55 34'
+Matrix.parse('1 1; 1 0').pow(-1).toString();            // => '0 1; 1 -1'
+Matrix.parse('1 1/2; 3 4').pretty().split('\n');        // => ['[ 1  1/2 ]', '[ 3    4 ]']
+```
+
+Exact arithmetic is the point: the Hilbert matrix, a classic ill-conditioned example for floating point, inverts without error.
+
+```js
+import { Matrix } from './calc.mjs';
+
+const hilbert = Matrix.parse('1 1/2 1/3; 1/2 1/3 1/4; 1/3 1/4 1/5');
+hilbert.det().toString();       // => '1/2160'
+hilbert.inverse().toString();   // => '9 -36 30; -36 192 -180; 30 -180 180'
+```
+
+Row reduction, rank and the null space:
+
+```js
+import { Matrix } from './calc.mjs';
+
+const a = Matrix.parse('1 2 3; 4 5 6; 7 8 9');
+a.rref().matrix.toString();                 // => '1 0 -1; 0 1 2; 0 0 0'
+a.rref().pivots;                            // => [0, 1]
+a.rank();                                   // => 2
+a.nullspace().map(String);                  // => ['1; -2; 1']
+a.mul(a.nullspace()[0]).toString();         // => '0; 0; 0'
+Matrix.parse('1 1 1 1').nullspace().map(String);   // => ['-1; 1; 0; 0', '-1; 0; 1; 0', '-1; 0; 0; 1']
+```
+
+Solving `A x = b`:
+
+```js
+import { Matrix } from './calc.mjs';
+
+Matrix.parse('2 1; 1 3').solve([3, 5]).toString();                       // => '4/5; 7/5'
+Matrix.parse('1 1 1; 0 2 5; 2 5 -1').solve(['6', '-4', '27']).toString();   // => '5; 3; -2'
+Matrix.parse('2 1; 1 3').solve(Matrix.parse('3 1; 5 0')).toString();     // => '4/5 3/5; 7/5 -1/5'
+```
+
+Errors: wrong argument types throw `TypeError`; shape mismatches, bad indices and singular matrices throw `RangeError`; unparseable cells throw `SyntaxError`.
+
+```js
+import { Matrix } from './calc.mjs';
+
+new Matrix([[1, 2], [3]]);                            // throws: rectangular
+Matrix.parse('1 x');                                  // throws: Invalid number
+Matrix.parse('1 2; 2 4').inverse();                   // throws: The matrix is singular
+Matrix.parse('1 2; 2 4').solve([1, 2]);               // throws: The matrix is singular
+Matrix.parse('1 2 3').det();                          // throws: The determinant needs a square matrix, got 1x3
+Matrix.parse('1 2; 3 4').add(Matrix.parse('1 2 3'));  // throws: Cannot add a 2x2 and a 1x3 matrix
+Matrix.parse('1 2; 3 4').get(2, 0);                   // throws: Index (2, 0) is outside a 2x2 matrix
 ```
 
 ## Exact mode
