@@ -17,4 +17,5 @@ import './regression.test.mjs';
 import './bases.test.mjs';
 import './cfrac.test.mjs';
 import './series.test.mjs';
+import './probability.test.mjs';
 import './repl.test.mjs';

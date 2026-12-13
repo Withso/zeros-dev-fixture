@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `probability.mjs` | `Distribution`: exact discrete distributions (dice, binomial, hypergeometric, uniform) with pmf/cdf, mean, variance, convolution |
 | `series.mjs` | Exact sums and products of expressions, closed-form polynomial sums, geometric/arithmetic series, linear recurrences |
 | `cfrac.mjs` | Exact continued fractions: expansion, convergents, best approximations, `sqrt` periods and Pell equations |
 | `bases.mjs` | Number bases 2-36 with repeating digits (`toBase`, `fromBase`) and bit operations (`bits`) |
@@ -853,6 +854,60 @@ recurrenceTerms([0, 1], [1], 5);               // throws RangeError: Expected 1 
 nthTerm([0, 1], [1000000007, 1], 100000);      // throws RangeError: Term is too large to compute
 ```
 
+## Probability (`probability.mjs`)
+
+```js
+import { Distribution } from './calc.mjs';
+```
+
+A `Distribution` is an immutable discrete probability distribution whose outcomes and
+probabilities are `Fraction`s, so every answer is exact: two dice make a 7 with probability
+`1/6`, not `0.16666666666666666`. Build one with `Distribution.dice(count, sides)`,
+`binomial(n, p)`, `hypergeometric(population, successes, draws)`, `bernoulli(p)`,
+`uniform(values)` or `fromWeights([[value, weight], ...])` (weights are normalised and equal
+outcomes merge). `Distribution.parse(text)` reads `2d6`, `d20`, `binomial 10 1/2`,
+`hyper 52 13 5`, `bernoulli 1/3` and `uniform 1,2,3`. A distribution may have at most 2,000
+outcomes.
+
+```js
+const two = Distribution.dice(2, 6);
+two.pmf(7).toString();                    // => "1/6"
+two.cdf(7).toString();                    // => "7/12"
+two.atLeast(10).toString();               // => "1/6"
+two.between(6, 8).toString();             // => "4/9"
+two.mean().toString();                    // => "7"
+two.variance().toString();                // => "35/6"
+two.mode().map(String);                   // => ["7"]
+two.quantile('1/2').toString();           // => "7"
+Distribution.binomial(10, '1/2').pmf(5).toString();   // => "63/256"
+Distribution.hypergeometric(52, 13, 5).pmf(0).toString();   // => "2109/9520"
+Distribution.parse('d20').mean().toString();          // => "21/2"
+```
+
+`probability(predicate)` and `expectation(fn)` take functions of the outcome (a `Fraction`);
+`map(fn)` transforms outcomes; `add(other)` is the distribution of the sum of two independent
+variables and `times(n)` the sum of `n` copies (`bernoulli(1/2).times(8)` equals
+`binomial(8, 1/2)`). `stddev()` is the only approximate result.
+
+```js
+two.probability((x) => x.num % 2n === 0n).toString();   // => "1/2"
+two.expectation((x) => x.mul(x)).toString();            // => "329/6"
+two.map((x) => x.sub(7).abs()).pmf(0).toString();       // => "1/6"
+Distribution.dice(1, 4).add(Distribution.bernoulli('1/2')).pmf(3).toString();   // => "1/4"
+Distribution.dice(100, 6).mean().toString();            // => "350"
+Distribution.uniform([1, 2, 3]);                      // => {"1":"1/3","2":"1/3","3":"1/3"}
+```
+
+Bad probabilities and sizes are a `RangeError`, unreadable specifications a `SyntaxError`:
+
+```js
+Distribution.binomial(10, 2);          // throws RangeError: p must be between 0 and 1
+Distribution.dice(1000, 100);          // throws RangeError: Distribution is too large to compute
+Distribution.hypergeometric(10, 11, 3);// throws RangeError: successes must be an integer from 0 to 10
+Distribution.parse('lottery');         // throws SyntaxError: Unknown distribution "lottery" (try 2d6, binomial, hypergeometric, bernoulli or uniform)
+Distribution.parse('binomial 10');     // throws SyntaxError: usage: binomial <n> <p>
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -888,6 +943,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:bits op a [b]` | Bit operations on integers (decimal, `0b`, `0o`, `0x`): `and`, `or`, `xor`, `shl`, `shr` take two; `not`, `popcount`, `untwos` take one; `twos a width` |
 | `:cf op argument` | Continued fractions: `expand 415/93`, `convergents 415/93`, `value [4; 2, 6, 7]`, `sqrt 23` (periodic), `approx 3.14159 max 1000` (best fraction with denominator up to the limit), `pell 61` |
 | `:series op ...` | Exact series: `sum expr for k from a to b`, `product expr for k from a to b`, `closed expr [for k]` (formula for the sum from 1 to n), `recur a0,a1 by c1,c2 term n` or `first n`, `geom first ratio` (infinite sum), `arith first difference terms` |
+| `:prob [table] dist [at x]` | Exact probabilities: `dist` is `2d6`, `binomial n p`, `hyper N K n`, `bernoulli p` or `uniform a,b,c`; prints the mean and variance, `P(X = x)`, `P(X <= x)` and `P(X >= x)` with `at x`, or the whole table with `table` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1253,6 +1309,39 @@ error: The series diverges (|ratio| must be less than 1)
 error: usage: :series sum <expression> for <name> from <a> to <b>
 ```
 
+Probability with `:prob`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:prob 2d6 at 7
+:prob binomial 10 1/2 at 5
+:prob table d4
+:prob hyper 52 13 5 at 0
+:prob uniform 1,2,3
+:prob binomial 10 2
+:prob foo
+EOF
+P(X = 7) = 1/6
+P(X <= 7) = 7/12
+P(X >= 7) = 7/12
+mean = 7, variance = 35/6
+P(X = 5) = 63/256
+P(X <= 5) = 319/512
+P(X >= 5) = 319/512
+mean = 5, variance = 5/2
+1: 1/4
+2: 1/4
+3: 1/4
+4: 1/4
+P(X = 0) = 2109/9520
+P(X <= 0) = 2109/9520
+P(X >= 0) = 1
+mean = 5/4, variance = 235/272
+mean = 2, variance = 2/3
+error: p must be between 0 and 1
+error: Unknown distribution "foo" (try 2d6, binomial, hypergeometric, bernoulli or uniform)
+```
+
 Exact mode:
 
 ```
@@ -1319,6 +1408,7 @@ Commands:
   :bits op a [b]             and or xor not shl shr popcount twos untwos on integers
   :cf op arg                 continued fractions: expand convergents value sqrt approx pell
   :series op ...             exact sums: sum product closed recur geom arith (see README)
+  :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

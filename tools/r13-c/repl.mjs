@@ -18,6 +18,7 @@
 //   :bits <op> <a> [<b>]
 //   :cf <expand|convergents|value|sqrt|approx|pell> <argument>
 //   :series <sum|product|closed|recur|geom|arith> ...
+//   :prob [table] <distribution> [at <x>]
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -66,6 +67,7 @@ import {
   recurrenceTerms,
   nthTerm,
   characteristicPolynomial,
+  Distribution,
 } from './calc.mjs';
 
 const HELP = [
@@ -92,6 +94,7 @@ const HELP = [
   '  :bits op a [b]             and or xor not shl shr popcount twos untwos on integers',
   '  :cf op arg                 continued fractions: expand convergents value sqrt approx pell',
   '  :series op ...             exact sums: sum product closed recur geom arith (see README)',
+  '  :prob [table] dist [at x]  exact probabilities, e.g. :prob 2d6 at 7, :prob binomial 10 1/2',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -229,6 +232,28 @@ function runSeries(arg) {
       return [arithmeticSum(...parts).toString()];
     }
   }
+}
+
+// ":prob 2d6 at 7", ":prob binomial 10 1/2", ":prob table hyper 52 13 5".
+function runProb(arg) {
+  let rest = arg;
+  const table = /^table\s+/.exec(rest);
+  if (table) rest = rest.slice(table[0].length);
+  let at = null;
+  const a = /\s+at\s+(\S+)$/.exec(rest);
+  if (a) {
+    at = a[1];
+    rest = rest.slice(0, a.index);
+  }
+  if (rest.trim() === '') throw new Error('usage: :prob [table] <distribution> [at <x>]');
+  const dist = Distribution.parse(rest);
+  if (table) return dist.entries().map(([value, p]) => `${value}: ${p}`);
+  const lines = [];
+  if (at !== null) {
+    lines.push(`P(X = ${at}) = ${dist.pmf(at)}`, `P(X <= ${at}) = ${dist.cdf(at)}`, `P(X >= ${at}) = ${dist.atLeast(at)}`);
+  }
+  lines.push(`mean = ${dist.mean()}, variance = ${dist.variance()}`);
+  return lines;
 }
 
 function runPoly(op, arg) {
@@ -471,6 +496,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':prob': {
+          try {
+            out.push(...runProb(line.slice(':prob'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }
