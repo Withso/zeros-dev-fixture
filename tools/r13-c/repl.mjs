@@ -14,6 +14,8 @@
 //   :poly <op> <polynomial>[; <polynomial>]
 //   :complex <expression>
 //   :fit [degree <n>] <x,y; x,y; ...> [at <x>]
+//   :base <number> to <base> | :base <text> from <base>
+//   :bits <op> <a> [<b>]
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -40,6 +42,11 @@ import {
   evaluateComplex,
   fit,
   parsePoints,
+  toBase,
+  fromBase,
+  baseOf,
+  parseInteger,
+  bits,
 } from './calc.mjs';
 
 const HELP = [
@@ -62,6 +69,8 @@ const HELP = [
   '  :poly op p                 exact polynomials: expand factor roots diff int eval gcd div',
   '  :complex expr              exact complex arithmetic; i is the imaginary unit',
   '  :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]',
+  '  :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)',
+  '  :bits op a [b]             and or xor not shl shr popcount twos untwos on integers',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -112,6 +121,28 @@ function runFit(arg) {
   const lines = [result.toString(), `r^2 = ${r2.isInteger ? r2 : `${r2} (${Number(r2.toNumber().toPrecision(6))})`}`];
   if (at !== null) lines.push(`at ${at}: ${result.predict(at)}`);
   return lines;
+}
+
+// ":base 255 to hex" / ":base ff from 16".
+function runBase(arg) {
+  const m = /^(.+?)\s+(to|from)\s+(\S+)$/s.exec(arg);
+  if (!m) throw new Error('usage: :base <number> to <base> | :base <text> from <base>');
+  const [, text, direction, base] = m;
+  return [direction === 'to' ? toBase(text.trim(), baseOf(base)) : fromBase(text.trim(), baseOf(base)).toString()];
+}
+
+// ":bits and 12 10", ":bits twos -5 8", ...
+function runBits(arg) {
+  const [op, ...args] = arg.split(/\s+/).filter(Boolean);
+  const arity = { and: 2, or: 2, xor: 2, not: 1, shl: 2, shr: 2, popcount: 1, twos: 2, untwos: 1 };
+  const usage = 'usage: :bits <and|or|xor|not|shl|shr|popcount|twos|untwos> <a> [<b>]';
+  if (op === undefined) throw new Error(usage);
+  if (!(op in arity)) throw new Error(`unknown bit operation "${op}" (and, or, xor, not, shl, shr, popcount, twos, untwos)`);
+  if (args.length !== arity[op]) throw new Error(`"${op}" takes ${arity[op]} argument${arity[op] === 1 ? '' : 's'}`);
+  const result = bits[op](...args);
+  if (typeof result === 'string' || typeof result === 'number') return [String(result)];
+  const binary = `${result < 0n ? '-' : ''}0b${(result < 0n ? -result : result).toString(2)}`;
+  return op === 'untwos' ? [String(result)] : [`${result} = ${binary}`];
 }
 
 function runPoly(op, arg) {
@@ -354,6 +385,17 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':base':
+        case ':bits': {
+          try {
+            const cmd = line.split(/\s+/)[0];
+            const run = cmd === ':base' ? runBase : runBits;
+            out.push(...run(line.slice(cmd.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

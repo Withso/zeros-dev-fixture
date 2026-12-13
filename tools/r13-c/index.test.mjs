@@ -14,4 +14,5 @@ import './numtheory.test.mjs';
 import './polynomial.test.mjs';
 import './complex.test.mjs';
 import './regression.test.mjs';
+import './bases.test.mjs';
 import './repl.test.mjs';

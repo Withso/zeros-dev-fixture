@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `bases.mjs` | Number bases 2-36 with repeating digits (`toBase`, `fromBase`) and bit operations (`bits`) |
 | `regression.mjs` | Exact least-squares `fit` (any degree up to 20), `covariance`, `correlation`, `parsePoints` |
 | `rational.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
 | `exact.mjs` | Exact-mode arithmetic (`evaluateExact`) used by `calculateExact` and `repl.mjs --exact` |
@@ -677,6 +678,61 @@ covariance([1, 2], [1]);               // throws RegressionError: xs has 2 value
 parsePoints('1,2; 3');                 // throws SyntaxError: Invalid point "3" (expected "x, y")
 ```
 
+## Number bases and bits (`bases.mjs`)
+
+```js
+import { toBase, fromBase, expansion, parseInteger, bits } from './calc.mjs';
+```
+
+`toBase(value, base = 10)` writes a number in any base from 2 to 36 (lower-case digits; `base`
+may also be `'bin'`, `'oct'`, `'dec'` or `'hex'`). It takes BigInts of any size, numbers,
+fractions and text such as `'1/6'`, `'0.25'` or `'0xff'`. Fractions are expanded exactly and
+the repeating digits go in parentheses; `fromBase(text, base)` reads that notation back as
+an exact `Fraction`. `expansion(value, base)` returns the digit groups `{ negative, integer,
+fixed, repeating }`, and `parseInteger` reads decimal text or `0b`/`0o`/`0x` prefixes.
+
+```js
+toBase(255, 16);                    // => "ff"
+toBase('0xff', 2);                  // => "11111111"
+toBase('-7/4', 2);                  // => "-1.11"
+toBase('1/6', 10);                  // => "0.1(6)"
+toBase('1/10', 2);                  // => "0.0(0011)"
+toBase('1/3', 3);                   // => "0.1"
+fromBase('0.1(6)', 10).toString();  // => "1/6"
+fromBase('0.(9)', 10).toString();   // => "1"
+fromBase('-ff', 16).toString();     // => "-255"
+expansion('1/7', 10);               // => {"negative":false,"integer":"0","fixed":"","repeating":"142857"}
+parseInteger('0b1010').toString();  // => "10"
+```
+
+`bits` works on integers (BigInts, safe numbers, or text); negative numbers behave as infinite
+two's complement, so `bits.not(5)` is `-6n`. `shl` and `shr` (arithmetic, rounding towards minus
+infinity) accept shifts up to 100,000, `popcount` needs a non-negative integer, and
+`twos(n, width)` / `untwos(bits)` convert to and from fixed-width two's complement strings.
+
+```js
+bits.and(12, 10).toString();        // => "8"
+bits.or(12, 10).toString();         // => "14"
+bits.xor('0xff', '0b1010').toString();  // => "245"
+bits.not(5).toString();             // => "-6"
+bits.shl(1, 100).toString();        // => "1267650600228229401496703205376"
+bits.shr(-5, 1).toString();         // => "-3"
+bits.popcount(255);                 // => 8
+bits.twos(-5, 8);                   // => "11111011"
+bits.untwos('11111011').toString(); // => "-5"
+```
+
+Bad input is a `SyntaxError` (unreadable text or a digit that does not exist in the base) or a
+`RangeError` (bad base, shift, width, or an expansion longer than 10,000 digits):
+
+```js
+fromBase('2', 2);                   // throws SyntaxError: Invalid digit "2" for base 2 in "2"
+toBase(10, 37);                     // throws RangeError: base must be an integer from 2 to 36
+toBase('1/100003', 10);             // throws RangeError: Expansion is longer than 10000 digits
+bits.twos(200, 8);                  // throws RangeError: 200 does not fit in 8 bits
+bits.popcount(-1);                  // throws RangeError: popcount needs a non-negative integer
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -708,6 +764,8 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:poly op p` | Exact polynomial operation: `expand`, `factor`, `roots`, `diff`, `int` take a polynomial; `eval p at x`; `gcd` and `div` take two separated by `;` |
 | `:complex expr` | Exact complex arithmetic (Gaussian rationals); `i` is the imaginary unit, `sqrt` is exact when the root is a Gaussian rational, `f(z) = ...` defines functions, plus `conj`, `re`, `im`, `norm` |
 | `:fit [degree n] x,y; x,y; ... [at x]` | Exact least-squares fit (default degree 1): prints the equation and `r^2`, plus the exact prediction at `x` if given |
+| `:base number to base` / `:base text from base` | Convert between bases 2-36 (or `bin`, `oct`, `dec`, `hex`); fractions print repeating digits in parentheses, e.g. `1/6` is `0.1(6)` |
+| `:bits op a [b]` | Bit operations on integers (decimal, `0b`, `0o`, `0x`): `and`, `or`, `xor`, `shl`, `shr` take two; `not`, `popcount`, `untwos` take one; `twos a width` |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -982,6 +1040,43 @@ error: A degree 1 fit needs at least 2 distinct x values
 error: Invalid point "3" (expected "x, y")
 ```
 
+Bases and bits with `:base` and `:bits`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:base 255 to hex
+:base ff from 16
+:base 1/6 to 10
+:base 1/7 to 10
+:base 0.1(6) from 10
+:base -7/4 to 2
+:base 12 to 40
+:bits and 12 10
+:bits xor 0xff 0b1010
+:bits not 5
+:bits shr -5 1
+:bits popcount 255
+:bits twos -5 8
+:bits untwos 11111011
+:bits twos 200 8
+EOF
+ff
+255
+0.1(6)
+0.(142857)
+1/6
+-1.11
+error: base must be an integer from 2 to 36
+8 = 0b1000
+245 = 0b11110101
+-6 = -0b110
+-3 = -0b11
+8
+11111011
+-5
+error: 200 does not fit in 8 bits
+```
+
 Exact mode:
 
 ```
@@ -1044,6 +1139,8 @@ Commands:
   :poly op p                 exact polynomials: expand factor roots diff int eval gcd div
   :complex expr              exact complex arithmetic; i is the imaginary unit
   :fit [degree n] x,y; ...   exact least-squares fit, e.g. :fit 1,2; 2,4; 3,7 [at 10]
+  :base 1/6 to 3 | ff from 16   convert between bases 2-36 (repeating digits in parentheses)
+  :bits op a [b]             and or xor not shl shr popcount twos untwos on integers
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit
