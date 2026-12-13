@@ -4,7 +4,10 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 
 | File | What it is |
 | --- | --- |
-| `calc.mjs` | Expression calculator library: tokenizer, recursive-descent parser, evaluator |
+| `calc.mjs` | Expression calculator library; the public API, re-exporting the three modules below |
+| `lexer.mjs` | Tokenizer (`tokenize`, `CalcSyntaxError`) |
+| `parser.mjs` | Recursive-descent parser (`parse`) |
+| `evaluator.mjs` | Evaluator (`evaluate`, `BUILTINS`, `CalcEvalError`) |
 | `repl.mjs` | Interactive REPL over `calc.mjs` |
 | `stats.mjs` | `mean`, `median`, `mode`, `variance`, `stddev`, `percentile`, `histogram` |
 | `cli.mjs` | `node cli.mjs 1 2 3` prints all statistics for its arguments as JSON |
@@ -17,6 +20,8 @@ Every example below is executed against the real code; run the tests with
 ```js
 import { calculate, createCalculator, parse, tokenize, evaluate } from './calc.mjs';
 ```
+
+Import everything from `calc.mjs`; `lexer.mjs`, `parser.mjs` and `evaluator.mjs` are its internals.
 
 ### Quick start
 
