@@ -22,6 +22,7 @@
 //   :logic <table|simplify|check|equiv|dnf|cnf> <expression>
 //   :date <info|add|diff|workdays|cal|easter> ...
 //   :num <roman|words|ordinal|group> <number or text>
+//   :graph <path|bfs|dfs|components|scc|topo|mst|cycle|bipartite> <edges> [; args]
 //   :help :quit
 //
 // Options: --exact  use exact rational arithmetic (results print as 3/10)
@@ -82,6 +83,7 @@ import {
   ordinalWords,
   ordinalSuffix,
   formatGrouped,
+  Graph,
 } from './calc.mjs';
 
 const HELP = [
@@ -112,6 +114,7 @@ const HELP = [
   '  :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b',
   '  :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month',
   '  :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)',
+  '  :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c',
   '  :gcd a b ...               greatest common divisor (:lcm for the least common multiple)',
   '  :help            show this help',
   '  :quit            exit',
@@ -362,6 +365,45 @@ function runNum(arg) {
   }
 }
 
+// ":graph path a-b:2, b-c:3, a-c:10 ; a c", ":graph topo a->b, b->c", ":graph mst a-b:1, b-c:2, a-c:3".
+function runGraph(arg) {
+  const m = /^(\S+)\s*(.*)$/s.exec(arg);
+  const arity = { path: 2, bfs: 1, dfs: 1, components: 0, scc: 0, topo: 0, mst: 0, cycle: 0, bipartite: 0 };
+  const names = Object.keys(arity).join('|');
+  if (!m) throw new Error(`usage: :graph <${names}> <edges> [; args]`);
+  const [, op, rest] = m;
+  if (!(op in arity)) throw new Error(`unknown graph operation "${op}" (${names.replaceAll('|', ', ')})`);
+  const [text, ...tail] = rest.split(';');
+  const args = tail.join(' ').split(/\s+/).filter(Boolean);
+  if (text.trim() === '') throw new Error(`usage: :graph ${op} <edges>${arity[op] ? ' ; <' + (op === 'path' ? 'from> <to' : 'start') + '>' : ''}`);
+  if (args.length !== arity[op]) throw new Error(`"${op}" needs ${arity[op] === 0 ? 'no arguments after ";"' : `${arity[op]} node name${arity[op] === 1 ? '' : 's'} after ";"`}`);
+  const g = Graph.parse(text);
+  const set = (nodes) => `{${nodes.join(', ')}}`;
+  switch (op) {
+    case 'path': {
+      const r = g.shortestPath(args[0], args[1]);
+      return [r ? `${r.path.join(' -> ')} (distance ${r.distance})` : `no path from ${args[0]} to ${args[1]}`];
+    }
+    case 'bfs': return [g.bfs(args[0]).join(', ')];
+    case 'dfs': return [g.dfs(args[0]).join(', ')];
+    case 'components': return g.components().map(set);
+    case 'scc': return g.stronglyConnected().map(set);
+    case 'topo': return [g.topologicalSort().join(', ')];
+    case 'cycle': {
+      const c = g.findCycle();
+      return [c ? `cycle: ${c.join(g.directed ? ' -> ' : ' - ')}` : 'no cycle'];
+    }
+    case 'mst': {
+      const t = g.minimumSpanningTree();
+      return [...t.edges.map((e) => `${e.from}-${e.to} (${e.weight})`), `total weight: ${t.weight}${t.trees > 1 ? ` (a forest of ${t.trees} trees)` : ''}`];
+    }
+    default: {
+      const parts = g.bipartition();
+      return [parts ? `bipartite: ${set(parts[0])} | ${set(parts[1])}` : 'not bipartite (it has an odd cycle)'];
+    }
+  }
+}
+
 function runPoly(op, arg) {
   const P = (text) => Polynomial.parse(text);
   const pair = () => {
@@ -602,6 +644,14 @@ export function createSession({ exact = false } = {}) {
           }
           try {
             out.push(...runPoly(m[1], m[2].trim()));
+          } catch (e) {
+            err.push(`error: ${e.message}`);
+          }
+          break;
+        }
+        case ':graph': {
+          try {
+            out.push(...runGraph(line.slice(':graph'.length).trim()));
           } catch (e) {
             err.push(`error: ${e.message}`);
           }

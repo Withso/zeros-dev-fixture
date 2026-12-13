@@ -17,6 +17,7 @@ Small, dependency-free JavaScript (ES modules, Node 20+) utilities:
 | `numtheory.mjs` | Number theory on BigInts: gcd/lcm, modular arithmetic, primes, factoring, combinatorics (exported as `numtheory`) |
 | `polynomial.mjs` | `Polynomial`: exact rational polynomials (expand, divide, gcd, roots, factor) |
 | `complex.mjs` | `Complex`: exact complex numbers (Gaussian rationals) and `calculateComplex` |
+| `graph.mjs` | `Graph`: BFS/DFS, exact Dijkstra, components, topological order, cycles, spanning trees, bipartite check |
 | `numerals.mjs` | Roman numerals, English number words (and back), ordinals, digit grouping |
 | `calendar.mjs` | `CalDate`: Gregorian dates (weekdays, ISO weeks, date arithmetic, differences, workdays), `easter`, `calendarMonth` |
 | `logic.mjs` | Boolean logic (exported as `logic`): parsing, truth tables, equivalence, Quine-McCluskey minimisation, DNF/CNF |
@@ -1080,6 +1081,66 @@ fromWords('twenty thirty');            // throws SyntaxError: "twenty thirty" is
 fromWords('banana');                   // throws SyntaxError: Unknown word "banana" in "banana"
 ```
 
+## Graphs (`graph.mjs`)
+
+```js
+import { Graph, GraphError } from './calc.mjs';
+```
+
+`Graph.parse(text)` reads an edge list separated by commas or newlines: `a-b` and `a-b:2.5` are
+undirected edges, `a->b` and `a->b:1/2` directed ones (a graph is one kind or the other), and a
+bare name adds an isolated node. Weights are exact `Fraction`s that default to 1; names are
+letters, digits and underscores. `new Graph(edges, { directed, nodes })` takes `[from, to, weight]`
+triples directly. Graphs are immutable and limited to 1,000 nodes and 10,000 edges; self-loops
+and duplicate edges are errors.
+
+```js
+const g = Graph.parse('a-b:2, b-c:3, a-c:10, c-d:1/2, e');
+g.nodes;                                   // => ["a","b","c","d","e"]
+g.neighbors('c');                          // => ["a","b","d"]
+g.weight('c', 'd').toString();             // => "1/2"
+g.bfs('a');                                // => ["a","b","c","d"]
+g.dfs('a');                                // => ["a","b","c","d"]
+g.components();                            // => [["a","b","c","d"],["e"]]
+g.toString();                              // => "a-b:2, b-c:3, a-c:10, c-d:1/2, e"
+```
+
+`shortestPath(from, to)` runs Dijkstra's algorithm with exact weights and returns the distance and
+the path (or `null`); `distances(from)` gives every reachable node. Weights must be
+non-negative.
+
+```js
+g.shortestPath('a', 'd').distance.toString();   // => "11/2"
+g.shortestPath('a', 'd').path;                  // => ["a","b","c","d"]
+g.shortestPath('a', 'e');                       // => null
+Graph.parse('a-b:1/3, b-c:1/6').shortestPath('a', 'c').distance.toString();   // => "1/2"
+```
+
+For directed graphs, `topologicalSort()` returns the alphabetically smallest valid order and
+`stronglyConnected()` the strongly connected components; `findCycle()` returns a cycle such as
+`['a', 'b', 'c', 'a']` (or `null`) for both kinds. For undirected graphs,
+`minimumSpanningTree()` (Kruskal) gives `{ edges, weight, trees }` and `bipartition()` returns the
+two colour classes, or `null` when there is an odd cycle.
+
+```js
+Graph.parse('b->c, a->b, a->d, d->c').topologicalSort();               // => ["a","b","d","c"]
+Graph.parse('a->b, b->c, c->a, c->d').stronglyConnected();             // => [["a","b","c"],["d"]]
+Graph.parse('a-b, b-c, c-a').findCycle();                              // => ["a","b","c","a"]
+Graph.parse('a-b:1, b-c:2, a-c:3, c-d:4').minimumSpanningTree().weight.toString();   // => "7"
+Graph.parse('a-b, b-c, c-d').bipartition();                            // => [["a","c"],["b","d"]]
+Graph.parse('a-b, b-c, c-a').bipartition();                            // => null
+```
+
+Bad input is a `GraphError`:
+
+```js
+Graph.parse('a-a');                    // throws GraphError: Self-loops are not supported ("a")
+Graph.parse('a-b, a->c');              // throws GraphError: A graph cannot mix directed (->) and undirected (-) edges
+Graph.parse('a-b').neighbors('z');     // throws GraphError: Unknown node "z"
+Graph.parse('a->b, b->a').topologicalSort();   // throws GraphError: The graph has a cycle, so it has no topological order
+Graph.parse('a-b:-1').distances('a');  // throws GraphError: Shortest paths need non-negative weights
+```
+
 ## REPL (`repl.mjs`)
 
 ```
@@ -1119,6 +1180,7 @@ output. In a terminal the arrow keys recall earlier lines.
 | `:logic op expr` | Boolean logic: `table`, `simplify`, `check` (tautology / contradiction / satisfiable), `dnf`, `cnf` take one expression; `equiv e1 ; e2` compares two |
 | `:date op ...` | Calendar: `info date`, `add date n day\|week\|month\|year`, `diff date date`, `workdays date date`, `cal year month`, `easter year` (dates are `YYYY-MM-DD`) |
 | `:num op x` | Numerals: `roman` and `words` convert an integer to text or text back to a number; `ordinal n` prints `42nd (forty-second)`; `group n` inserts thousands separators |
+| `:graph op edges [; args]` | Graph algorithms on an edge list such as `a-b:2, b-c:3` or `a->b, b->c`: `path edges ; from to`, `bfs edges ; start`, `dfs edges ; start`, and `components`, `scc`, `topo`, `mst`, `cycle`, `bipartite` (no arguments) |
 | `:plot expr[; expr ...] [from a to b]` | ASCII plot in `x` (default range -10 to 10); `;` separates several expressions |
 | `:help` | Show help |
 | `:quit` | Exit (end of input also exits, with status 0) |
@@ -1604,6 +1666,38 @@ error: Roman numerals cover 1 to 3999
 error: "twenty thirty" is not the standard wording of a number (expected "fifty")
 ```
 
+Graphs with `:graph`:
+
+```
+$ node tools/r13-c/repl.mjs <<'EOF' 2>&1
+:graph path a-b:2, b-c:3, a-c:10, c-d:1/2 ; a d
+:graph path a-b, c-d ; a d
+:graph bfs a-b, a-c, b-d ; a
+:graph components a-b, c-d, e
+:graph scc a->b, b->c, c->a, c->d
+:graph topo b->c, a->b, a->d, d->c
+:graph mst a-b:1, b-c:2, a-c:3, d
+:graph cycle a-b, b-c, c-a
+:graph bipartite a-b, b-c, c-a
+:graph topo a->b, b->a
+EOF
+a -> b -> c -> d (distance 11/2)
+no path from a to d
+a, b, c, d
+{a, b}
+{c, d}
+{e}
+{a, b, c}
+{d}
+a, b, d, c
+a-b (1)
+b-c (2)
+total weight: 3 (a forest of 2 trees)
+cycle: a - b - c - a
+not bipartite (it has an odd cycle)
+error: The graph has a cycle, so it has no topological order
+```
+
 Exact mode:
 
 ```
@@ -1674,6 +1768,7 @@ Commands:
   :logic op expr             boolean logic: table simplify check equiv dnf cnf, e.g. :logic table a & !b
   :date op ...               calendar: info add diff workdays cal easter, e.g. :date add 2024-01-31 1 month
   :num op x                  numerals: roman words ordinal group, e.g. :num roman 1994 (text converts back)
+  :graph op edges [; args]   graphs: path bfs dfs components scc topo mst cycle bipartite, e.g. :graph path a-b:2, b-c:3 ; a c
   :gcd a b ...               greatest common divisor (:lcm for the least common multiple)
   :help            show this help
   :quit            exit

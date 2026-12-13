@@ -21,4 +21,5 @@ import './probability.test.mjs';
 import './logic.test.mjs';
 import './calendar.test.mjs';
 import './numerals.test.mjs';
+import './graph.test.mjs';
 import './repl.test.mjs';
