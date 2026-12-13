@@ -194,6 +194,7 @@ calc(42)                   // throws TypeError
 - `toBase(value, base, options)`, `fromBase(text, base, options)`, `convertBase(text, from, to)` and `bases`: number bases 2 to 36 (see below).
 - `numtheory`: primes, factoring and modular arithmetic on BigInt (see below).
 - `Polynomial`: exact polynomial algebra with rational coefficients (see below).
+- `Complex`: exact complex numbers (see below).
 - `Rational`, `CalcError`, and `isBuiltin(name)`.
 
 ```js
@@ -537,6 +538,56 @@ Polynomial.parse("sin(x)")            // throws /call to "sin" is not allowed/
 Polynomial.parse("1/x")               // throws /Cannot divide by an expression containing the variable/
 Polynomial.parse("x^-1")              // throws /non-negative whole numbers/
 Polynomial.parse("x").divmod(new Polynomial())  // throws /Division by zero/
+```
+
+## Complex numbers
+
+`Complex` (from `complex.mjs`) is an immutable complex number whose real and imaginary parts are exact `Rational`s, so
+`(1 + 2i)*(3 - i)` is exactly `5 + 5i`. `new Complex(re, im)` takes numbers, BigInts or Rationals;
+`Complex.parse(source, vars = {})` evaluates an expression in calculator syntax where `i` is the imaginary unit and a number
+glued to `i` means a product (`3i` is `(3*i)`, so `3i^2` is `-9`). Variables may be numbers, BigInts, Rationals or `Complex`
+values. `toString()` writes `3 + 4i`, `-i`, `1/2 - 3/4*i` and parses back to the same value.
+
+```js
+Complex.parse("(1 + 2i)*(3 - i)").toString()       // => "5 + 5i"
+Complex.parse("1/(1 + i)").toString()              // => "1/2 - 1/2*i"
+Complex.parse("(1 + i)^8").toString()              // => "16"
+Complex.parse("i^3").toString()                    // => "-i"
+Complex.parse("0.1 + 0.2i").toString()             // => "1/10 + 1/5*i"
+Complex.parse("a + b*i", { a: 1, b: 2 }).toString()  // => "1 + 2i"
+new Complex(3, -4).toString()                      // => "3 - 4i"
+new Complex(0, 1).pow(2).toString()                // => "-1"
+```
+
+Methods: `add`, `sub`, `mul`, `div`, `neg`, `conj`, `inverse`, `pow(n)` (a whole number from -1000 to 1000), `equals`, `isZero`
+and `isReal`. `norm()` is the exact `|z|^2`. `abs()`, `arg()` (in (-pi, pi]) and `polar()` give numbers, and `toNumbers()`
+returns `{ re, im }` as doubles. `sqrt()` is the principal root and stays exact when it can; otherwise it throws.
+
+```js
+const z = new Complex(3, 4);
+String(z.norm())                                   // => "25"
+z.abs()                                            // => 5
+z.sqrt().toString()                                // => "2 + i"
+z.conj().toString()                                // => "3 - 4i"
+z.div(new Complex(1, 1)).toString()                // => "7/2 + 1/2*i"
+Complex.parse("-4").sqrt().toString()              // => "2i"
+Math.round(new Complex(0, 2).arg() * 1000)         // => 1571
+new Complex(3, 4).polar().r                        // => 5
+```
+
+Expressions can call `re`, `im`, `conj`, `norm`, `abs` and `sqrt`. `abs` and `sqrt` are only allowed when the answer is exact
+(`abs(3 + 4i)` is `5`, `abs(1 + i)` is an error because it is irrational; use `norm`, or the `abs()` method for a number). Exponents
+must be real whole numbers. Anything else is a `CalcError`.
+
+```js
+Complex.parse("abs(3 + 4i)").toString()            // => "5"
+Complex.parse("sqrt(-3 - 4i)").toString()          // => "1 - 2i"
+Complex.parse("norm((3 + 4i)*(5 - 12i))").toString()  // => "4225"
+Complex.parse("abs(1 + i)")           // throws /irrational/
+Complex.parse("sqrt(2)")              // throws /The square root of 2 is not exact/
+Complex.parse("(1 + i)^i")            // throws /An exponent must be real/
+Complex.parse("1/(1 - 1)")            // throws /Division by zero/
+Complex.parse("y")                    // throws /Unknown variable "y"/
 ```
 
 ## LaTeX output
@@ -927,6 +978,8 @@ Type an expression or a definition per line. Commands:
 | `:taylor NAME POINT ORDER EXPR` | print the Taylor polynomial of `EXPR` around `POINT`, up to degree `ORDER` |
 | `:convert VALUE FROM to TO` | convert between units, e.g. `:convert 5 km to mi`; `VALUE` is an expression and units contain no spaces |
 | `:units` | list the known units by kind |
+| `:complex EXPR` | evaluate with the imaginary unit `i`, exactly, e.g. `:complex (1 + 2i)*(3 - i)` |
+| `:polar EXPR` | modulus and argument (radians and degrees) of a complex value |
 | `:expand NAME EXPR` | expand a polynomial in `NAME` into a sum of powers, e.g. `:expand x (x + 1)^3` |
 | `:roots NAME EXPR` | list the real roots of a polynomial; rational roots are exact fractions in `--exact` mode |
 | `:polydiv NAME A, B`, `:polygcd NAME A, B` | quotient and remainder of `A / B`, and their monic gcd |
@@ -1075,6 +1128,27 @@ Number bases (the value may be any expression):
 255.5
 > :base 1 5
 error: Base must be an integer from 2 to 36 but got 1
+```
+
+Complex numbers (variables are read as their shortest decimal, so `pi` is not exact):
+
+```repl
+> :complex (1 + 2i)*(3 - i)
+5 + 5i
+> :complex sqrt(-4)
+2i
+> :complex 1/(1 + i)
+1/2 - 1/2*i
+> :set k 2
+k = 2
+> :complex 3i^2 + k
+-7
+> :polar 3 + 4i
+r = 5, theta = 0.927295218002 rad = 53.1301023542 deg
+> :polar 1 + i
+r = 1.41421356237, theta = 0.785398163397 rad = 45 deg
+> :complex sqrt(2)
+error: The square root of 2 is not exact
 ```
 
 Polynomials:

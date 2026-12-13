@@ -8,7 +8,7 @@
 
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
-import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory, Polynomial } from "./calc.mjs";
+import { Calculator, Rational, parse, evaluate, format, derivative, findRoot, integrate, plot, taylor, toLatex, matrix, convert, units, toBase, fromBase, numtheory, Polynomial, Complex } from "./calc.mjs";
 
 export const HELP = `Enter an expression (1 + 2*3, sin(pi/2), max(1, 2, 3)) or a definition (f(x) = x*2).
 Commands:
@@ -35,6 +35,9 @@ Commands:
   :hex EXPR  :bin EXPR  :oct EXPR   write a value in base 16, 2 or 8 with a 0x, 0b or 0o prefix
   :frombase BASE TEXT   read TEXT in a base, e.g. :frombase 16 ff, :frombase 2 0.(01)
   :factor N  :isprime N  :nextprime N  :prevprime N  :totient N  :divisors N   whole-number arithmetic, e.g. :factor 360
+  :complex EXPR    evaluate with the imaginary unit i, exactly, e.g. :complex (1 + 2i)*(3 - i)
+                   (functions: re, im, conj, norm, abs and sqrt when exact; whole-number powers)
+  :polar EXPR      modulus and argument of a complex value, e.g. :polar 3 + 4i
   :expand NAME EXPR   write a polynomial in NAME as a sum of powers, e.g. :expand x (x + 1)^3
   :roots NAME EXPR    list the real roots of a polynomial (exact fractions in --exact mode)
   :polydiv NAME A, B  divide polynomial A by B (quotient and remainder);  :polygcd NAME A, B  their gcd
@@ -358,6 +361,28 @@ export function createSession({ exact = false } = {}) {
         }
         try {
           out.push(formatValue(fromBase(m[2], Number(m[1]), { exact })));
+        } catch (e) {
+          if (!(e instanceof Error)) throw e;
+          err.push(`error: ${e.message}`);
+        }
+        break;
+      }
+      case ":complex":
+      case ":polar": {
+        const m = /^:\w+\s+(.+)$/.exec(line);
+        if (!m) {
+          err.push(`error: usage: ${name} EXPR`);
+          break;
+        }
+        try {
+          const z = Complex.parse(m[1], calculator.vars);
+          if (name === ":complex") {
+            out.push(z.toString());
+          } else {
+            const modulus = z.norm().sqrt();
+            const degrees = (z.arg() * 180) / Math.PI;
+            out.push(`r = ${modulus ? modulus : formatNumber(z.abs())}, theta = ${formatNumber(z.arg())} rad = ${formatNumber(degrees)} deg`);
+          }
         } catch (e) {
           if (!(e instanceof Error)) throw e;
           err.push(`error: ${e.message}`);
