@@ -6,7 +6,7 @@
 //   f(x) = x * 2     define a function
 //   !! / !n          re-run the previous / n-th history entry
 //   :help :vars :history :quit
-//   :fmt :d :solve :table :plot   (see tools.mjs)
+//   :fmt :d :solve :table :plot :int :taylor   (see tools.mjs)
 //
 // Start with --exact for exact rational arithmetic: results are fractions such as
 // 1/3 instead of rounded floating point numbers.
@@ -42,6 +42,8 @@ const HELP = [
   '  :solve <eq> ; in <from> <to>          every root in an interval',
   '  :table <expr> [; in a b] [; steps n]  values over an interval (default -10 to 10)',
   '  :plot <expr> [; in a b] [; size w h] [; y min max]   ASCII graph',
+  '  :int <expr> ; in <from> <to>          definite integral',
+  '  :taylor <expr> [; order n] [; at a] [; float]   Taylor polynomial (exact fractions unless "float")',
   '  clauses may add "; wrt <var>"; your variables and functions are available',
 ];
 
@@ -141,6 +143,8 @@ export class Repl {
       case ':solve':
       case ':table':
       case ':plot':
+      case ':int':
+      case ':taylor':
         try {
           result.out.push(...runTool(name.slice(1), text.slice(name.length).trim(), this.calculator));
         } catch (error) {

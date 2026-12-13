@@ -9,7 +9,8 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
-| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`) |
+| `calculus.mjs` | `integrate` (adaptive Simpson) and `taylor` / `taylorSeries` (exact Taylor polynomials) |
+| `tools.mjs` | The REPL's analysis commands (`:fmt`, `:d`, `:solve`, `:table`, `:plot`, `:int`, `:taylor`) |
 | `plot.mjs` | `sample`, `table` and `plot`: tables and ASCII graphs of expressions |
 | `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
@@ -172,6 +173,8 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `compile(src \| ast, options = {})` | Parses once; returns `fn(vars)` with `fn.variables` and `fn.ast`. Options: `funcs`, `exact`. |
 | `bisect(src, options)` / `newton(src, options)` / `findRoots(src, options)` | Numeric root finding, see [Solving equations](#solving-equations). |
 | `sample(src, options)` / `table(src, options)` / `plot(src, options)` | Evaluate over an interval; print a table or an ASCII graph, see [Tables and plots](#tables-and-plots). |
+| `integrate(src, { from, to })` | Definite integral by adaptive Simpson quadrature, see [Calculus](#calculus). |
+| `taylor(src, options)` / `taylorSeries(ast, options)` | Taylor polynomial about a point, as text / as an AST. |
 | `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
 | `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
 
@@ -436,6 +439,71 @@ x: 0 .. 6.283   y: -1 .. 1
 
 `plot` throws `No finite values to plot` when every column is undefined and you gave no explicit y range, and `Expected "yMin" to be less than "yMax"` for an empty range. The other options are validated like the rest of the library (`CalcError` for bad numbers, `TypeError` for a non-object `options`).
 
+## Calculus
+
+### Integration
+
+`integrate(src, { from, to })` computes the definite integral of an expression (text or AST) by adaptive Simpson quadrature and returns a number. Options: `variable` (default `x`), `vars`, `funcs`, `tolerance` (absolute error target, default `1e-10`) and `maxDepth` (default 40). Bounds may be given in either order; a reversed interval negates the result and an empty one gives `0`.
+
+```js
+import { integrate } from './calc.mjs';
+
+Math.round(integrate('x^2', { from: 0, to: 3 }) * 1e9) / 1e9;                 // => 9
+Math.round(integrate('x^3 - 2*x', { from: -1, to: 2 }) * 1e9) / 1e9;          // => 0.75
+Math.round(integrate('sin(x)', { from: 0, to: Math.PI }) * 1e9) / 1e9;        // => 2
+Math.abs(integrate('sin(x)', { from: 0, to: 2 * Math.PI })) < 1e-9;           // => true
+Math.round(integrate('x', { from: 3, to: 0 }) * 1e9) / 1e9;                   // => -4.5
+Math.round(integrate('a*t', { variable: 't', vars: { a: 3 }, from: 0, to: 2 }) * 1e9) / 1e9;   // => 6
+Math.abs(integrate('1/x', { from: 1, to: 2 }) - Math.LN2) < 1e-9;             // => true
+Math.abs(integrate('sqrt(x)', { from: 0, to: 4 }) - 16 / 3) < 1e-9;           // => true
+integrate('x^2', { from: 2, to: 2 });                                         // => 0
+```
+
+The interval is first cut into 16 panels, so symmetric integrands such as `sin` over a whole period are not mistaken for zero. The integrand must be defined everywhere it is sampled: an undefined point is an error that names where it happened, so improper integrals such as `1/x` across 0 are not supported.
+
+```js
+import { integrate } from './calc.mjs';
+
+integrate('1/x', { from: -1, to: 1 });          // throws: Division by zero (at x = 0)
+integrate('y', { from: 0, to: 1 });             // throws: Undefined variable "y" (at x = 0)
+integrate('x', { from: 0, to: 1, tolerance: 0 });   // throws: Expected "tolerance" to be a positive number
+```
+
+### Taylor series
+
+`taylor(src, options)` returns the Taylor polynomial of an expression as text; `taylorSeries(ast, options)` returns it as an AST. It is built from the symbolic derivatives: coefficient `k` is `f^(k)(at) / k!`. Options: `order` (default 5, at most 20), `at` (default 0), `variable`, `vars`, `funcs`, `exact` (default `true`) and, for `taylor`, `printOptions` (passed to `unparse`).
+
+Coefficients are exact fractions by default, so no rounding creeps in, however large the factorials get. Zero terms are dropped, and an expansion about a point `a` is written in powers of `(x - a)`.
+
+```js
+import { Fraction, evaluate, parse, taylor, taylorSeries } from './calc.mjs';
+
+taylor('sin(x)');                          // => 'x - x ^ 3 / 6 + x ^ 5 / 120'
+taylor('cos(x)', { order: 4 });            // => '1 - x ^ 2 / 2 + x ^ 4 / 24'
+taylor('sqrt(1+x)', { order: 3 });         // => '1 + x / 2 - x ^ 2 / 8 + x ^ 3 / 16'
+taylor('x^3 + 2*x');                       // => '2 * x + x ^ 3'
+taylor('x^2', { at: 1, order: 3 });        // => '1 + 2 * (x - 1) + (x - 1) ^ 2'
+taylor('x^2', { at: -2, order: 2 });       // => '4 - 4 * (x + 2) + (x + 2) ^ 2'
+taylor('x^2', { at: 0.5, order: 2 });      // => '1 / 4 + (x - 1 / 2) + (x - 1 / 2) ^ 2'
+taylor('t^2', { variable: 't', order: 2 });                      // => 't ^ 2'
+taylor('a*t^2 + b', { variable: 't', vars: { a: 3, b: 1 }, order: 2 });   // => '1 + 3 * t ^ 2'
+taylor('sin(x)', { order: 3, printOptions: { compact: true } }); // => 'x-x^3/6'
+taylor('cos(x)', { order: 20 }).endsWith('+ x ^ 20 / 2432902008176640000');   // => true
+
+evaluate(taylorSeries(parse('sin(x)'), { order: 5 }), { x: new Fraction(1n, 10n) }, {}, { exact: true }).toString();   // => '1198001/12000000'
+```
+
+The exact mode needs derivatives that evaluate to rational numbers at the expansion point, so `sin(x)` about `1` fails; use `{ exact: false }` for floating point coefficients (rounded to 12 significant digits) instead.
+
+```js
+import { taylor } from './calc.mjs';
+
+taylor('sin(x)', { at: 1, order: 2, exact: false });   // => '0.841470984808 + 0.540302305868 * (x - 1) - 0.420735492404 * (x - 1) ^ 2'
+taylor('sin(x)', { at: 1 });          // throws: "sin(1)" has no exact rational value
+taylor('x^x');                        // throws: Cannot differentiate
+taylor('x', { order: 21 });           // throws: Expected "order" to be an integer from 0 to 20
+```
+
 ## Exact mode
 
 By default arithmetic uses JavaScript numbers, so `0.1 + 0.2` is `0.30000000000000004`. Pass `{ exact: true }` to `calc`, `evaluate` or `new Calculator` to compute with exact rational numbers instead. Every result is then a `Fraction`: an immutable value with a BigInt `numerator` and `denominator`, always in lowest terms with a positive denominator.
@@ -519,6 +587,8 @@ The REPL also exposes the pretty-printer, derivatives, solver, tables and plots.
 | `:solve <expr or equation>` | `near <guess>` or `in <from> <to>`; `wrt <var>` | one root by Newton's method, or every root in the interval (`no roots in [a, b]` if none) |
 | `:table <expr>` | `in <from> <to>`, `steps <n>`, `wrt <var>` | a table; defaults are `-10` to `10` in 10 steps |
 | `:plot <expr>` | `in <from> <to>`, `size <w> <h>`, `y <min> <max>`, `wrt <var>` | an ASCII graph; defaults are `-10` to `10`, 60 x 20 |
+| `:int <expr>` | `in <from> <to>` (required), `wrt <var>` | the definite integral |
+| `:taylor <expr>` | `order <n>` (5), `at <point>` (0), `float`, `wrt <var>` | the Taylor polynomial; exact fractions unless `float` is given |
 
 These commands are not recorded in the history and do not change `ans`. Clause errors are reported as `error: ...` like any other (an unknown clause, a missing or non-numeric value, a clause given twice, `near` together with `in`).
 
@@ -555,6 +625,16 @@ x | f(x)
  *|
 * |
 x: -2 .. 2   y: -2 .. 2
+> :int x^2 ; in 0 3
+9
+> :taylor sin(x)
+x - x ^ 3 / 6 + x ^ 5 / 120
+> :taylor x^2 ; at 1 ; order 3
+1 + 2 * (x - 1) + (x - 1) ^ 2
+> :taylor sin(x) ; at 1 ; order 1 ; float
+0.841470984808 + 0.540302305868 * (x - 1)
+> :int x
+error: Expected "in <from> <to>"
 > :d x ; wrt
 error: Clause "wrt" expects 1 value but got 0
 > :solve x

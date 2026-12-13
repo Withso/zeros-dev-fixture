@@ -1,4 +1,4 @@
-// REPL analysis commands: :fmt, :d, :solve, :table and :plot.
+// REPL analysis commands: :fmt, :d, :solve, :table, :plot, :int and :taylor.
 //
 // Syntax: the expression comes first, then ";"-separated clauses (a semicolon keeps
 // the clause words from clashing with variable names):
@@ -8,8 +8,11 @@
 //   :solve <expr or equation> ; near <guess>     |   ; in <from> <to>     [; wrt <var>]
 //   :table <expr> [; in <from> <to>] [; steps <n>] [; wrt <var>]
 //   :plot  <expr> [; in <from> <to>] [; size <w> <h>] [; y <min> <max>] [; wrt <var>]
+//   :int   <expr> ; in <from> <to> [; wrt <var>]
+//   :taylor <expr> [; order <n>] [; at <point>] [; float] [; wrt <var>]
 //
-// Numeric commands use floating point, with the REPL's variables and functions in scope.
+// Numeric commands use floating point, with the REPL's variables and functions in scope;
+// :taylor computes exact coefficients unless given the "float" clause.
 
 import { CalcError } from './errors.mjs';
 import { Fraction } from './fraction.mjs';
@@ -17,14 +20,17 @@ import { prettify } from './format.mjs';
 import { derivative } from './derivative.mjs';
 import { findRoots, newton } from './solve.mjs';
 import { plot, table } from './plot.mjs';
+import { integrate, taylor } from './calculus.mjs';
 
-const CLAUSE_ARITY = { in: 2, near: 1, size: 2, wrt: 1, steps: 1, y: 2 };
+const CLAUSE_ARITY = { in: 2, near: 1, size: 2, wrt: 1, steps: 1, y: 2, order: 1, at: 1, float: 0 };
 const ALLOWED = {
   fmt: [],
   d: ['wrt'],
   solve: ['near', 'in', 'wrt'],
   table: ['in', 'steps', 'wrt'],
   plot: ['in', 'size', 'y', 'wrt'],
+  int: ['in', 'wrt'],
+  taylor: ['order', 'at', 'float', 'wrt'],
 };
 
 export const TOOL_COMMANDS = Object.keys(ALLOWED);
@@ -79,9 +85,23 @@ export function runTool(command, rest, { vars, functions }) {
   const variable = clauses.get('wrt')?.[0] ?? 'x';
   if (command === 'd') return [derivative(expression, variable)];
 
+  if (command === 'taylor') {
+    const text = taylor(expression, {
+      variable,
+      vars,
+      funcs: functions,
+      exact: !clauses.has('float'),
+      ...(clauses.has('order') && { order: clauses.get('order')[0] }),
+      ...(clauses.has('at') && { at: clauses.get('at')[0] }),
+    });
+    return [text];
+  }
+  if (command === 'int' && !clauses.has('in')) throw new CalcError('Expected "in <from> <to>"');
+
   const [from, to] = clauses.get('in') ?? [-10, 10];
   const common = { variable, vars: floatVars(vars), funcs: functions, from, to };
 
+  if (command === 'int') return [show(integrate(expression, common))];
   if (command === 'table') {
     const steps = clauses.get('steps');
     return table(expression, { ...common, ...(steps && { steps: steps[0] }) }).split('\n');

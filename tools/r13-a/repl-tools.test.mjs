@@ -206,3 +206,56 @@ test('library: funcs must be an object', () => {
   assert.throws(() => bisect('x', { from: -1, to: 1, funcs: null }), TypeError);
   assert.throws(() => newton('x', { guess: 1, funcs: 5 }), TypeError);
 });
+
+// -------------------------------------------------------- :int and :taylor
+
+test(':int integrates over an interval', () => {
+  const { out } = repl([':int x^2 ; in 0 3', ':int sin(x) ; in 0 3.141592653589793', ':int x ; in 3 0']);
+  assert.deepEqual(out, ['9', '2', '-4.5']);
+});
+
+test(':int sees the REPL\'s variables and functions and accepts wrt', () => {
+  const { out } = repl(['a = 2', ':int a*t ; in 0 2 ; wrt t', 'f(x) = x^2', ':int f(x) ; in 0 3']);
+  assert.deepEqual(out, ['a = 2', '4', 'defined f(x)', '9']);
+});
+
+test(':int errors: missing interval, bad clauses and undefined points', () => {
+  const { out, err } = repl([':int x', ':int x ; in 1', ':int x ; near 1', ':int 1/x ; in -1 1', ':int x ; in 0 1']);
+  assert.deepEqual(out, ['0.5']);
+  assert.deepEqual(err, [
+    'error: Expected "in <from> <to>"',
+    'error: Clause "in" expects 2 values but got 1',
+    'error: Unknown clause "near" for :int (accepted: in, wrt)',
+    'error: Division by zero (at x = 0)',
+  ]);
+});
+
+test(':taylor prints exact polynomials, with order and at clauses', () => {
+  const { out } = repl([':taylor sin(x)', ':taylor cos(x) ; order 4', ':taylor x^2 ; at 1 ; order 3', ':taylor 5 ; order 2']);
+  assert.deepEqual(out, ['x - x ^ 3 / 6 + x ^ 5 / 120', '1 - x ^ 2 / 2 + x ^ 4 / 24', '1 + 2 * (x - 1) + (x - 1) ^ 2', '5']);
+});
+
+test(':taylor float, variables, other variable names and exact mode', () => {
+  assert.deepEqual(repl([':taylor sin(x) ; at 1 ; order 2 ; float']).out, [
+    '0.841470984808 + 0.540302305868 * (x - 1) - 0.420735492404 * (x - 1) ^ 2',
+  ]);
+  assert.deepEqual(repl(['k = 3', ':taylor k*t^2 ; order 2 ; wrt t']).out, ['k = 3', '3 * t ^ 2']);
+  assert.deepEqual(repl(['a = 1/2', ':taylor a*x^2 ; order 2'], ['--exact']).out, ['a = 1/2', 'x ^ 2 / 2']);
+});
+
+test(':taylor errors', () => {
+  const { out, err } = repl([':taylor sin(x) ; at 1', ':taylor x ; order 99', ':taylor x ; float 1', ':taylor x^x', ':taylor x ; order 2']);
+  assert.deepEqual(out, ['x']);
+  assert.deepEqual(err, [
+    'error: "sin(1)" has no exact rational value',
+    'error: Expected "order" to be an integer from 0 to 20',
+    'error: Clause "float" expects 0 values but got 1',
+    'error: Cannot differentiate "x ^ x" with respect to "x": the exponent depends on "x" (ln is not available)',
+  ]);
+});
+
+test(':help lists :int and :taylor, and they stay out of the history', () => {
+  const text = repl([':help']).out.join('\n');
+  assert.ok(text.includes(':int') && text.includes(':taylor') && text.includes('float'));
+  assert.deepEqual(repl(['1 + 1', ':int x ; in 0 1', ':taylor x', ':history']).out, ['2', '0.5', 'x', '1: 1 + 1']);
+});
