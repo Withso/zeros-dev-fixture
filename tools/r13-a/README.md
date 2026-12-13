@@ -9,6 +9,7 @@ Small dependency-free JavaScript (ES modules) utilities, tested on Node 24.
 | `parser.mjs` | Recursive-descent parser: tokens to AST |
 | `evaluator.mjs` | Evaluator: AST to number, built-in functions |
 | `errors.mjs` | `CalcError`, shared by the lexer, parser and evaluator |
+| `solve.mjs` | Free-variable analysis, `compile`, and numeric root finding (`bisect`, `newton`, `findRoots`) |
 | `derivative.mjs` | Symbolic differentiation and algebraic simplification of ASTs |
 | `format.mjs` | Pretty-printer: AST back to source text with minimal parentheses |
 | `fraction.mjs` | `Fraction`: exact rationals with BigInt numerator and denominator |
@@ -165,6 +166,9 @@ calc('double(4) + 1', {}, { double: { params: ['x'], body: parse('x * 2') } }); 
 | `differentiate(ast, variable = 'x')` | Symbolic derivative of an AST, as a simplified AST, see [Derivatives](#derivatives). |
 | `derivative(src, variable = 'x', options = {})` | The same from source text to source text (`options` go to `unparse`). |
 | `simplify(ast)` | Folds exact integer arithmetic and removes identity terms; returns a new AST. |
+| `variables(src \| ast)` | Sorted free variable names; function names and a definition's parameters are excluded. |
+| `compile(src \| ast, options = {})` | Parses once; returns `fn(vars)` with `fn.variables` and `fn.ast`. Options: `funcs`, `exact`. |
+| `bisect(src, options)` / `newton(src, options)` / `findRoots(src, options)` | Numeric root finding, see [Solving equations](#solving-equations). |
 | `CalcError` | Error class for every calculator error. `err.pos` is the character position when there is one, otherwise `null`. |
 | `BUILTIN_FUNCTIONS` | `['sin', 'cos', 'sqrt', 'min', 'max']` |
 
@@ -293,6 +297,61 @@ derivative('x^x');           // throws: Cannot differentiate "x ^ x" with respec
 derivative('max(x, 1)');     // throws: Cannot differentiate a call to "max"
 derivative('x', '1x');       // throws: Invalid variable name "1x"
 ```
+
+## Solving equations
+
+`bisect`, `newton` and `findRoots` find numeric roots. The first argument is an expression (solved as `expr = 0`) or an equation with a single `=` such as `'x^2 = 2'`. Common options: `variable` (default `'x'`), `vars` (values for the other variables) and `tolerance` (default `1e-12`).
+
+| Function | Options | Result |
+| --- | --- | --- |
+| `bisect(src, { from, to })` | `from`, `to` bracket the root (either order); `maxIterations` | A root in `[from, to]`. The function must change sign over the interval. |
+| `newton(src, { guess })` | `guess`, `maxIterations` (default 100) | A root near the guess, found with Newton's method using the symbolic derivative from [Derivatives](#derivatives). |
+| `findRoots(src, { from, to })` | `steps` (default 1000) | Every root found by scanning the interval, ascending. |
+
+```js
+import { bisect, compile, findRoots, newton, variables } from './calc.mjs';
+
+const close = (a, b) => Math.abs(a - b) < 1e-9;
+
+close(bisect('x^2 - 2', { from: 0, to: 2 }), Math.SQRT2);                  // => true
+close(bisect('x^2 = 2', { from: 0, to: 2 }), Math.SQRT2);                  // => true
+close(bisect('a*t - 6', { variable: 't', from: 0, to: 10, vars: { a: 3 } }), 2);   // => true
+bisect('x - 1', { from: 1, to: 5 });                                       // => 1
+close(newton('x^2 - 2', { guess: 1 }), Math.SQRT2);                        // => true
+close(newton('cos(x) = x', { guess: 1 }), 0.7390851332151607);             // => true
+close(newton('x^3 = a', { guess: 2, vars: { a: 27 } }), 3);                // => true
+findRoots('sin(x)', { from: 1, to: 10 }).map((r) => Math.round(r / Math.PI * 1e6) / 1e6);   // => [1, 2, 3]
+findRoots('x^3 - 6*x^2 + 11*x - 6', { from: 0, to: 4, steps: 100 });       // => [1, 2, 3]
+findRoots('x^2 = 4', { from: -5, to: 5 });                                 // => [-2, 2]
+findRoots('1/x', { from: -1, to: 1 });                                     // => []
+findRoots('x^2 + 1', { from: -5, to: 5 });                                 // => []
+
+variables('y*x + max(z, x) + sin(a)');   // => ['a', 'x', 'y', 'z']
+variables('f(x) = x*k + 1');             // => ['k']
+
+const f = compile('a*x + b');
+f({ a: 2, x: 5, b: 1 });                 // => 11
+f({ a: 0, x: 5, b: 7 });                 // => 7
+f.variables;                             // => ['a', 'b', 'x']
+```
+
+Notes:
+
+- `findRoots` ignores poles and points where the function cannot be evaluated (`1/x` has no root at 0), and returns `[]` when there are none.
+- A root can be missed if two roots fall inside one scan interval (the sign does not change), so raise `steps` for wiggly functions.
+- `newton` needs a function the derivative module can handle; for example `x ^ x` throws `Cannot differentiate ...`. It throws `The derivative is zero at x = ...` when it lands on a flat spot and `Did not converge after N iterations` when there is no root nearby.
+- `bisect` throws `The function has the same sign at both ends of [a, b]` when the interval does not bracket a root.
+
+```js
+import { bisect, newton } from './calc.mjs';
+
+bisect('x^2 + 1', { from: 0, to: 2 });     // throws: The function has the same sign at both ends of [0, 2]
+newton('x^2 + 1', { guess: 0 });           // throws: The derivative is zero at x = 0
+newton('x^2 + 1', { guess: 2, maxIterations: 30 });   // throws: Did not converge after 30 iterations
+newton('x^x - 2', { guess: 1.5 });         // throws: Cannot differentiate
+```
+
+`compile(src)` parses once and returns a function of the variables, which is much cheaper than calling `calc` in a loop. It accepts `{ funcs }` for user-defined functions and `{ exact: true }` for Fraction results.
 
 ## Exact mode
 

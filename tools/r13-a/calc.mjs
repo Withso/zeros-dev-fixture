@@ -5,6 +5,7 @@
 //   evaluator.mjs  AST -> number                (evaluate, BUILTIN_FUNCTIONS)
 //   format.mjs     AST -> source text           (unparse, prettify)
 //   derivative.mjs symbolic derivatives         (differentiate, derivative, simplify)
+//   solve.mjs      variables, compile, root finding (bisect, newton, findRoots)
 //   exact.mjs      exact rational arithmetic for the evaluator (options.exact)
 //   fraction.mjs   the Fraction class (BigInt numerator and denominator)
 //   errors.mjs     CalcError, shared by the stages
@@ -18,8 +19,9 @@ import { BUILTIN_FUNCTIONS, evaluate, isBuiltin } from './evaluator.mjs';
 import { Fraction } from './fraction.mjs';
 import { prettify, unparse } from './format.mjs';
 import { derivative, differentiate, simplify } from './derivative.mjs';
+import { bisect, compile, findRoots, newton, variables } from './solve.mjs';
 
-export { CalcError, Fraction, tokenize, parse, parseStatement, evaluate, unparse, prettify, simplify, differentiate, derivative, BUILTIN_FUNCTIONS };
+export { CalcError, Fraction, tokenize, parse, parseStatement, evaluate, unparse, prettify, simplify, differentiate, derivative, variables, compile, bisect, newton, findRoots, BUILTIN_FUNCTIONS };
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
